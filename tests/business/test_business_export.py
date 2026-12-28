@@ -139,7 +139,7 @@ def test_a_month_with_a_prepared_606_hands_over_records_and_originals_only():
         "+1",
         "-1",
         "@SUM(1)",
-        " \t=1",
+        "  =1",
         "\nhttp://evil.test",
         "https://example.test",
     ],

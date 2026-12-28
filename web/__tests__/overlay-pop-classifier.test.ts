@@ -22,15 +22,14 @@ const listeners: Listener[] = [];
 let subject: typeof import("../components/layout/useOverlayBackDismiss");
 
 /**
- * A new `window` per case. The module installs its classifier once per window
- * object, so cases that share one see the listener an earlier case installed
- * and the first case only passes when it happens to run first.
+ * A new `window` per case, so no case sees the listener an earlier one added.
  */
 function standUpWindow(): void {
   listeners.length = 0;
   (globalThis as { window?: unknown }).window = {
     addEventListener: (type: string, listener: Listener) => {
-      if (type === "popstate") listeners.push(listener);
+      // As the DOM does: one function added twice listens once.
+      if (type === "popstate" && !listeners.includes(listener)) listeners.push(listener);
     },
     removeEventListener: () => undefined,
     history: { back: () => undefined },

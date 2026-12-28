@@ -400,6 +400,7 @@ def append_file(
         scope=context.scope,
         on_capture=captured,
         namespace=SUPPORTING_UPLOAD_NAMESPACE,
+        read_person_id=str(context.actor.actor_id),
     )
     if result is None:
         raise ActionError("invalid_input", "supporting_file_capture_unsettled")

@@ -1,40 +1,23 @@
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-Processing = Literal[
-    "unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"
-]
-Legal = Literal["unreported", "ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS", "REJECTED"]
-ArtifactState = Literal["unreported", "available", "unavailable", "retrieval_failed"]
+from argus.domain.business.contracts.facts import Contract
+from argus.domain.idempotency import canonical_digest
 
 
-def digest(value: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(
-            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode()
-    ).hexdigest()
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class FiscalPrepare(Strict):
+class FiscalPrepare(Contract):
     case_id: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
-class FiscalSubmit(Strict):
+class FiscalSubmit(Contract):
     payload_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-class Case(Strict):
+class Case(Contract):
     invoice_id: UUID | None = None
     invoice_revision_id: UUID | None = None
     manifest_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -60,7 +43,7 @@ class Case(Strict):
             raise ValueError("fiscal_invoice_linkage")
         if (
             not self.number.startswith(self.kind)
-            or digest(self.payload) != self.payload_digest
+            or canonical_digest(self.payload) != self.payload_digest
         ):
             raise ValueError("fiscal_manifest_identity")
         # The manifest, installed by the operator, is the sole payload owner.
@@ -73,48 +56,3 @@ class Case(Strict):
         ):
             raise ValueError("fiscal_manifest_company")
         return self
-
-
-class Observation(Strict):
-    source: Literal["response", "callback", "poll", "artifact", "unknown", "conflict"]
-    provider_id: str | None = Field(
-        default=None, max_length=120, pattern=r"^[A-Za-z0-9_-]+$"
-    )
-    issuer: str | None = Field(default=None, max_length=11)
-    number: str | None = Field(default=None, max_length=13)
-    processing: Processing = "unreported"
-    legal: Legal = "unreported"
-    xml: ArtifactState = "unreported"
-    pdf: ArtifactState = "unreported"
-    code: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
-    evidence_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    # URLs are private credentials; excluded from public projection.
-    xml_url: str | None = Field(default=None, max_length=4096)
-    pdf_url: str | None = Field(default=None, max_length=4096)
-
-
-class FiscalState(Strict):
-    submission: Literal["prepared", "contacted", "unknown", "identified"]
-    processing: Processing = "unreported"
-    legal: Legal = "unreported"
-    xml: ArtifactState = "unreported"
-    pdf: ArtifactState = "unreported"
-    delivery: Literal["not_requested"] = "not_requested"
-    reconciliation: Literal[
-        "not_needed", "pending", "identity_missing", "exhausted", "conflict"
-    ] = "not_needed"
-    diagnostics: tuple[str, ...] = ()
-    needs_review: bool = False
-
-
-class FiscalOperation(Strict):
-    invoice_id: UUID | None = None
-    invoice_revision_id: UUID | None = None
-    id: UUID
-    business_id: UUID
-    case_id: str
-    kind: Literal["E31", "E32"]
-    number: str
-    payload_digest: str
-    provider_id: str | None
-    state: FiscalState

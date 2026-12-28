@@ -54,6 +54,8 @@ const skippedDirectories = new Set(["node_modules", ".git", ".turbo", "out", "bu
 const recordedFixture = path.join(root, "test-fixtures/records-default-report-answer.json");
 /** Bandeja's columns are the web's: it joins receipts, notes and emails on the screen, and no server report names them. Their one home is this file. */
 const bandejaColumns = path.join(root, "components/business-app/recepcion/reception-columns.ts");
+/** Clientes' columns are the web's too: the customer list is not a report, so the server names none. Their one home is this file. */
+const customerColumns = path.join(root, "components/business-app/invoicing/customer-columns.ts");
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const filename = path.join(directory, entry.name);
@@ -70,7 +72,7 @@ function jsonColumnDefaults(value: unknown): unknown[] {
 }
 test("web contains validation catalogues but no table default column arrays", () => {
   const violations = sourceFiles(root).flatMap((filename) => {
-    if (filename === recordedFixture || filename === bandejaColumns) return [];
+    if ([recordedFixture, bandejaColumns, customerColumns].includes(filename)) return [];
     const source = readFileSync(filename, "utf8");
     const found = filename.endsWith(".json") ? jsonColumnDefaults(JSON.parse(source)) : columnDefaults(source, filename);
     return found.map((value) => `${path.relative(root, filename)}: ${JSON.stringify(value)}`);

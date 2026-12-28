@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from enum import Enum
+from itertools import batched
 from typing import Any
 
 from psycopg import sql
@@ -31,30 +34,32 @@ class CustodyMoveResult:
 
 
 # Each selector derives from the locked roots, never from all rows owned by U.
+# UUID arrays need explicit casts even when the scoped set is empty.
 FAMILIES = {
     "financial_accounts": "owner_space_id=%(s)s",
     "financial_source_connections": "owner_space_id=%(s)s",
     "financial_import_events": "owner_space_id=%(s)s",
-    "financial_records": "id=any(%(records)s)",
-    "financial_record_revisions": "record_id=any(%(records)s)",
-    "financial_activity_groups": "id=any(%(activities)s)",
-    "financial_activity_revisions": "activity_id=any(%(activities)s)",
-    "financial_activity_memberships": "activity_id=any(%(activities)s)",
-    "financial_activity_receipts": "activity_id=any(%(activities)s)",
-    "financial_operation_receipts": "record_id=any(%(records)s)",
-    "financial_observation_coverage": "account_id=any(%(accounts)s)",
-    "financial_asset_details": "account_id=any(%(accounts)s)",
-    "financial_asset_changes": "account_id=any(%(accounts)s)",
-    "financial_account_idempotency": "account_id=any(%(accounts)s)",
-    "financial_import_account_links": "connection_id=any(%(connections)s) or account_id=any(%(accounts)s)",
-    "financial_document_extractions": "connection_id=any(%(connections)s)",
-    "financial_import_observations": "event_id=any(%(events)s) or connection_id=any(%(connections)s)",
+    "financial_records": "id=any(%(records)s::uuid[])",
+    "financial_record_revisions": "record_id=any(%(records)s::uuid[])",
+    "financial_activity_groups": "id=any(%(activities)s::uuid[])",
+    "financial_activity_revisions": "activity_id=any(%(activities)s::uuid[])",
+    "financial_activity_memberships": "activity_id=any(%(activities)s::uuid[])",
+    "financial_activity_receipts": "activity_id=any(%(activities)s::uuid[])",
+    "financial_operation_receipts": "record_id=any(%(records)s::uuid[])",
+    "financial_observation_coverage": "account_id=any(%(accounts)s::uuid[])",
+    "financial_asset_details": "account_id=any(%(accounts)s::uuid[])",
+    "financial_asset_changes": "account_id=any(%(accounts)s::uuid[])",
+    "financial_account_idempotency": "account_id=any(%(accounts)s::uuid[])",
+    "financial_import_account_links": "connection_id=any(%(connections)s::uuid[]) or account_id=any(%(accounts)s::uuid[])",
+    "financial_document_extractions": "connection_id=any(%(connections)s::uuid[])",
+    "financial_import_observations": "event_id=any(%(events)s::uuid[]) or connection_id=any(%(connections)s::uuid[])",
     "conversations": "owner_space_id=%(s)s",
-    "messages": "conversation_id=any(%(conversations)s)",
-    "chat_turn_lifecycles": "conversation_id=any(%(conversations)s)",
-    "conversation_read_states": "conversation_id=any(%(conversations)s)",
+    "messages": "conversation_id=any(%(conversations)s::uuid[])",
+    "chat_turn_lifecycles": "conversation_id=any(%(conversations)s::uuid[])",
+    "conversation_read_states": "conversation_id=any(%(conversations)s::uuid[])",
     "business_fiscal_operations": "space_id=%(s)s",
     "business_fiscal_observations": "space_id=%(s)s",
+    "business_invoice_issues": "space_id=%(s)s",
     "business_sources": "space_id=%(s)s",
     "business_draft_revisions": "space_id=%(s)s",
     "business_draft_sources": "space_id=%(s)s",
@@ -71,150 +76,327 @@ FAMILIES = {
     "business_document_settlements": "space_id=%(s)s",
 }
 
-ACTOR_KEYS = {
-    "recipient_id",
-    "actor_id",
-    "issuer_id",
-    "consenting_actor_id",
-    "revoked_by",
+
+class Heir(Enum):
+    """What takes a person's place where a row names them."""
+
+    #: The name that history keeps for them in one Business.
+    ALIAS = "alias"
+    #: The account that holds a Business after its creator.
+    CUSTODIAN = "custodian"
+    #: Whoever answers now for the access they gave.
+    ISSUER = "issuer"
+    NOBODY = "nobody"
+    #: The row leaves with them.
+    ROW_REMOVED = "row_removed"
+
+
+#: The fields that name a person, in a column or at any depth of a document.
+#: ``argus_private.business_custody_identity_json`` holds the same two groups.
+PERSON_KEYS = {
+    "recipient_id": Heir.ALIAS,
+    "actor_id": Heir.ALIAS,
+    "issuer_id": Heir.ALIAS,
+    "consenting_actor_id": Heir.ALIAS,
+    "revoked_by": Heir.ALIAS,
+    "user_id": Heir.CUSTODIAN,
+    "owner_id": Heir.CUSTODIAN,
+    "record_owner_id": Heir.CUSTODIAN,
+    "reversal_of_owner_id": Heir.CUSTODIAN,
+    "activity_owner_id": Heir.CUSTODIAN,
+    "account_owner_id": Heir.CUSTODIAN,
+    "goal_owner_id": Heir.CUSTODIAN,
+    "destination_owner_id": Heir.CUSTODIAN,
 }
-CUSTODY_KEYS = {
-    "user_id",
-    "owner_id",
-    "record_owner_id",
-    "reversal_of_owner_id",
-    "activity_owner_id",
-    "account_owner_id",
-    "goal_owner_id",
-    "destination_owner_id",
+
+#: A move has a time limit per statement, so none grows with the Business.
+ROWS_PER_STATEMENT = 500
+
+#: Rows that a foreign key rewrites together with the row they belong to.
+CASCADED = frozenset({"conversation_read_states"})
+
+#: The kinds of source whose key names its author, as ``<kind>:<person>:<key>``.
+AUTHORED_SOURCES = ("web", "capture")
+
+
+@dataclass(frozen=True)
+class PersonColumns:
+    """The columns of a table that name a person, what each one holds after them,
+    and the row's way to a Business."""
+
+    columns: Mapping[str, Heir]
+    business: str = "t.space_id"
+    parent: str = ""
+    #: Conditions for an id held in text or inside a document.
+    texts: tuple[str, ...] = ()
+
+    def names_person(self) -> str:
+        columns = (f"t.{column}=%(person)s::uuid" for column in self.columns)
+        return " or ".join((*columns, *self.texts))
+
+
+_PERSON_TEXT = "%(person)s::uuid::text"
+_ACCOUNT = "join public.financial_accounts p on p.id=t.account_id"
+_CONVERSATION = "join public.conversations p on p.id=t.conversation_id"
+_RECORD = (
+    "join public.financial_records r on r.id=t.record_id"
+    " left join public.financial_accounts p on p.id=r.account_id"
+)
+_RECORD_BUSINESS = "coalesce(r.owner_space_id,p.owner_space_id)"
+
+#: How a person's id leads to every Business that names them. A column that a
+#: foreign key ties to one of these needs no entry of its own.
+PERSON_COLUMNS = {
+    "spaces": PersonColumns(
+        {"created_by": Heir.CUSTODIAN, "current_owner_id": Heir.NOBODY}, "t.id"
+    ),
+    "business_client_grants": PersonColumns(
+        {
+            "grantee_id": Heir.ROW_REMOVED,
+            "issuer_id": Heir.ISSUER,
+            "historical_issuer_id": Heir.ALIAS,
+        }
+    ),
+    "business_access_invites": PersonColumns(
+        {
+            "recipient_id": Heir.ALIAS,
+            "issuer_id": Heir.ISSUER,
+            "historical_issuer_id": Heir.ALIAS,
+        }
+    ),
+    "business_turns": PersonColumns({"actor_id": Heir.ALIAS}),
+    "business_action_receipts": PersonColumns({"actor_id": Heir.ALIAS}),
+    "business_sources": PersonColumns(
+        {},
+        texts=tuple(
+            f"starts_with(t.source_key,'{kind}:'||{_PERSON_TEXT}||':')"
+            for kind in AUTHORED_SOURCES
+        ),
+    ),
+    "business_receipt_reading_consents": PersonColumns({"owner_id": Heir.ALIAS}),
+    "business_receipt_consent_commands": PersonColumns({"owner_id": Heir.ALIAS}),
+    "business_ai_consents": PersonColumns(
+        {
+            "owner_id": Heir.ALIAS,
+            "consenting_actor_id": Heir.ALIAS,
+            "issuer_id": Heir.ALIAS,
+            "revoked_by": Heir.ALIAS,
+        }
+    ),
+    "business_invoice_issues": PersonColumns(
+        {},
+        texts=(
+            f"t.actor->>'actor_id'={_PERSON_TEXT}",
+            f"t.actor->>'issuer_id'={_PERSON_TEXT}",
+        ),
+    ),
+    "business_close_mail_outbox": PersonColumns(
+        {"owner_id": Heir.ROW_REMOVED, "recipient_id": Heir.ROW_REMOVED}
+    ),
+    "business_lifecycle_commands": PersonColumns({"owner_id": Heir.ALIAS}),
+    "business_ownership_transfers": PersonColumns(
+        {"owner_id": Heir.ALIAS, "target_id": Heir.ALIAS}
+    ),
+    "business_transfer_mail_outbox": PersonColumns(
+        {
+            "owner_id": Heir.ROW_REMOVED,
+            "target_id": Heir.ROW_REMOVED,
+            "recipient_id": Heir.ROW_REMOVED,
+        },
+        "p.space_id",
+        "join public.business_ownership_transfers p on p.id=t.transfer_id",
+    ),
+    "financial_document_extractions": PersonColumns(
+        {"user_id": Heir.CUSTODIAN},
+        "p.owner_space_id",
+        "join public.financial_source_connections p on p.id=t.connection_id",
+        # An upload nobody read yet has no receipt, so only its binding names them.
+        (
+            f"t.preparation_binding->'actor'->>'actor_id'={_PERSON_TEXT}",
+            f"t.preparation_binding->'actor'->>'issuer_id'={_PERSON_TEXT}",
+        ),
+    ),
+    "financial_account_idempotency": PersonColumns(
+        {"user_id": Heir.CUSTODIAN}, "p.owner_space_id", _ACCOUNT
+    ),
+    "financial_asset_changes": PersonColumns(
+        {"recorded_by": Heir.ALIAS}, "p.owner_space_id", _ACCOUNT
+    ),
+    "financial_record_revisions": PersonColumns(
+        {"recorded_by": Heir.NOBODY, "reversal_of_owner_id": Heir.CUSTODIAN},
+        _RECORD_BUSINESS,
+        _RECORD,
+    ),
+    "financial_activity_memberships": PersonColumns(
+        {"user_id": Heir.CUSTODIAN}, _RECORD_BUSINESS, _RECORD
+    ),
+    "financial_activity_groups": PersonColumns(
+        {"user_id": Heir.CUSTODIAN},
+        "p.owner_space_id",
+        "join public.financial_import_events p on p.activity_id=t.id",
+    ),
+    "messages": PersonColumns(
+        {"user_id": Heir.CUSTODIAN}, "p.owner_space_id", _CONVERSATION
+    ),
+    "chat_turn_lifecycles": PersonColumns(
+        {"user_id": Heir.CUSTODIAN}, "p.owner_space_id", _CONVERSATION
+    ),
+}
+
+_NAMING_ROWS = " union ".join(
+    f"select '{table}',({named.business})::text from public.{table} t {named.parent}"
+    f" where ({named.names_person()}) and {named.business} is not null"
+    for table, named in PERSON_COLUMNS.items()
+)
+
+#: The Businesses the person's own deletion run already took them out of.
+_DEPARTED = (
+    "select null,b.space_id::text from argus_private.account_deletion_runs d join ("
+    "select space_id,deletion_run_id from argus_private.business_departure_aliases"
+    " union all select space_id,deletion_run_id from argus_private.business_custody_moves"
+    ") b on b.deletion_run_id=d.id where d.user_id=%(person)s::uuid"
+)
+
+#: What is read of a stored original: all that can name a person, never its bytes.
+_READ_COLUMNS = {
+    "financial_document_extractions": (
+        "connection_id",
+        "user_id",
+        "draft",
+        "batch",
+        "pair_read",
+        "preparation_job",
+        "preparation_binding",
+        "source_path",
+        "rebuilt_path",
+    )
 }
 
 
-def _identity(value: Any, old: str, custodian: str, actor: str) -> Any:
+#: What each heir is worth to one person's departure. A place whose heir is left
+#: out keeps naming them.
+Heirs = Mapping[Heir, str | None]
+
+
+def _identity(value: Any, person: str, heirs: Heirs) -> Any:
     """Rewrite typed identity fields; source text and durable IDs are untouched."""
     if isinstance(value, list):
-        return [_identity(v, old, custodian, actor) for v in value]
+        return [_identity(v, person, heirs) for v in value]
     if not isinstance(value, dict):
         return value
-    result = {k: _identity(v, old, custodian, actor) for k, v in value.items()}
-    for key in ACTOR_KEYS:
-        if value.get(key) == old:
-            result[key] = actor
-    for key in CUSTODY_KEYS:
-        if value.get(key) == old:
-            result[key] = custodian
-    if value.get("actor_id") == old and "display_name" in value:
+    result = {
+        k: heirs.get(PERSON_KEYS[k], person)
+        if v == person and k in PERSON_KEYS
+        else _identity(v, person, heirs)
+        for k, v in value.items()
+    }
+    if value.get("actor_id") == person and "display_name" in value:
         result["display_name"] = ERASED_NAME
-    if value.get("issuer_id") == old and "issuer_display_name" in value:
+    if value.get("issuer_id") == person and "issuer_display_name" in value:
         result["issuer_display_name"] = ERASED_NAME
     return result
+
+
+def _without_person(table: str, row: dict[str, Any], person: str, heirs: Heirs) -> dict:
+    """The row with each declared place that names the person given to its heir."""
+    new = _identity(row, person, heirs)
+    if table in PERSON_COLUMNS:
+        for column, heir in PERSON_COLUMNS[table].columns.items():
+            if row.get(column) == person:
+                new[column] = heirs.get(heir, person)
+    if table == "business_sources":
+        kind, _, rest = row["source_key"].partition(":")
+        if kind in AUTHORED_SOURCES and rest.startswith(f"{person}:"):
+            new["source_key"] = f"{kind}:{heirs[Heir.ALIAS]}{rest[len(person) :]}"
+    return new
+
+
+def rewritten(table: str, row: dict[str, Any], person: str, heirs: Heirs) -> dict:
+    """The row once the person is gone, with what the app derives from their name."""
+    new = _without_person(table, row, person, heirs)
+    alias = heirs[Heir.ALIAS]
+    if row.get("issuer_id") == person and "historical_issuer_id" in row:
+        new["historical_issuer_id"] = alias
+    if table == "business_turns" and row["actor_id"] == person:
+        new["sender_hash"] = hashlib.sha256(alias.encode()).hexdigest()
+    if table == "business_action_receipts" and new["command"] != row["command"]:
+        new["input_hash"] = _hash(new["command"])
+    return new
 
 
 def _hash(command: dict[str, Any]) -> str:
     return canonical_input_hash(TypeAdapter(Command).validate_python(command))
 
 
+#: What a person has seen in a Business. It leaves with them.
+READ_STATES = (
+    "business_receipt_read_states",
+    "business_receipt_document_read_states",
+)
+
+
 def clear_receipt_read_states(db: Any, space_id: str, person_id: str) -> None:
-    db.execute(
-        "delete from public.business_receipt_read_states where space_id=%s and person_id=%s",
-        (space_id, person_id),
+    for table in READ_STATES:
+        db.execute(
+            sql.SQL("delete from public.{} where space_id=%s and person_id=%s").format(
+                sql.Identifier(table)
+            ),
+            (space_id, person_id),
+        )
+
+
+def businesses_naming(connection: Any, person_id: str) -> tuple[set[str], list[str]]:
+    """The tables whose columns name the person, and every Business to read for them.
+
+    A Business this run already took them out of stays in, for a name left inside a
+    document.
+    """
+    rows = connection.execute(
+        f"{_NAMING_ROWS} union {_DEPARTED}", {"person": person_id}
+    ).fetchall()
+    return {table for table, _ in rows if table}, sorted({space for _, space in rows})
+
+
+def _names(table: str, row: dict[str, Any], person: str) -> bool:
+    return _without_person(table, row, person, dict.fromkeys(Heir)) != row or any(
+        f"/{person}/" in (row.get(k) or "") or (row.get(k) or "").startswith(f"{person}/")
+        for k in ("source_path", "rebuilt_path")
     )
-    db.execute(
-        "delete from public.business_receipt_document_read_states"
-        " where space_id=%s and person_id=%s",
-        (space_id, person_id),
-    )
+
+
+def rows_holding(
+    db: Any, space: str, person: str, *, lock: bool = False
+) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """Each row of a Business that holds the person's id: its table, place and value."""
+    scope = PostgresBusinessCustodyGraph._scope(db, space, person, lock=False)
+    for table, predicate in FAMILIES.items():
+        columns = _READ_COLUMNS.get(table)
+        rows = db.execute(
+            sql.SQL(
+                "select to_jsonb(t)-'tid',tid::text from (select ctid tid,{} from public.{}) t where ("
+            ).format(
+                sql.SQL(",").join(map(sql.Identifier, columns))
+                if columns
+                else sql.SQL("*"),
+                sql.Identifier(table),
+            )
+            + sql.SQL(predicate)
+            + sql.SQL(") and strpos(to_jsonb(t)::text,%(person)s)>0 order by tid")
+            + sql.SQL(" for update" if lock else ""),
+            {**scope, "person": person},
+        )
+        for row, tid in rows:
+            yield table, tid, row
 
 
 def retained_dependencies(connection: Any, departing_user_id: str) -> tuple[str, ...]:
     """Deletion must stop before Storage/Auth erase while any Business depends on U."""
-    dependencies = []
-    for table, predicate in (
-        ("spaces", "kind='business' and (created_by=%s or current_owner_id=%s)"),
-        ("business_client_grants", "issuer_id=%s or grantee_id=%s"),
-        ("business_access_invites", "issuer_id=%s or recipient_id=%s"),
-        ("business_turns", "actor_id=%s"),
-        ("business_action_receipts", "actor_id=%s"),
-        ("business_receipt_reading_consents", "owner_id=%s"),
-        ("business_receipt_consent_commands", "owner_id=%s"),
-        (
-            "business_ai_consents",
-            "owner_id=%s or consenting_actor_id=%s or issuer_id=%s or revoked_by=%s",
-        ),
-        ("business_close_mail_outbox", "owner_id=%s or recipient_id=%s"),
-        ("business_lifecycle_commands", "owner_id=%s"),
-        ("business_ownership_transfers", "owner_id=%s or target_id=%s"),
-        (
-            "business_transfer_mail_outbox",
-            "owner_id=%s or target_id=%s or recipient_id=%s",
-        ),
-    ):
-        if connection.execute(
-            sql.SQL("select exists(select 1 from public.{} where ").format(
-                sql.Identifier(table)
-            )
-            + sql.SQL(predicate)
-            + sql.SQL(")"),
-            (departing_user_id,) * predicate.count("%s"),
-        ).fetchone()[0]:
-            dependencies.append(table)
-    for table in (
-        "financial_accounts",
-        "financial_source_connections",
-        "financial_import_events",
-        "financial_records",
-        "conversations",
-    ):
-        if connection.execute(
-            sql.SQL(
-                "select exists(select 1 from public.{} where owner_space_id is not null and user_id=%s)"
-            ).format(sql.Identifier(table)),
-            (departing_user_id,),
-        ).fetchone()[0]:
-            dependencies.append(table)
-    spaces = connection.execute(
-        "select id::text from public.spaces where kind='business' order by id"
-    ).fetchall()
-    for (space,) in spaces:
-        scope = PostgresBusinessCustodyGraph._scope(
-            connection, space, departing_user_id, lock=False
-        )
-        for table, predicate in FAMILIES.items():
-            for name in (
-                "records",
-                "activities",
-                "accounts",
-                "connections",
-                "events",
-                "conversations",
-            ):
-                predicate = predicate.replace(
-                    f"any(%({name})s)", f"any(%({name})s::uuid[])"
-                )
-            rows = connection.execute(
-                sql.SQL("select to_jsonb(t) from public.{} t where ").format(
-                    sql.Identifier(table)
-                )
-                + sql.SQL(predicate),
-                scope,
-            ).fetchall()
-            for (row,) in rows:
-                if (
-                    _identity(row, departing_user_id, "custody", "actor") != row
-                    or any(
-                        row.get(k) == departing_user_id
-                        for k in ("recorded_by", "target_id", "historical_issuer_id")
-                    )
-                    or row.get("source_key", "").startswith(f"web:{departing_user_id}:")
-                    or any(
-                        f"/{departing_user_id}/" in (row.get(k) or "")
-                        or (row.get(k) or "").startswith(f"{departing_user_id}/")
-                        for k in ("source_path", "rebuilt_path")
-                    )
-                ):
-                    dependencies.append(table)
-                    break
-    return tuple(sorted(set(dependencies)))
+    dependencies, spaces = businesses_naming(connection, departing_user_id)
+    for space in spaces:
+        for table, _, row in rows_holding(connection, space, departing_user_id):
+            if _names(table, row, departing_user_id):
+                dependencies.add(table)
+    return tuple(sorted(dependencies))
 
 
 class PostgresBusinessCustodyGraph:
@@ -297,23 +479,33 @@ class PostgresBusinessCustodyGraph:
                 ("exmiembro-" + reservation.custodian_id[:8], reservation.custodian_id),
             )
             self._remove_transport(db, scope, departing_user_id)
+            owner = space[1] if space[1] != departing_user_id else None
+            heirs = {
+                Heir.ALIAS: reservation.deleted_actor_id,
+                Heir.CUSTODIAN: reservation.custodian_id,
+                Heir.ISSUER: owner or reservation.custodian_id,
+                Heir.NOBODY: None,
+            }
             for table, rows in graph.items():
-                for tid, old in rows:
-                    if (
-                        table == "business_client_grants"
-                        and old["grantee_id"] == departing_user_id
-                    ):
-                        continue
-                    new = self._rewrite(
-                        table,
-                        old,
-                        departing_user_id,
-                        reservation,
-                        space[1],
-                        copies,
-                        deletion_at,
-                    )
-                    self._update(db, table, tid, old, new, space_id)
+                if table in CASCADED:
+                    continue
+                self._write(
+                    db,
+                    space_id,
+                    table,
+                    [
+                        (
+                            tid,
+                            old,
+                            self._rewrite(
+                                table, old, departing_user_id, heirs, copies, deletion_at
+                            ),
+                        )
+                        for tid, old in rows
+                        if table != "business_client_grants"
+                        or old["grantee_id"] != departing_user_id
+                    ],
+                )
             if db.execute(
                 "select 1 from public.business_action_receipts r join public.business_turns t on t.turn_key=r.turn_key where r.space_id=%s and (r.actor_id<>t.actor_id or r.actor is distinct from t.plan_actor or r.command is distinct from t.plan->'actions'->r.action_index) limit 1",
                 (space_id,),
@@ -323,10 +515,8 @@ class PostgresBusinessCustodyGraph:
                 "select ctid::text,to_jsonb(s) from public.spaces s where id=%s",
                 (space_id,),
             ).fetchone()
-            new = dict(old[1], created_by=reservation.custodian_id)
-            if space[1] == departing_user_id:
-                new["current_owner_id"] = None
-            self._update(db, "spaces", old[0], old[1], new, space_id)
+            new = rewritten("spaces", old[1], departing_user_id, heirs)
+            self._write(db, space_id, "spaces", [(*old, new)])
             db.execute("set constraints all immediate")
             db.execute(
                 "update argus_private.business_custody_reservations set moved_at=clock_timestamp() where space_id=%s",
@@ -403,19 +593,7 @@ class PostgresBusinessCustodyGraph:
     @staticmethod
     def _lock_graph(db: Any, scope: dict[str, Any], user: str) -> dict[str, list[Any]]:
         graph = {}
-        # UUID arrays need explicit casts even when the scoped set is empty.
         for table, predicate in FAMILIES.items():
-            for name in (
-                "records",
-                "activities",
-                "accounts",
-                "connections",
-                "events",
-                "conversations",
-            ):
-                predicate = predicate.replace(
-                    f"any(%({name})s)", f"any(%({name})s::uuid[])"
-                )
             rows = db.execute(
                 sql.SQL("select ctid::text,to_jsonb(t) from public.{} t where ").format(
                     sql.Identifier(table)
@@ -488,29 +666,12 @@ class PostgresBusinessCustodyGraph:
         table: str,
         old: dict[str, Any],
         user: str,
-        reservation: CustodyReservation,
-        owner: str | None,
+        heirs: Heirs,
         copies: dict[str, str],
         deletion_at: str,
     ) -> dict[str, Any]:
-        p, a = reservation.custodian_id, reservation.deleted_actor_id
-        new = _identity(old, user, p, a)
-        if table in (
-            "business_receipt_reading_consents",
-            "business_receipt_consent_commands",
-            "business_ai_consents",
-            "business_lifecycle_commands",
-            "business_ownership_transfers",
-        ):
-            for key in ("owner_id", "target_id"):
-                if old.get(key) == user:
-                    new[key] = a
-        if table == "financial_record_revisions" and old.get("recorded_by") == user:
-            new["recorded_by"] = None
-        if table == "financial_asset_changes" and old.get("recorded_by") == user:
-            new["recorded_by"] = a
-        if table == "business_turns" and old.get("actor_id") == user:
-            new["sender_hash"] = hashlib.sha256(a.encode()).hexdigest()
+        """A row under its custodian: the person rewritten, no secret or pending job."""
+        new = rewritten(table, old, user, heirs)
         if table == "financial_document_extractions":
             for key in ("source_path", "rebuilt_path"):
                 if old[key] is not None:
@@ -538,46 +699,56 @@ class PostgresBusinessCustodyGraph:
         ):
             new["revoked_at"] = deletion_at
             if table == "business_ai_consents":
-                new["revoked_by"] = a
-        if (
-            table in ("business_client_grants", "business_access_invites")
-            and old.get("issuer_id") == user
-        ):
-            new["issuer_id"] = owner if owner and owner != user else p
-            new["historical_issuer_id"] = a
-        if table == "business_sources" and old.get("source_key", "").startswith(
-            f"web:{user}:"
-        ):
-            new["source_key"] = f"web:{a}:" + old["source_key"].split(":", 2)[2]
-        if table == "business_action_receipts" and new["command"] != old["command"]:
-            new["input_hash"] = _hash(new["command"])
+                new["revoked_by"] = heirs[Heir.ALIAS]
         return new
 
     @staticmethod
-    def _update(
+    def _write(
         db: Any,
-        table: str,
-        tid: str,
-        old: dict[str, Any],
-        new: dict[str, Any],
         space: str,
+        table: str,
+        rows: Iterable[tuple[str, dict[str, Any], dict[str, Any]]],
+        *,
+        proven: bool = True,
     ) -> None:
-        changes = [key for key in new if new[key] != old.get(key)]
-        if not changes:
-            return
-        # Generated financial owner references derive from the rewritten details.
-        changes = [key for key in changes if key != "reversal_of_owner_id"]
-        db.execute(
-            "insert into argus_private.business_custody_changes(space_id,table_name,old_row,new_row) values(%s,%s,%s,%s)",
-            (space, table, Jsonb(old), Jsonb(new)),
-        )
-        columns = sql.SQL(",").join(map(sql.Identifier, changes))
-        db.execute(
-            sql.SQL(
-                "update public.{table} set ({columns})=(select {columns} from jsonb_populate_record(null::public.{table},%s)) where ctid=%s::tid"
-            ).format(table=sql.Identifier(table), columns=columns),
-            (Jsonb(new), tid),
-        )
+        """Write a table's rewritten rows, each part after the proof its guard reads."""
+        changes = [
+            (tid, {key: new[key] for key in new if new[key] != old.get(key)})
+            for tid, old, new in rows
+        ]
+        rewrites = sql.SQL("unnest(%(tids)s::tid[],%(changes)s::jsonb[]) n(tid,changes)")
+        for part in batched([row for row in changes if row[1]], ROWS_PER_STATEMENT):
+            params = {
+                "space": space,
+                "table": table,
+                "tids": [tid for tid, _ in part],
+                "changes": [Jsonb(change) for _, change in part],
+            }
+            if proven:
+                db.execute(
+                    sql.SQL(
+                        "insert into argus_private.business_custody_changes(space_id,table_name,old_row,new_row)"
+                        " select %(space)s,%(table)s,to_jsonb(t),to_jsonb(t)||n.changes from {} join public.{} t on t.ctid=n.tid"
+                    ).format(rewrites, sql.Identifier(table)),
+                    params,
+                )
+            # Generated financial owner references derive from the rewritten details.
+            columns = {key for _, change in part for key in change} - {
+                "reversal_of_owner_id"
+            }
+            written = db.execute(
+                sql.SQL(
+                    "update public.{table} t set ({columns})=(select {columns} from jsonb_populate_record(t,n.changes)) from {rewrites} where t.ctid=n.tid"
+                ).format(
+                    table=sql.Identifier(table),
+                    columns=sql.SQL(",").join(map(sql.Identifier, sorted(columns))),
+                    rewrites=rewrites,
+                ),
+                params,
+            )
+            # A row that something else moved since it was read would be passed over.
+            if written.rowcount != len(part):
+                raise CustodyGraphError("business_custody_row_moved")
 
     @staticmethod
     def _remove_transport(db: Any, scope: dict[str, Any], user: str) -> None:

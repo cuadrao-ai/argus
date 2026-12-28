@@ -32,9 +32,12 @@ def _canonical_amount(value: str) -> str:
     return value.rstrip("0").rstrip(".") if "." in value else value
 
 
+MAX_AMOUNT_LENGTH = 40
 Amount = Annotated[
     str,
-    StringConstraints(pattern=r"^(?:0|[1-9]\d*)(?:\.\d+)?$", max_length=40),
+    StringConstraints(
+        pattern=r"^(?:0|[1-9]\d*)(?:\.\d+)?$", max_length=MAX_AMOUNT_LENGTH
+    ),
     AfterValidator(_canonical_amount),
 ]
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]

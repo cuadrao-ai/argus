@@ -342,7 +342,11 @@ async def test_plain_media_log_hides_hostile_graph_payload(plain_sink) -> None:
         (131005, "Permission is either not granted TOKEN", "permission_required"),
         (131008, "Request is missing a required parameter", "required_parameter_missing"),
         (131009, "One or more parameter values are invalid", "invalid_parameter"),
+        (102, "Login status or access token has expired", "token_invalid_or_expired"),
         (190, "Your access token has expired", "token_invalid_or_expired"),
+        (2, "Service temporarily unavailable", "unknown"),
+        (4, "Application request limit reached", "unknown"),
+        (17, "User request limit reached", "unknown"),
         (131026, "Unable to deliver message", "undeliverable"),
     ],
 )

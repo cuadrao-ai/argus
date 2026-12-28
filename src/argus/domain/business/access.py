@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -20,9 +21,13 @@ from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.invite_sends import (
     DAILY_WINDOW,
+    SEND_COUNTS,
+    SEND_COUNTS_JOINS,
+    SEND_COUNTS_WITH,
+    InviteSendCounts,
     InviteSendLimits,
     ResendRefusal,
-    resend_refusal,
+    send_refusal,
 )
 from argus.domain.business.memberships import (
     LIVE_INVITE,
@@ -156,14 +161,22 @@ class InvalidEmail(ValueError):
     pass
 
 
+#: One mailbox with no display name, comment, quoting, list or address literal.
+_MAILBOX = re.compile(
+    r'[^\s"(),:;<>@\[\\\]]+@[^\s"(),:;<>@\[\\\].]+(?:\.[^\s"(),:;<>@\[\\\].]+)*'
+)
+
+
 def normalize_email(value: str) -> str:
-    """One lowercased address with an ``@`` inside, or ``InvalidEmail``."""
+    """One lowercased plain mailbox, or ``InvalidEmail``: a mailbox has one
+    spelling, so the invite row, the send and the ``To`` header all name it."""
 
     email = value.strip().lower()
-    local, separator, domain = email.partition("@")
-    if not separator or not local or not domain or any(c.isspace() for c in email):
-        raise InvalidEmail("invalid_email")
-    if len(email) > MAX_EMAIL_LENGTH:
+    if (
+        len(email) > MAX_EMAIL_LENGTH
+        or not email.isprintable()
+        or not _MAILBOX.fullmatch(email)
+    ):
         raise InvalidEmail("invalid_email")
     return email
 
@@ -441,19 +454,14 @@ class PostgresAccessStore(PostgresMembershipCommands):
         grants = live_access_grants(connection, space_id, owner_id)
         with connection.cursor(row_factory=dict_row) as cursor:
             invites = cursor.execute(
-                "with snapshot as (select clock_timestamp() as now),"
-                " daily as (select count(*) as total from argus_private.business_invite_sends"
-                " cross join snapshot where space_id=%s and resend and sent_at>snapshot.now-%s)"
-                " select i.id::text, i.email, i.created_at, i.expires_at, i.requested_role, i.supersedes_id::text,"
-                f" case when {LIVE_INVITE} then 'pending' else 'expired' end as state,"
-                " sends.total as sends, sends.last_sent_at, daily.total as resends_today, snapshot.now,"
+                f"{SEND_COUNTS_WITH}select i.id::text, i.email, i.created_at, i.expires_at,"
+                " i.requested_role, i.supersedes_id::text,"
+                f" case when {LIVE_INVITE} then 'pending' else 'expired' end as state, {SEND_COUNTS},"
                 " exists(select 1 from auth.users where lower(email)=i.email) as has_account"
-                " from public.business_access_invites i cross join snapshot cross join daily"
-                " cross join lateral (select count(*) as total, max(sent_at) as last_sent_at"
-                " from argus_private.business_invite_sends where invite_id=i.id) sends"
-                " where i.space_id=%s and i.revoked_at is null and i.accepted_at is null"
+                f" from public.business_access_invites i{SEND_COUNTS_JOINS}"
+                " where i.space_id=%(space_id)s and i.revoked_at is null and i.accepted_at is null"
                 " order by i.created_at, i.id",
-                (space_id, DAILY_WINDOW, space_id),
+                {"space_id": space_id, "window": DAILY_WINDOW},
             ).fetchall()
         return AccessList(
             grants,
@@ -472,13 +480,7 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 )
                 for row in invites
                 for code, wait in (
-                    resend_refusal(
-                        invite_sends=row["sends"],
-                        last_sent_at=row["last_sent_at"],
-                        business_resends_today=row["resends_today"],
-                        now=row["now"],
-                        limits=limits,
-                    )
+                    send_refusal(InviteSendCounts.read(row), limits, resend=True)
                     or (None, 0),
                 )
             ),
@@ -786,7 +788,6 @@ class InMemoryAccessStore:
 
     def _list(self, space_id: str, owner_id: str) -> AccessList:
         now, limits = self._now(), InviteSendLimits()
-        resends_today = self._resends_today(space_id, now)
         emails = {user: email for email, user in self._accounts.items()}
         grants = sorted(
             (
@@ -836,15 +837,9 @@ class InMemoryAccessStore:
                     code,
                 )
                 for i in invites
-                for sent in ([s["sent_at"] for s in self._sends if s["invite_id"] == i["id"]],)
                 for code, wait in (
-                    resend_refusal(
-                        invite_sends=len(sent),
-                        last_sent_at=max(sent, default=None),
-                        business_resends_today=resends_today,
-                        now=now,
-                        limits=limits,
-                    ) or (None, 0),
+                    send_refusal(self._send_counts(i, now), limits, resend=True)
+                    or (None, 0),
                 )
             ),
         )
@@ -1167,10 +1162,20 @@ class InMemoryAccessStore:
                 and self._invite_alive(i)
             )
 
-    def _resends_today(self, space_id: str, now: datetime) -> int:
-        return sum(
-            s["space_id"] == space_id and s["resend"] and s["sent_at"] > now - DAILY_WINDOW
+    def _send_counts(self, invite: dict, now: datetime) -> InviteSendCounts:
+        own = [s["sent_at"] for s in self._sends if s["invite_id"] == invite["id"]]
+        today = [
+            s
             for s in self._sends
+            if s["space_id"] == invite["space_id"] and s["sent_at"] > now - DAILY_WINDOW
+        ]
+        return InviteSendCounts(
+            invite_sends=len(own),
+            last_sent_at=max(own, default=None),
+            address_sends_today=sum(s["email"] == invite["email"] for s in today),
+            business_sends_today=len(today),
+            business_resends_today=sum(s["resend"] for s in today),
+            now=now,
         )
 
     def deliver_invitation(
@@ -1196,25 +1201,25 @@ class InMemoryAccessStore:
             if invite is None:
                 raise MembershipError("business_invite_not_available")
             self._manager(space_id, actor_id, invite["requested_role"])
-            now = self._now()
-            sent = [s["sent_at"] for s in self._sends if s["invite_id"] == invite_id]
-            if resend:
-                refused = resend_refusal(
-                    invite_sends=len(sent),
-                    last_sent_at=max(sent, default=None),
-                    business_resends_today=self._resends_today(space_id, now),
-                    now=now,
-                    limits=InviteSendLimits(),
-                )
-                if refused:
-                    raise InviteSendRefused(*refused)
-            elif invite.get("delivery_state") == "accepted":
+            if not resend and invite.get("delivery_state") == "accepted":
                 return "accepted"
-            elif invite.get("delivery_state") in ("sending", "uncertain"):
+            if not resend and invite.get("delivery_state") in ("sending", "uncertain"):
                 return "uncertain"
-            send = prepare_send(None, len(sent) + 1)
+            now = self._now()
+            counts = self._send_counts(invite, now)
+            refused = send_refusal(counts, InviteSendLimits(), resend=resend)
+            if refused and resend:
+                raise InviteSendRefused(*refused)
+            if refused:
+                invite["delivery_state"] = "failed"
+                return "failed"
+            send = prepare_send(None, counts.invite_sends + 1)
             reservation = {
-                "invite_id": invite_id, "space_id": space_id, "resend": resend, "sent_at": now
+                "invite_id": invite_id,
+                "space_id": space_id,
+                "email": invite["email"],
+                "resend": resend,
+                "sent_at": now,
             }
             self._sends.append(reservation)
             invite["delivery_state"] = "sending"

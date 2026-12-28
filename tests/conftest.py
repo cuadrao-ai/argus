@@ -98,6 +98,36 @@ def provider_free_env(monkeypatch):
         monkeypatch.setenv(name, "")
 
 
+@pytest.fixture(scope="session")
+def storage_watch():
+    """The watch of ``tests/owner_lock_storage.py``, in a real-Postgres run."""
+    dsn = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
+    if not dsn:
+        yield None
+        return
+    from tests.owner_lock_storage import watching
+
+    with watching(dsn) as watch:
+        yield watch
+
+
+@pytest.fixture(autouse=True)
+def storage_outside_the_owner_locks(storage_watch):
+    """Only a function ``tests/owner_lock_storage.py`` names holds an owner
+    lock or an owner's stored-object lock while it calls storage."""
+    if storage_watch is None:
+        yield
+        return
+    seen = len(storage_watch.unnamed)
+    yield
+    unnamed = sorted(set(storage_watch.unnamed[seen:]))
+    assert not unnamed, (
+        "storage was called under a lock: move the call out of the lock, or name"
+        " the function that holds it in tests/owner_lock_storage.py with its"
+        f" reason: {unnamed}"
+    )
+
+
 @pytest.fixture
 def settlement_on(monkeypatch):
     """Por cobrar and Por pagar on, for a flow that marks documents cobrado or pagado."""

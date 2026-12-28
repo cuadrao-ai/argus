@@ -1,6 +1,6 @@
 import pytest
-from argus.domain.business.fiscal_sandbox.contracts import Observation
-from argus.domain.business.fiscal_sandbox.projection import project
+from argus.domain.business.contracts.invoicing import Observation
+from argus.domain.business.invoicing.operations import project
 
 
 def test_acceptance_survives_late_processing_and_pdf_failure():

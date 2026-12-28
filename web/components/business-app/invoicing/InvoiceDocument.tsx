@@ -8,7 +8,7 @@ import { SavedIdentityMark } from "@/components/identity/IdentityMark";
 import { useBusiness } from "../BusinessWorkspace";
 import { BusinessMark } from "../BusinessSwitcher";
 import { invoiceAmounts, invoiceSettlement, validIsoDate, type InvoicePreview } from "./invoice-preview-model";
-import { formatCustomerTaxId } from "./customer-validation";
+import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import styles from "./invoicing-preview.module.css";
 
 export function useInvoiceWords() {
@@ -28,10 +28,8 @@ export default function InvoiceDocument({ invoice, business, activeSection, conn
   const { chosen } = useBusiness();
   const amount = connection ? null : invoiceSettlement(invoice);
   const taxId = invoice.customer.taxId.trim();
-  const taxDigits = taxId.replace(/[ -]/g, "");
-  const taxLabel = /^(?:[0-9]{9}|[0-9]{11})$/.test(taxDigits) && !/^0+$/.test(taxDigits)
-    ? taxDigits.length === 9 ? "document_customer_rnc" : "document_customer_ced"
-    : null;
+  const taxKind = domesticTaxIdKind(taxId);
+  const taxLabel = taxKind ? taxKind === "rnc" ? "document_customer_rnc" : "document_customer_ced" : null;
   const taxDisplay = taxLabel ? word(taxLabel, { id: formatCustomerTaxId(taxId) }) : invoice.customer.taxId;
 
   return <article className={styles.document} data-editing={activeSection === "review" || undefined} data-testid="invoice-customer-document">

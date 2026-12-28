@@ -14,7 +14,8 @@ import { createPortal } from "react-dom";
 import { useModalSurface } from "../layout/useModalSurface";
 import { useOverlayLayer } from "../layout/overlayStack";
 import ProfileDetailsDialog from "./ProfileDetailsDialog";
-import CuadraoInvitationPreview, { type LocalInvitation } from "./CuadraoInvitationPreview";
+import CuadraoInvitation from "./CuadraoInvitation";
+import type { PersonalInvitationSource } from "@/lib/personal-invitations";
 import ProfileSettingsPanels, {
   SETTINGS_WINDOW_ORDER,
   type SettingsPanel,
@@ -76,6 +77,7 @@ export type InvitationOpenRequest = Readonly<{ id: number; trigger: HTMLElement 
 type ProfileMenuProps = {
   isOpen: boolean;
   invitationOpenRequest?: InvitationOpenRequest | null;
+  invitationSource?: PersonalInvitationSource | null;
   /** Each change opens Ajustes on WhatsApp's Archivos sin negocio. */
   heldFilesRequest?: number;
   onClose: () => void;
@@ -114,6 +116,7 @@ const LEGAL_LINK_IDS = ["terms", "privacy"] as const;
 export default function ProfileMenu({
   isOpen,
   invitationOpenRequest,
+  invitationSource,
   heldFilesRequest = 0,
   onClose,
   onLogout,
@@ -128,8 +131,7 @@ export default function ProfileMenu({
 }: ProfileMenuProps) {
   const { t, i18n } = useTranslation();
   const isBusiness = useConversationSurface() === "business";
-  const invitationPreviewAvailable = isBusiness && process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
-  const [localInvitations, setLocalInvitations] = useState<LocalInvitation[]>([]);
+  const personalInvitationsAvailable = isBusiness && Boolean(invitationSource);
   const previousInvitationRequest = useRef(invitationOpenRequest?.id);
   const invitationReturnFocusRef = useRef<HTMLElement | null>(null);
   const legalHref = cuadraoLegalLinks(i18n.language);
@@ -404,10 +406,10 @@ export default function ProfileMenu({
   useEffect(() => {
     if (!invitationOpenRequest || invitationOpenRequest.id === previousInvitationRequest.current) return;
     previousInvitationRequest.current = invitationOpenRequest.id;
-    if (!invitationPreviewAvailable) return;
+    if (!personalInvitationsAvailable) return;
     openModal("invite-cuadrao");
     invitationReturnFocusRef.current = invitationOpenRequest.trigger;
-  }, [invitationOpenRequest, invitationPreviewAvailable, openModal]);
+  }, [invitationOpenRequest, personalInvitationsAvailable, openModal]);
 
   useEffect(() => {
     if (heldFilesRequest === previousHeldFilesRequest.current) return;
@@ -668,8 +670,8 @@ export default function ProfileMenu({
   }
 
   // ── Active modal rendering ──────────────────────────────────────────────
-  if (activeModal === "invite-cuadrao" && invitationPreviewAvailable) {
-    return <CuadraoInvitationPreview invitations={localInvitations} onSent={(invitation) => setLocalInvitations((rows) => [...rows, invitation])} returnFocusRef={invitationReturnFocusRef} onClose={() => { setActiveModal(null); onClose(); }} />;
+  if (activeModal === "invite-cuadrao" && personalInvitationsAvailable && invitationSource) {
+    return <CuadraoInvitation source={invitationSource} returnFocusRef={invitationReturnFocusRef} onClose={() => { setActiveModal(null); onClose(); }} />;
   }
   if (activeModal === "profile") {
     return (
@@ -749,7 +751,7 @@ export default function ProfileMenu({
         <span className="ml-auto flex shrink-0">{quickJumpBadge("profile")}</span>
       </button>
 
-      {invitationPreviewAvailable ? <button type="button" onClick={() => openModal("invite-cuadrao")} className={`font-display flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5${rootRow}`}><HandHeart className="h-4 w-4 text-black/50 dark:text-white/50" aria-hidden="true" />{t("cuadrao_invitation.title")}</button> : null}
+      {personalInvitationsAvailable ? <button type="button" onClick={() => openModal("invite-cuadrao")} className={`font-display flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5${rootRow}`}><HandHeart className="h-4 w-4 text-black/50 dark:text-white/50" aria-hidden="true" />{t("cuadrao_invitation.title")}</button> : null}
 
       {/* Ajustes: every account setting, in one window */}
       <button

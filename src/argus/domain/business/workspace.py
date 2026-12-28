@@ -14,7 +14,7 @@ from pydantic_core import PydanticCustomError
 from argus.domain.business.phone import PhoneRefusal, PhoneRefused, display_phone
 from argus.domain.business.space_name import BusinessName
 from argus.domain.business.workspace_images import Appearance, DefaultAppearance
-from argus.domain.email_address import MAX_EMAIL_LENGTH
+from argus.domain.email_address import MAX_EMAIL_LENGTH, email_valid
 
 # The longest each detail may be. The app reads the same file.
 DETAIL_LIMITS: dict[str, int] = json.loads(
@@ -72,7 +72,7 @@ class BusinessDetailsInput(BusinessDetails):
     @field_validator("email")
     @classmethod
     def email_format(cls, value: str) -> str:
-        if value and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
+        if value and not email_valid(value):
             raise _refused("invalid_business_email")
         return value
 

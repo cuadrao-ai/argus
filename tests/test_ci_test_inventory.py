@@ -11,6 +11,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SUBTESTS = """
+import unittest
+class Sample(unittest.TestCase):
+    def test_values(self):
+        for value in range(3):
+            with self.subTest(value=value):
+                {body}
+"""
 
 
 class InventoryTests(unittest.TestCase):
@@ -96,11 +104,31 @@ class InventoryTests(unittest.TestCase):
 
     def test_duplicate_identities_are_not_hidden_by_a_set(self) -> None:
         code, evidence = self.run_session(
-            "def test_one():\n    pass\n", "test_sample.py", "test_sample.py"
+            "def test_one():\n    pass\n",
+            "--keep-duplicates",
+            "test_sample.py",
+            "test_sample.py",
         )
         self.assertEqual(code, 0)
         self.assertEqual(evidence["nodeids"], ["test_sample.py::test_one"] * 2)
         self.assertEqual(len(evidence["reports"]), 6)
+
+    def test_passed_subtests_add_no_phase_to_their_test(self) -> None:
+        code, evidence = self.run_session(SUBTESTS.format(body="pass"))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [(r["phase"], r["outcome"]) for r in evidence["reports"]],
+            [("setup", "passed"), ("call", "passed"), ("teardown", "passed")],
+        )
+
+    def test_a_failed_or_skipped_subtest_stays_in_the_evidence(self) -> None:
+        for body, outcome in [
+            ("self.assertNotEqual(value, 1)", "failed"),
+            ("self.skipTest('synthetic skip')", "skipped"),
+        ]:
+            with self.subTest(body=body):
+                _, evidence = self.run_session(SUBTESTS.format(body=body))
+                self.assertIn(outcome, [r["outcome"] for r in evidence["reports"]])
 
     def test_collect_only_is_distinct_from_execution(self) -> None:
         code, evidence = self.run_session("def test_one():\n    pass\n", "--collect-only")

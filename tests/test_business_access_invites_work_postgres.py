@@ -9,6 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 from argus.domain.business.access import PostgresAccessStore
+from argus.domain.business.invite_sends import (
+    DAILY_WINDOW,
+    SEND_COUNTS,
+    SEND_COUNTS_JOINS,
+    SEND_COUNTS_WITH,
+)
 from argus.domain.business.memberships import InviteSendRefused, MembershipError
 from argus.domain.business.roles import BusinessRole
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -194,6 +200,121 @@ def test_reenviar_is_limited_by_cooldown_invite_cap_and_daily_cap(
     assert deliver(second.id, resend=True) == "accepted"
 
 
+def _first_send(access, space_id: str, actor: str, email: str) -> tuple[str, str]:  # noqa: ANN001
+    """Invites ``email`` and sends its email; the invitation and what the send answered."""
+
+    _, listed = access.give(space_id, actor, email, BusinessRole.VIEWER)
+    [invite] = [i for i in listed.invites if i.email == email]
+    return invite.id, access.deliver_invitation(
+        space_id, actor, invite.id, lambda db, number: lambda: "accepted"
+    )
+
+
+def _refusals(access, space_id: str, actor: str) -> dict[str, str | None]:  # noqa: ANN001
+    return {i.id: i.resend_refusal for i in access.list(space_id, actor).invites}
+
+
+def test_one_address_waits_a_day_after_five_emails_across_invitations(
+    business, users
+) -> None:  # noqa: ANN001
+    access, space_id, _ = business
+    owner, email = users["owner"], _email(users["invitee"])
+    for _ in range(5):
+        invite_id, delivery = _first_send(access, space_id, owner, email)
+        assert delivery == "accepted"
+        assert access.revoke_invite(space_id, owner, invite_id)
+
+    waiting, delivery = _first_send(access, space_id, owner, email)
+
+    assert delivery == "failed"
+    assert _sends(space_id) == [(False,)] * 5
+    assert _refusals(access, space_id, owner) == {
+        waiting: "business_invite_send_cap_reached"
+    }
+    with pytest.raises(InviteSendRefused, match="business_invite_send_cap_reached"):
+        access.deliver_invitation(
+            space_id, owner, waiting, lambda db, number: lambda: "accepted", True
+        )
+    other, delivery = _first_send(access, space_id, owner, "otra@example.test")
+    assert delivery == "accepted"
+
+    age_sends(space_id, "1 day")
+
+    assert _refusals(access, space_id, owner) == {waiting: None, other: None}
+    assert (
+        access.deliver_invitation(
+            space_id, owner, waiting, lambda db, number: lambda: "accepted", True
+        )
+        == "accepted"
+    )
+    access.accept_invite(users["invitee"], space_id, waiting)
+
+
+def test_a_business_waits_a_day_after_a_hundred_emails(business, users) -> None:  # noqa: ANN001
+    access, space_id, _ = business
+    owner = users["owner"]
+    earlier, delivery = _first_send(access, space_id, owner, "uno@example.test")
+    assert delivery == "accepted"
+    assert access.revoke_invite(space_id, owner, earlier)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "insert into argus_private.business_invite_sends(invite_id,space_id,resend)"
+            " select %s,%s,false from generate_series(1,98)",
+            (earlier, space_id),
+        )
+    last, delivery = _first_send(access, space_id, owner, "dos@example.test")
+    assert delivery == "accepted"
+
+    late, delivery = _first_send(access, space_id, owner, "tres@example.test")
+
+    assert delivery == "failed"
+    assert len(_sends(space_id)) == 100
+    assert _refusals(access, space_id, owner) == dict.fromkeys(
+        (last, late), "business_invite_daily_cap_reached"
+    )
+    age_sends(space_id, "1 day")
+    assert _refusals(access, space_id, owner) == {last: None, late: None}
+
+
+def test_the_list_reads_the_send_log_once_however_many_invitations_wait(
+    business, users
+) -> None:  # noqa: ANN001
+    access, space_id, _ = business
+    owner = users["owner"]
+    for n in range(20):
+        _first_send(access, space_id, owner, f"persona{n}@example.test")
+    query = (
+        f"explain (analyze,format json) {SEND_COUNTS_WITH}select {SEND_COUNTS}"
+        f" from public.business_access_invites i{SEND_COUNTS_JOINS}"
+        " where i.space_id=%(space_id)s and i.revoked_at is null and i.accepted_at is null"
+    )
+
+    def reads(node: dict) -> list[dict]:
+        own = [node] if node.get("Relation Name") == "business_invite_sends" else []
+        return own + [read for child in node.get("Plans", []) for read in reads(child)]
+
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "with removed as (insert into public.business_access_invites"
+            " (space_id,issuer_id,email,requested_role,revoked_at)"
+            " select %s,%s,'antes'||n||'@example.test','viewer',now()"
+            " from generate_series(1,1000) n returning id,space_id)"
+            " insert into argus_private.business_invite_sends(invite_id,space_id,resend,sent_at)"
+            " select id,space_id,false,now()-interval '9 days' from removed,generate_series(1,4)",
+            (space_id, owner),
+        )
+        db.execute("analyze argus_private.business_invite_sends")
+        db.execute("analyze public.business_access_invites")
+        [[[plan]]] = db.execute(
+            query, {"space_id": space_id, "window": DAILY_WINDOW}
+        ).fetchall()
+        db.rollback()
+
+    assert plan["Plan"]["Actual Rows"] == 20
+    whole_log = [r for r in reads(plan["Plan"]) if r["Node Type"].endswith("Seq Scan")]
+    assert sum(read["Actual Loops"] for read in whole_log) <= 1, plan
+
+
 def _wait_for_two_on_the_business_row() -> None:
     """Activity is read outside any transaction: inside one, Postgres keeps the first answer."""
 
@@ -207,7 +328,7 @@ def _wait_for_two_on_the_business_row() -> None:
             if waiting == 2:
                 return
             time.sleep(0.05)
-    raise AssertionError("both resends must wait on the Business row before counting")
+    raise AssertionError("both sends must wait on the Business row before counting")
 
 
 @pytest.mark.parametrize(
@@ -261,6 +382,41 @@ def test_two_resends_at_once_with_one_send_left_send_once(
 
     assert outcomes == sorted(["accepted", refusal])
     assert _sends(space_id).count((True,)) == 1
+
+
+def test_two_first_emails_at_once_with_one_left_send_once(business, users) -> None:  # noqa: ANN001
+    access, space_id, _ = business
+    owner = users["owner"]
+    earlier, _ = _first_send(access, space_id, owner, "antes@example.test")
+    assert access.revoke_invite(space_id, owner, earlier)
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "insert into argus_private.business_invite_sends(invite_id,space_id,resend)"
+            " select %s,%s,false from generate_series(1,98)",
+            (earlier, space_id),
+        )
+    for email in ("uno@example.test", "dos@example.test"):
+        access.give(space_id, owner, email, BusinessRole.VIEWER)
+    invites = [i.id for i in access.list(space_id, owner).invites]
+
+    with ThreadPoolExecutor(2) as threads, psycopg.connect(shared.DSN) as holder:
+        with holder.transaction():
+            holder.execute("select id from public.spaces where id=%s for update", (space_id,))
+            racing = [
+                threads.submit(
+                    access.deliver_invitation,
+                    space_id,
+                    owner,
+                    invite_id,
+                    lambda db, number: lambda: "accepted",
+                )
+                for invite_id in invites
+            ]
+            _wait_for_two_on_the_business_row()
+        outcomes = sorted(future.result(timeout=30) for future in racing)
+
+    assert outcomes == ["accepted", "failed"]
+    assert len(_sends(space_id)) == 100
 
 
 def test_the_send_log_is_closed_to_signed_in_people(business, users) -> None:  # noqa: ANN001

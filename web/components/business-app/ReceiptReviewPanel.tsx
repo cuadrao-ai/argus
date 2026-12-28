@@ -30,6 +30,7 @@ import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from ".
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { handTitleFocus } from "./bandeja-order";
 import { receiptReviewAccess } from "./receipt-review-access";
+import { recordWayBack } from "./record-tray";
 import { useShownRecord } from "./useShownRecord";
 import type { BusinessExpenseDetail, ReceiptDetail } from "@/lib/business-api";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
@@ -114,7 +115,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       setView({ failure: referenceCode(error) });
       return;
     }
-    openPanel({ kind: origin?.list ?? "inbox" });
+    openPanel({ kind: recordWayBack(origin).list });
     showGone(t, "document", { error });
   };
   const onLoadFailed = useEffectEvent(loadFailed);
@@ -168,7 +169,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   if (failure !== null && !openDraft) {
     return <LoadFailure reference={failure} onRetry={retry} />;
   }
-  if (!detail) return <DossierLoading recordId={receiptId} back={origin?.list ?? "inbox"} picked={tabs.picked} onTab={tabs.setTab} />;
+  if (!detail) return <DossierLoading recordId={receiptId} back={recordWayBack(origin)} picked={tabs.picked} onTab={tabs.setTab} />;
   const uploadAnother = canAddRecords(chosen) ? actions.create.find((action) => action.id === "upload_receipt") : null;
   if (openDraft) {
     const notice = failure === null ? null : (
@@ -215,7 +216,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const frame = (children: ReactNode, primary?: ReactNode) => (
     <ContentFade><ReceiptReviewFrame
       recordId={receiptId}
-      back={detail.status === "confirmed" ? "transactions" : "inbox"}
+      back={recordWayBack(origin, detail.status === "confirmed")}
       title={detail.title ?? t("business.document_delete.unnamed")}
       status={<DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />}
       place={place}
@@ -428,7 +429,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
     };
   }, [expenseId, source, attempt]);
   if (failure !== null) return <LoadFailure reference={failure} onRetry={() => { setFailure(null); setAttempt((value) => value + 1); }} />;
-  return <DossierLoading recordId={expenseId} back="transactions" picked={picked} onTab={setPicked} />;
+  return <DossierLoading recordId={expenseId} back={recordWayBack({ kind: "expense", expenseId })} picked={picked} onTab={setPicked} />;
 }
 
 /** The one dossier, whatever a record was opened by: its receipt, its draft, or its own id. */

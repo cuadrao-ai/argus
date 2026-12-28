@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ReactNode } from "react";
-import type { BusinessContextValue, BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
+import type { BusinessContextValue, BusinessPanelState, RecordList } from "@/components/business-app/BusinessWorkspace";
 
 // While a record loads, the dossier shows the frame of the Leyendo board: a title bar, the tabs, the three
 // cards of label and value bars, and the document pane. Nothing at all before the short delay.
@@ -21,7 +21,7 @@ type Size = "page" | "regular";
 
 const never = () => new Promise<never>(() => undefined);
 
-async function mountLoading(path: Path, size: Size) {
+async function mountLoading(path: Path, size: Size, list?: RecordList) {
   const { act, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -32,7 +32,7 @@ async function mountLoading(path: Path, size: Size) {
   const { default: Panel } = await import("@/components/business-app/ReceiptReviewPanel");
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } } });
-  const panel: BusinessPanelState = path === "draft" ? { kind: "draft", draftId: "draft-loading" } : path === "receipt" ? { kind: "receipt", receiptId: "receipt-loading" } : { kind: "expense", expenseId: "expense-loading" };
+  const panel: BusinessPanelState = path === "draft" ? { kind: "draft", draftId: "draft-loading", list } : path === "receipt" ? { kind: "receipt", receiptId: "receipt-loading", list } : { kind: "expense", expenseId: "expense-loading" };
   const context = {
     source: { mode: "live", dossier: never, receipt: never, expense: never, dgiiFields: never, receipts: never },
     reload: () => undefined,
@@ -118,6 +118,23 @@ describe("a dossier that is loading", () => {
       });
     }
   }
+
+  for (const [path, list, view, word] of [
+    ["receipt", "inbox", "", "Bandeja"], ["draft", "inbox", "", "Bandeja"],
+    ["receipt", "transactions", "", "Registros"], ["draft", "transactions", "", "Registros"], ["expense", undefined, "", "Registros"],
+    ["receipt", "inbox", "?receptionView=eliminados", "Eliminados"], ["draft", "inbox", "?receptionView=eliminados", "Eliminados"],
+    ["receipt", undefined, "", "Bandeja"],
+  ] as const) test(`a phone's way back says ${word} while the ${path} loads (list ${list ?? "none"})`, async () => {
+    window.history.replaceState(null, "", `/${view}`);
+    const page = await mountLoading(path, "page", list);
+    try {
+      await page.wait(330);
+      assert.equal(frame()?.querySelector("header button")?.textContent, word);
+    } finally {
+      await page.close();
+      window.history.replaceState(null, "", "/");
+    }
+  });
 
   test("reduced motion stills every bar: the shimmer runs only under no-preference", async () => {
     const page = await mountLoading("receipt", "regular");

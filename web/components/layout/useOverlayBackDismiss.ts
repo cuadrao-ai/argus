@@ -82,14 +82,17 @@ export function useOverlayBackDismiss({
 
     // Push at most one entry per open overlay. Without this a remount stacks a
     // second entry that nothing will ever pop.
-    if (!openOverlayEntries().includes(overlayId)) {
+    const holdEntry = () => {
+      if (openOverlayEntries().includes(overlayId)) return;
       recordOverlayEntry(overlayId);
       window.history.pushState(
         overlayHistoryState(window.history.state, overlayId),
         "",
         window.location.href,
       );
-    }
+    };
+    holdEntry();
+    let stillOpen: ReturnType<typeof setTimeout> | undefined;
 
     const handlePopState = (event: PopStateEvent) => {
       // An overlay closing above us spends its entry with back(); that event is
@@ -111,11 +114,15 @@ export function useOverlayBackDismiss({
       // Already claimed means this is the echo of our own back() below.
       if (!claimOverlayEntry(overlayId)) return;
       dismissRef.current();
+      // An owner may answer by asking about unsaved work instead of closing.
+      // Still open a tick later, the overlay needs an entry for the next back.
+      stillOpen = setTimeout(holdEntry, 0);
     };
     window.addEventListener("popstate", handlePopState);
 
     return () => {
       window.removeEventListener("popstate", handlePopState);
+      clearTimeout(stillOpen);
       // Deferred so a remount can cancel it. A real close has nothing to cancel
       // it, so the entry is spent on the next tick and the stack stays flat.
       pendingPopRef.current = setTimeout(() => {

@@ -1,9 +1,10 @@
-"""A Business picture converts with no pooled connection held.
+"""A Business picture converts and is stored with no pooled connection held.
 
-The conversion gate can wait up to two seconds for a free slot and a large
-picture takes longer to convert. Neither may hold a connection, so a pool of
-one still serves another request meanwhile. Access is checked before any
-conversion work is spent and again where the result is stored."""
+The conversion gate can wait up to two seconds for a free slot, a large
+picture takes longer to convert, and storage answers in its own time. None of
+them may hold a connection, so a pool of one still serves another request
+meanwhile. Access is checked before any conversion work is spent and again
+where a row names the result."""
 
 from __future__ import annotations
 
@@ -116,6 +117,25 @@ def test_an_upload_waiting_to_convert_holds_no_connection(one, users, gate):
     assert list(objects.objects) == [asset.source_path]
 
 
+def test_storing_an_upload_holds_no_connection(one, users, gate):
+    store, served = PostgresSpaceStore(one), []
+    actor = users["owner"]
+    space, _ = store.create(actor, "First")
+
+    class Storage(InMemoryProfileImageObjects):
+        def put(self, *stored):
+            served.append(store.read_workspace(actor, space.id))
+            super().put(*stored)
+
+    objects = Storage()
+    asset = store.upload_workspace_image(
+        actor, space.id, _png(), "image/png", "upload", objects
+    )
+
+    assert [snapshot.space_id for snapshot in served] == [space.id]
+    assert list(objects.objects) == [asset.source_path]
+
+
 def test_a_save_waiting_to_render_holds_no_connection(one, users, gate):
     store, objects = PostgresSpaceStore(one), InMemoryProfileImageObjects()
     actor = users["owner"]
@@ -165,7 +185,7 @@ def test_a_non_manager_is_refused_before_any_conversion(one, users, gate, role):
 
 
 @pytest.mark.parametrize("command", ["upload", "save"])
-def test_a_manager_demoted_while_converting_stores_nothing(one, users, gate, command):
+def test_a_manager_demoted_while_converting_changes_nothing(one, users, gate, command):
     store, objects = PostgresSpaceStore(one), InMemoryProfileImageObjects()
     owner, other = users["owner"], users["other"]
     space, _ = store.create(owner, "First")
@@ -186,8 +206,5 @@ def test_a_manager_demoted_while_converting_stores_nothing(one, users, gate, com
 
     assert gate.waits == waits + 1
     assert _assets(space.id) == 1
-    assert [path for path in objects.objects if path.endswith("-source.webp")] == [
-        asset.source_path
-    ]
     unchanged = store.read_workspace(owner, space.id)
     assert (unchanged.revision, unchanged.appearance.kind) == (0, "default")

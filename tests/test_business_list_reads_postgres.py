@@ -130,7 +130,7 @@ def test_the_reads_answer_as_the_reads_they_replaced(
     with psycopg.connect(shared.DSN) as db:
         # However the id is spelled, the sender check finds the email.
         assert [
-            email_connection_standing(db, rig.alice.space_id, spelled)
+            email_connection_standing(db, rig.alice.space_id, spelled, hold=False)
             for spelled in (emailed, emailed.upper())
         ] == ["new", "new"]
     _, overview = _answer(rig, "GET", "/business/overview", MONTH, rig.alice.headers)

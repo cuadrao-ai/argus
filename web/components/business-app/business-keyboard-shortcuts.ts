@@ -7,9 +7,7 @@ import type { BusinessActions } from "./business-actions";
 import type { BusinessPanelState } from "./BusinessWorkspace";
 import { useRunReviewShortcut } from "./BusinessReviewShortcuts";
 import { canAddRecords } from "./business-ui";
-
-/** The three screens in the rail and the tabs. */
-export const BUSINESS_SECTIONS = ["overview", "inbox", "transactions"] as const;
+import { businessScreens } from "./business-screens";
 
 export function useBusinessKeyboardShortcuts({ openPanel, actions, chosen }: { openPanel: (panel: BusinessPanelState) => void; actions: BusinessActions; chosen: GrantedSpace | null }): readonly WorkspaceKeyboardShortcut[] {
   const { t } = useTranslation();
@@ -21,7 +19,7 @@ export function useBusinessKeyboardShortcuts({ openPanel, actions, chosen }: { o
     { id: "next", label: t("business.shortcuts.next_receipt", "Next receipt"), code: "ArrowDown", keyLabel: "↓", shift: true, run: () => review("next") },
     { id: "edit", label: t("business.shortcuts.edit_detail", "Edit a detail"), code: "KeyE", keyLabel: "E", shift: true, run: () => review("edit") },
     { id: "upload", label: t("business.actions.add", "Add"), code: "Period", keyLabel: ".", shift: true, run: () => { const action = canAddRecords(chosen) ? actions.create.find((action) => action.id === "upload_receipt") : undefined; action?.run(); return Boolean(action); } },
-    ...([...BUSINESS_SECTIONS, "activity"] as const).map((section, index) => ({ id: section, label: t("business.shortcuts.go_to", { section: t(`business.nav.${section}`), defaultValue: "Go to {{section}}" }), code: `Digit${index + 1}`, keyLabel: String(index + 1), jumpIndex: index, run: () => { openPanel({ kind: section }); return true; } })),
+    ...businessScreens({ invoicing: false }).flatMap(({ kind, label, digit }) => digit === undefined ? [] : [{ id: kind, label: t("business.shortcuts.go_to", { section: t(label), defaultValue: "Go to {{section}}" }), code: `Digit${digit}`, keyLabel: String(digit), jumpIndex: digit - 1, run: () => { openPanel({ kind }); return true; } }]),
     { id: "search", label: t("common.search", "Search"), code: "KeyK", keyLabel: "K" },
     { id: "keyboard_shortcuts", label: t("keyboard_shortcuts.title", "Keyboard shortcuts"), code: "Slash", keyLabel: "/" },
     { id: "sidebar", label: t("business.shortcuts.sidebar", "Show or hide the sidebar"), code: "Backslash", keyLabel: "\\", shift: true },

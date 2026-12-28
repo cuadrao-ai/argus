@@ -13,9 +13,11 @@ from psycopg_pool import ConnectionPool
 
 from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.invoicing import FiscalOperation, Observation
+from argus.domain.business.invoicing.operations import operation_view
+from argus.domain.idempotency import canonical_digest as digest
 
-from .contracts import Case, FiscalOperation, Observation, digest
-from .projection import project
+from .contracts import Case
 
 
 class Store:
@@ -24,15 +26,10 @@ class Store:
 
     @staticmethod
     def _row(
-        db: Connection,
-        operation_id: UUID,
-        space_id: UUID | None = None,
-        *,
-        lock: bool = True,
+        db: Connection, operation_id: UUID, space_id: UUID | None = None
     ) -> dict[str, Any]:
         row = db.execute(
-            "select * from public.business_fiscal_operations where id=%s and (%s::uuid is null or space_id=%s)"
-            + (" for update" if lock else ""),
+            "select * from public.business_fiscal_operations where id=%s and (%s::uuid is null or space_id=%s) for update",
             (operation_id, space_id, space_id),
         ).fetchone()
         if not row:
@@ -45,24 +42,7 @@ class Store:
             "select evidence from public.business_fiscal_observations where operation_id=%s order by id",
             (row["id"],),
         ).fetchall()
-        observations = [Observation.model_validate(e["evidence"]) for e in events]
-        return FiscalOperation(
-            id=row["id"],
-            invoice_id=row["case_data"].get("invoice_id"),
-            invoice_revision_id=row["case_data"].get("invoice_revision_id"),
-            business_id=row["space_id"],
-            case_id=row["case_data"]["case_id"],
-            kind=row["kind"],
-            number=row["number"],
-            payload_digest=row["payload_digest"],
-            provider_id=row["provider_id"],
-            state=project(
-                observations,
-                contacted=row["contact_token"] is not None,
-                identified=row["provider_id"] is not None,
-                attempts=row["attempts"],
-            ),
-        )
+        return operation_view(row, (e["evidence"] for e in events))
 
     def prepare(
         self, actor: TrustedActor, grant: UUID | None, case: Case

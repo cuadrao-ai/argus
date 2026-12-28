@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { BusinessPanelState, RecordList } from "./BusinessWorkspace";
+import { RECEPTION_VIEW_PARAM, type BusinessPanelState, type RecordList } from "./BusinessWorkspace";
 
 export type RecordPanel = Extract<BusinessPanelState, { kind: "receipt" | "draft" | "expense" | "email" }>;
 
@@ -16,6 +16,24 @@ export function recordList(panel: BusinessPanelState): RecordList | null {
   if (panel.kind === "receipt" || panel.kind === "draft") return panel.list ?? null;
   if (panel.kind === "email") return "inbox";
   return null;
+}
+
+/** `word` is the locale key that names what `target` opens. */
+export type RecordWayBack = Readonly<{ list: RecordList; word: string; target: BusinessPanelState }>;
+
+/**
+ * The way back from a record: the list it was opened from or, opened without one, the list its own state puts it on.
+ * The Bandeja keeps its open tab in the address, so a record opened from Eliminados returns there.
+ */
+export function recordWayBack(panel: RecordPanel | null, accepted = false): RecordWayBack {
+  const list = (panel && recordList(panel)) ?? (accepted ? "transactions" : "inbox");
+  if (list === "transactions") {
+    return { list, word: "business.nav.transactions", target: { kind: list, ...(panel && panel.kind !== "email" && { cameFrom: panel }) } };
+  }
+  const deleted = typeof window !== "undefined" && new URLSearchParams(window.location.search).get(RECEPTION_VIEW_PARAM) === "eliminados";
+  return deleted
+    ? { list, word: "business.reception_preview.eliminados", target: { kind: list, view: "eliminados" } }
+    : { list, word: "business.nav.inbox", target: { kind: list } };
 }
 
 /** On a desktop a record opens in the tray over its list; below it the record is the page. */

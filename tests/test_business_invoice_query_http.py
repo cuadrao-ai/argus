@@ -85,6 +85,12 @@ def test_normal_invoice_list_query_binds(client):
     }
 
 
+def test_the_list_takes_the_invoices_to_resolve(client):
+    response = client.get("/invoices", params={"stage": "to_resolve"})
+    assert response.status_code == 200, response.text
+    assert response.json()["stage"] == "to_resolve"
+
+
 @pytest.mark.parametrize("path", ["/customers", "/invoices"])
 def test_http_schema_keeps_integer_enum_and_default(client, path):
     parameters = client.get("/openapi.json").json()["paths"][path]["get"]["parameters"]

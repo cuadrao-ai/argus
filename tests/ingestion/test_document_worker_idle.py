@@ -15,6 +15,7 @@ from argus.domain.ingestion.documents.config import (
     load_document_job_settings,
 )
 from argus.domain.ingestion.documents.worker import DocumentWorker
+from loguru import logger
 
 
 @pytest.fixture
@@ -164,3 +165,40 @@ def test_idle_ceiling_is_declared_per_environment():
     assert entry["value"] == "60"
     assert entry["production"] == {"value": "5"}
     assert f"{key}=5\n" in (root / ".env.example").read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [None, "2"])
+async def test_worker_start_reports_allocator_setting_presence(idle_worker, monkeypatch, value):
+    monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
+    if value is not None:
+        monkeypatch.setenv("MALLOC_ARENA_MAX", value)
+    lines = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    try:
+        await simulate(idle_worker, monkeypatch, steps=1)
+    finally:
+        logger.remove(sink)
+    [start] = [line for line in lines if line.startswith("Document worker started")]
+    assert f"malloc_arena_max_present={value is not None}" in start
+
+
+def test_allocator_limit_is_in_only_the_worker_process_environments():
+    root = Path(__file__).resolve().parents[2]
+    key = "MALLOC_ARENA_MAX"
+    workers = {"cuadrao-documents-worker", "cuadrao-documents-worker-staging"}
+    services = yaml.safe_load((root / "render.yaml").read_text())["services"]
+    assert {
+        service["name"]: item["value"]
+        for service in services
+        for item in service.get("envVars", [])
+        if item["key"] == key
+    } == dict.fromkeys(workers, "2")
+    manifest = json.loads((root / "scripts/ops/staging_env_manifest.json").read_text())
+    assert {
+        label: (entry["value"], entry["production"])
+        for label, service in manifest["services"].items()
+        for entry in service["entries"]
+        if entry["name"] == key
+    } == {"documents_worker": ("2", {"value": "2"})}
+    assert f"{key}=2\n" in (root / ".env.example").read_text()

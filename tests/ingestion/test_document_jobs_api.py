@@ -367,6 +367,10 @@ def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
     [worker] = stale_attempts(reader)
 
     worker.cancel()
+    time.sleep(0.1)
+    assert not worker.done(), "the read keeps its lease while the source thread still runs"
+    assert provider.calls == 0
+    held.release.set()
 
     wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1

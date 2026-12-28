@@ -37,6 +37,9 @@ _EMAIL_OFF_IN_PRODUCTION = (
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
+    "CUADRAO_PERSONAL_INVITATIONS_ENABLED": (
+        "Founder approved access-request approval for staging only (#1733, 2026-12-23)."
+    ),
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
         "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
         "them (#2734). Prod stays false."
@@ -402,3 +405,29 @@ def test_whatsapp_intake_requires_the_shared_ingestion_key(environment, label):
     rule = rule_for(entry, environment, service)
     assert rule.mode == "enter"
     assert not rule.optional
+
+
+#: Numbers with one value everywhere that are hosted settings today. A new one is a constant in code.
+SAME_EVERYWHERE = {
+    "CUADRAO_AUTH_EMAIL_OTP_EXP_SECONDS",
+    "CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY",
+    "CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS",
+    "CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE",
+    "CUADRAO_BUSINESS_READS_PER_DAY",
+    "CUADRAO_BUSINESS_READS_PER_MONTH",
+    "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS",
+    "CUADRAO_DOCUMENT_JOBS_MAX_READS",
+    "CUADRAO_WHATSAPP_HELD_READS_PER_DAY",
+    "MALLOC_ARENA_MAX",
+}
+
+
+def test_a_number_that_is_the_same_everywhere_is_not_a_new_setting() -> None:
+    services = load_manifest(MANIFEST_PATH)["services"].values()
+    assert {
+        entry["name"]
+        for service in services
+        for entry in service["entries"]
+        if entry.get("value", "").isdigit()
+        and entry.get("production", {}).get("value") == entry["value"]
+    } == SAME_EVERYWHERE

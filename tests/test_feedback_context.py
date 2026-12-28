@@ -20,6 +20,7 @@ from argus.api.feedback_context import (
     SEARCH_FEEDBACK_TOPICS,
 )
 from argus.api.main import app
+from argus.api.routers import feedback as feedback_router
 from argus.api.schemas import OnboardingState, User
 from argus.domain.business.search import MAX_QUERY_LENGTH
 from argus.domain.store import utcnow
@@ -70,6 +71,11 @@ def _search(business: str, **changes: Any) -> dict[str, Any]:
         "message": fake.sentence(),
         "context": _search_context(business, **changes),
     }
+
+
+@pytest.fixture(autouse=True)
+def nothing_sent_yet() -> None:
+    feedback_router._minute.reset()
 
 
 @pytest.fixture
@@ -379,6 +385,41 @@ def test_a_business_the_caller_is_not_a_member_of_is_refused(
     assert access.asked == [USER_ID]
     assert _saved_since(rows_before) == []
     notify.assert_not_called()
+
+
+def test_sends_over_the_minutes_number_ask_no_store(
+    member: _Access, business_id: str, notify: MagicMock
+) -> None:
+    with _registered() as gateway:
+        answers = [
+            client.post("/api/v1/feedback", json=_search(business_id)) for _ in range(12)
+        ]
+
+    assert [answer.status_code for answer in answers] == [200] * 5 + [429] * 7
+    assert len(member.asked) == 5
+    assert gateway.check_and_increment_usage_limits.call_count == 5
+    assert gateway.create_feedback.call_count == 5
+    last = answers[-1]
+    assert (last.json()["code"], last.json()["title"], last.json()["detail"]) == (
+        "too_many_requests",
+        "Quota Exceeded",
+        "Quota exceeded for feedback (hour)",
+    )
+    assert last.headers["Retry-After"] == "60"
+
+
+def test_one_persons_minute_is_not_another_persons(
+    member: _Access, business_id: str, notify: MagicMock
+) -> None:
+    with _registered() as gateway:
+        for _ in range(6):
+            refused = client.post("/api/v1/feedback", json=_search(business_id))
+        other = _profile().model_copy(update={"id": fake.uuid4()})
+        gateway.get_or_create_mock_user.return_value = other
+        gateway.get_user.return_value = other
+        answer = client.post("/api/v1/feedback", json=_search(business_id))
+
+    assert (refused.status_code, answer.status_code) == (429, 200)
 
 
 def test_feedback_is_limited_to_five_an_hour_without_blocking_account_deletion(

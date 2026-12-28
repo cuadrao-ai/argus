@@ -26,7 +26,7 @@ export type ReceptionPreferences = { order: string[]; hidden: string[]; density:
 export const defaultReceptionPreferences = (): ReceptionPreferences => ({ order: [...KEYS], hidden: ["sender", "amount", "currency"], density: "amplio" });
 
 /** The layout as the shared column menu and its rule read it. */
-export const receptionLayout = (preferences: ReceptionPreferences): ColumnLayout<ReceptionColumn> => ({ ...preferences, columns: receptionColumns });
+export const receptionLayout = (preferences: ReceptionPreferences): ColumnLayout<ReceptionColumn> & { density: Density } => ({ ...preferences, columns: receptionColumns });
 
 /** The shown columns, left to right. */
 export function shownReceptionColumns(preferences: ReceptionPreferences): ReceptionColumnKey[] {

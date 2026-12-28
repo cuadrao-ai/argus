@@ -252,6 +252,109 @@ def test_a_spanish_message_names_an_unnamed_business_mi_negocio(stored, spoken):
     assert spanish_name(stored) == spoken
 
 
+PLAIN_NAMES = (
+    "Repuestos J.R. & Hijos, S.R.L.",
+    "Dr. Pérez",
+    "Colmado D'Rosa #2",
+    "Farmacia Dr.García",
+    "FERRETERIA DR.PEREZ",
+    "Casa Pérez, C.por A.",
+    "Inversiones A.B.Pérez SRL",
+    "Grupo Rosa SRL.",
+    "J.R.DE LEON",
+    "Lic.Ana Ma. Núñez-Díaz",
+    "Dra.Rosa-Luz",
+    "J.P.",
+    "J.P. Morel",
+    "S.R.L.",
+    "C.A.",
+    "Bar La Fe, C.A",
+    "A.De León",
+    "Dr.De León",
+    "Dra.De la Cruz",
+    "Lic.De los Santos",
+    "Ing.De la Rosa",
+    "Ma.de los Ángeles Pérez",
+    "Hnos.de León",
+    "Vda.de Peña",
+    "Ntra.Sra.de la Altagracia",
+    "Dr.J.De León",
+    "Dr.La Hoz",
+    "Colm.La Fe",
+    "Farm.La Salud",
+    "Pérez & Cía.Ltda",
+    "PEREZ HNOS.SRL",
+    "Taller 3.5",
+    "Colmado 24/7",
+    "Salón Ñoño ¡Belleza! (Villa Mella)",
+    "Panadería\u00a0Luna",
+    "👩\u200d🍳 Rosa",
+    "Café: Pan, Queso…",
+)
+NAMES_A_MAIL_LEAVES_OUT = (
+    "Verifica en https://example.com/entrar",
+    "whatsapp://send",
+    "www.example",
+    "Tu cuenta example.com",
+    "example.online",
+    "EXAMPLE.COM.DO",
+    "t.me/example",
+    "Entra a EXAMPLE.SRL",
+    "example.de",
+    "example.la",
+    "Entra a example.ltda",
+    "dr.example.de",
+    "dr.de/example",
+    "Colm.la/fe",
+    "farm.online",
+    "a.com",
+    "a.b.com",
+    "Entra a A.B.COM",
+    "a.co",
+    "x.y.online",
+    "a.de/b",
+    "dr.com",
+    "example.com-verifica",
+    "example.com_verifica",
+    "example.xn--p1ai",
+    "Entra(example.app)",
+    "ejemplo.рф",
+    "example．com",
+    "example。com",
+    "ana@example.com",
+    "Ana @ Rosa",
+    "Colmado\nRosa",
+    "Colmado\tRosa",
+    "Colmado\x00",
+    "Colmado\u202easoR",
+    "Colmado\u2066Rosa",
+    "Colmado\u200fRosa",
+    "Colmado\u2028Rosa",
+    "exam\u200bple",
+    "example\u200d.com",
+)
+
+
+@pytest.mark.parametrize("name", PLAIN_NAMES)
+def test_a_mail_prints_an_ordinary_name_as_it_is(name):
+    from argus.domain.business.people import mail_name
+    from argus.domain.business.space_name import spanish_name
+
+    assert spanish_name(name) == name
+    assert mail_name(name, "ana@example.test") == name
+
+
+@pytest.mark.parametrize("name", NAMES_A_MAIL_LEAVES_OUT)
+def test_a_mail_uses_its_no_name_wording_for_a_name_it_cannot_print(name):
+    from argus.domain.business.people import mail_name, profile_name
+    from argus.domain.business.space_name import given_name, spanish_name
+
+    assert spanish_name(name) == "Mi negocio"
+    assert mail_name(name, "ana@example.test") == "ana@example.test"
+    assert given_name(name) == name
+    assert profile_name(name) == name.strip()
+
+
 @pytest.mark.parametrize(
     "sent,read",
     [

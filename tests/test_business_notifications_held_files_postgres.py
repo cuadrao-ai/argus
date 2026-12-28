@@ -208,8 +208,7 @@ def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_agai
 
 @pytest.mark.parametrize("transition", ["retry", "assign", "expire"])
 def test_read_mark_outlives_the_file_it_named(pool, people, bell, transition):
-    from argus.domain.business.contracts.deletion import PURGE_AFTER
-    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+    from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, PostgresHeldFiles
     from argus.domain.owner_scope import PERSONAL
 
     from workflows.document_job import postgres_documents_service
@@ -243,7 +242,7 @@ def test_read_mark_outlives_the_file_it_named(pool, people, bell, transition):
     )
     mine = bell.as_person(sender)
     assert mine.post("/notifications/read", json={"ids": [marked]}).json() == {"updated": 1}
-    now = marked_at + PURGE_AFTER
+    now = marked_at + HELD_FILE_WAIT
     if transition == "retry":
         with pool.connection() as db:
             assert files.requeue(db, sender, captured.connection_id)

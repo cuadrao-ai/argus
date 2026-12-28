@@ -63,6 +63,10 @@ const said = (line: Element) => line.querySelector(".sr-only")?.textContent ?? l
 const eventLines = (item: Element) => [...[...item.querySelectorAll("p")].map(seen), item.querySelector('[data-testid="history-who"] span')?.textContent ?? null];
 /** The struck and the green value of each correction, in order. */
 const diffs = (host: Element) => [...host.querySelectorAll('[data-testid="history-diff"]')].map((diff) => [diff.querySelector("del")?.textContent ?? null, diff.querySelector("ins")?.textContent ?? null]);
+/** The events of the rail, without the field lines inside them. */
+const saves = (host: Element) => [...host.querySelectorAll('[data-testid="receipt-history"] ol > li')];
+/** Each field line of one event: its name, the struck value and the new one. */
+const changeLines = (event: Element) => [...event.querySelectorAll('[data-testid="history-change"]')].map((line) => [line.querySelector("span:not(.sr-only, .contents)")?.textContent, line.querySelector("del")?.textContent ?? null, line.querySelector("ins")?.textContent]);
 const accepted = "Aceptado";
 
 test("Historial records unlinks as Archivo quitado with their normal actor and time", async () => {
@@ -178,11 +182,74 @@ describe("Historial", () => {
     await page.close();
   });
 
-  test("events of one revision keep their field order", async () => {
+  test("a save that changed several fields is one event: one person, one time, one line per field", async () => {
     const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
-    const page = await render(<ReceiptHistory history={[revision(2, at(10, 9, 0), actor("Ana Peña"), facts("100.00"), facts("200.00", "USD"))]} accounts={[]} />);
-    assert.deepEqual([...page.host.querySelectorAll("li > p:first-of-type")].map(said), ["Total cambiado de RD$ 100.00 a US$ 200.00", "Moneda cambiada de DOP a USD"]);
-    assert.deepEqual([...page.host.querySelectorAll("li > p:first-of-type")].map(seen), ["Total", "Moneda"]);
+    const withRnc = (base: BusinessFacts, rnc: string) => ({ ...base, fiscal: { rnc: known(rnc), ncf: unknown, ecf: unknown, itbis: unknown } }) as unknown as BusinessFacts;
+    const history = [revision(2, at(10, 9, 0), actor("Ana Peña"), withRnc(facts("100.00"), "101000001"), withRnc(facts("200.00", "USD"), "131999888"))];
+    const page = await render(<ReceiptHistory history={history} accounts={[]} />);
+    const events = saves(page.host);
+    assert.deepEqual(events.map(eventLines), [["Ana Peña"]], "no heading, and the person once");
+    assert.equal(events[0].querySelectorAll("time").length, 1);
+    assert.equal(events[0].querySelectorAll('[data-testid="history-dot"]').length, 1);
+    assert.deepEqual(changeLines(events[0]), [["Total", "RD$ 100.00", "US$ 200.00"], ["Moneda", "DOP", "USD"], ["RNC", "101000001", "131999888"]]);
+    assert.deepEqual([...events[0].querySelectorAll('[data-testid="history-change"]')].map(said), [
+      "Total cambiado de RD$ 100.00 a US$ 200.00", "Moneda cambiada de DOP a USD", "RNC cambiado de 101000001 a 131999888",
+    ], "a screen reader hears one sentence for each field");
+    assert.ok([...events[0].querySelectorAll("del, ins")].every((value) => value.closest('[aria-hidden="true"]') !== null), "and hears each value once");
+    assert.ok(events[0].querySelector("button") === null, "every field of an ordinary save shows");
+    await page.close();
+  });
+
+  test("two saves by one person in the same minute stay two events", async () => {
+    const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
+    const history = [
+      revision(2, at(10, 9, 0), actor("Ana Peña"), facts("100.00"), facts("200.00", "USD")),
+      revision(3, at(10, 9, 0), actor("Ana Peña"), facts("200.00", "USD"), facts("300.00", "DOP")),
+    ];
+    const page = await render(<ReceiptHistory history={history} accounts={[]} />);
+    assert.deepEqual(saves(page.host).map(changeLines), [
+      [["Total", "US$ 200.00", "RD$ 300.00"], ["Moneda", "USD", "DOP"]],
+      [["Total", "RD$ 100.00", "US$ 200.00"], ["Moneda", "DOP", "USD"]],
+    ]);
+    await page.close();
+  });
+
+  test("a cleared field is gray wherever it shows, and a new value is green", async () => {
+    const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
+    const named = facts("500.00");
+    const cleared = { ...named, counterparty: unknown } as unknown as BusinessFacts;
+    const dgiiFields: DgiiFields = { "606": ["payment_method", "paid_on"].map((name) => ({ name, label: name, kind: "text", options: [] }) as unknown as DgiiField), "607": [] };
+    const page = await render(<ReceiptHistory accounts={[]} dgiiFields={dgiiFields} documentType="recibo" history={[
+      { ...revision(2, at(10, 9, 0), actor("Ana Peña"), named, named), before_dgii: { form: "606", payment_method: "04", paid_on: null }, after_dgii: { form: "606", payment_method: null, paid_on: "2026-10-09" } },
+      revision(3, at(10, 9, 5), actor("Ana Peña"), named, cleared),
+      revision(4, at(10, 9, 10), actor("Ana Peña"), named, { ...cleared, amount: known("600.00") } as BusinessFacts),
+    ]} />);
+    const tone = (value: Element) => value.className.includes("bg-[#ECEAE3]") && value.className.includes("dark:bg-white/10") ? "gray" : value.className.includes("bg-[#e3ebe1]") ? "green" : value.className;
+    assert.deepEqual(saves(page.host).map((event) => [...event.querySelectorAll("ins")].map((value) => [value.textContent, tone(value)])), [
+      [["RD$ 600.00", "green"], ["Sin dato", "gray"]],
+      [["Sin dato", "gray"]],
+      [["Sin dato", "gray"], ["2026-10-09", "green"]],
+    ]);
+    assert.deepEqual(saves(page.host).map((event) => event.querySelector("del")?.textContent), ["RD$ 500.00", "Ferretería La Esquina", "04"]);
+    await page.close();
+  });
+
+  test("a save that also changes Tipo, the 606 answer or the note keeps each as its own event beside its fields", async () => {
+    const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
+    const answered = (base: BusinessFacts, include: unknown) => ({ ...base, fiscal: { rnc: unknown, ncf: unknown, ecf: unknown, itbis: unknown, include_606: include } }) as unknown as BusinessFacts;
+    const mixed = {
+      ...revision(2, at(10, 9, 0), actor("Ana Peña"), answered(facts("100.00"), unknown), answered(facts("200.00", "USD"), known(true))),
+      before_document_type: "venta" as const, after_document_type: "recibo" as const, before_current_note: null, after_current_note: "Revisar con caja",
+    };
+    const page = await render(<ReceiptHistory history={[mixed]} accounts={[]} documentType="recibo" />);
+    assert.deepEqual(saves(page.host).map(eventLines), [
+      ["Tipo", "Ana Peña"],
+      ["Ana Peña"],
+      ["¿Incluir en 606? cambiado de Pendiente del contador a Sí", "Ana Peña"],
+      ["Nota", "Ana Peña"],
+    ]);
+    assert.deepEqual(changeLines(saves(page.host)[1]).map(([name]) => name), ["Total", "Moneda"]);
+    assert.deepEqual(diffs(page.host), [["Venta", "Compra"], [null, "Revisar con caja"]]);
     await page.close();
   });
 
@@ -359,8 +426,8 @@ describe("a fiscal save in Historial", () => {
   };
   const declared = (form: "606" | "607", values: Record<string, string | null>) => ({ form, ...values }) as DgiiDeclaration;
   const save = (version: number, before: DgiiDeclaration | null, after: DgiiDeclaration): BusinessDraftRevision => ({ ...revision(version, at(12, 20, version), actor("Ana Pérez"), facts("3450.00"), facts("3450.00")), before_dgii: before, after_dgii: after });
-  const entries = (host: HTMLElement) => [...host.querySelectorAll('[data-testid="receipt-history"] ol > li')];
-  const changes = (entry: Element) => [...entry.querySelectorAll('[data-testid="history-change"]')].map((item) => [item.querySelector("span")?.textContent, item.querySelector("del")?.textContent ?? null, item.querySelector("ins")?.textContent]);
+  const entries = saves;
+  const changes = changeLines;
 
   test("a 606 save names the 606 and shows each field it changed, old struck through", async () => {
     const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");

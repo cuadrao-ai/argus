@@ -19,7 +19,7 @@ from argus.domain.business.reporting_preferences import (
     legacy_version,
 )
 from argus.domain.business.reporting_query import Contract, ReportRecipe
-from argus.domain.business.transactions import transaction
+from argus.domain.business.transactions import reading, transaction
 
 
 class ViewFilters(ReportFilters):
@@ -80,12 +80,14 @@ class SavedView(CreateView):
 
 
 _FIELDS = "id,name,recipe,version,created_at,updated_at"
+#: The views one person keeps in one Business.
+MAX_VIEWS = 50
 
 
 def list_views(
     authority: BusinessAuthority, context: ActionContext
 ) -> tuple[SavedView, ...]:
-    with transaction(authority, context) as tx:
+    with reading(authority, context) as tx:
         rows = tx.rows(
             f"select {_FIELDS} from argus_private.business_saved_report_views where space_id=%s and actor_id=%s order by created_at,id",
             (context.actor.space_id, context.actor.actor_id),
@@ -134,9 +136,13 @@ def _mutate(
                 )
             else:
                 rows = tx.rows(
-                    f"insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe) values (%s,%s,%s,%s) returning {_FIELDS}",
-                    (*params, name, recipe),
+                    "insert into argus_private.business_saved_report_views (space_id,actor_id,name,recipe)"
+                    " select %s,%s,%s,%s where (select count(*) from argus_private.business_saved_report_views"
+                    f" where space_id=%s and actor_id=%s) < %s returning {_FIELDS}",
+                    (*params, name, recipe, *params, MAX_VIEWS),
                 )
+                if not rows:
+                    raise ActionError("invalid_input", "business_report_too_large")
             result = SavedView.model_validate(rows[0]).model_dump(mode="json")
         tx.rows(
             "insert into argus_private.business_report_view_commands (space_id,actor_id,command_key,command,result) values (%s,%s,%s,%s,%s)",

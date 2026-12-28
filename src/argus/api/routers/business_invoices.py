@@ -4,14 +4,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from argus.api.business_invoicing import require_invoicing
-from argus.api.fiscal_operations import fiscal_service, require_fiscal
+from argus.api.business_invoicing import issuance_available, require_invoicing
+from argus.api.fiscal_operations import require_fiscal
 from argus.api.routers.business_customers import Context, Key, invoice_problem
 from argus.api.routers.business_drafts import _key
 from argus.api.routers.business_fiscal_operations import _actor
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoicing import (
     Invoice,
+    InvoiceDraft,
+    InvoiceDraftAmounts,
     InvoicePage,
     InvoicePrepare,
     InvoiceWrite,
@@ -32,7 +34,6 @@ def list_invoices(
     request: Request,
     context: Context,
     query: Annotated[Query, Depends()],
-    fiscal: Annotated[Service | None, Depends(fiscal_service)],
 ) -> InvoicePage:
     try:
         return invoices(
@@ -40,7 +41,7 @@ def list_invoices(
             _actor(context),
             context.grant_id,
             query,
-            issuance_available=fiscal is not None,
+            issuance_available=issuance_available(request),
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -63,6 +64,19 @@ def create_invoice(
     try:
         return Store(context.service.authority.pool).save_invoice(
             _actor(context), context.grant_id, None, body, _key(request, idempotency_key)
+        )
+    except ActionError as error:
+        raise invoice_problem(request, error) from None
+
+
+@router.post("/amounts", response_model=InvoiceDraftAmounts)
+def draft_amounts(
+    request: Request, body: InvoiceDraft, context: Context
+) -> InvoiceDraftAmounts:
+    """The amounts of a draft while a person writes it. It saves nothing."""
+    try:
+        return Store(context.service.authority.pool).draft_amounts(
+            _actor(context), context.grant_id, body
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -96,7 +110,7 @@ async def prepare_invoice(
     context: Context,
     service: Annotated[Service, Depends(require_fiscal)],
 ) -> Invoice:
-    from argus.domain.business.invoicing.preparation import prepare
+    from argus.domain.business.fiscal_sandbox.preparation import prepare
 
     try:
         return await asyncio.to_thread(

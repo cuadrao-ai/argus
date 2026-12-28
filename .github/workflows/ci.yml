@@ -577,6 +577,8 @@ jobs:
             supabase start -x studio,postgres-meta,realtime,imgproxy,edge-runtime,mailpit 2>&1 | tee "$start_log"
           }
 
+          # An outgoing connection may otherwise be given one of the stack's own ports.
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54330-54339
           stop_project
           if start_project; then
             :
@@ -587,7 +589,7 @@ jobs:
             fi
             echo 'Local startup port conflict; recording owners before one retry.'
             docker ps -a --format '{{.Names}} {{.Ports}} {{.Status}}' || true
-            sudo ss -ltnp | grep -E ':5433[0-9]' || true
+            sudo ss -tanp | grep -E ':5433[0-9]' || true
             stop_project
             start_project
           fi

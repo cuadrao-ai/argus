@@ -52,6 +52,26 @@
       "preheader": "Entra con tu contraseña o cámbiala si no la recuerdas.",
       "subject": "Ya tienes una cuenta en Cuadrao",
       "title": "Ya tienes una cuenta"
+    },
+    "access_request_approval": {
+      "after_action": "Si no solicitaste acceso, ignora este correo.",
+      "cta": "Crear cuenta",
+      "paragraphs": [
+        "Hola,",
+        "Aprobamos tu solicitud de acceso a Cuadrao.",
+        "Crea tu cuenta con este correo: {{email}}."
+      ],
+      "subject": "Ya tienes acceso a Cuadrao"
+    },
+    "personal_invitation": {
+      "after_action": "Si no conoces a {{name}}, ignora este correo.",
+      "cta": "Solicitar acceso",
+      "paragraphs": [
+        "Hola,",
+        "{{name}} te invitó a Cuadrao, una plataforma para organizar las facturas de uno o varios negocios.",
+        "Cuadrao está en acceso anticipado. Para entrar, primero solicita acceso."
+      ],
+      "subject": "{{name}} te invitó a Cuadrao"
     }
   },
   "en": {
@@ -107,6 +127,26 @@
       "preheader": "Sign in with your password, or reset it if you forgot it.",
       "subject": "You already have a Cuadrao account",
       "title": "You already have an account"
+    },
+    "access_request_approval": {
+      "after_action": "If you didn't request access, ignore this email.",
+      "cta": "Create account",
+      "paragraphs": [
+        "Hi,",
+        "We approved your request to access Cuadrao.",
+        "Create your account with this email: {{email}}."
+      ],
+      "subject": "You now have access to Cuadrao"
+    },
+    "personal_invitation": {
+      "after_action": "If you don't know {{name}}, ignore this email.",
+      "cta": "Request access",
+      "paragraphs": [
+        "Hi,",
+        "{{name}} invited you to Cuadrao, a platform for organizing invoices for one or more businesses.",
+        "Cuadrao is in early access. To get in, request access first."
+      ],
+      "subject": "{{name}} invited you to Cuadrao"
     }
   }
 }

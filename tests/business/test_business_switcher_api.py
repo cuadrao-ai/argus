@@ -486,3 +486,43 @@ def test_a_grantee_cannot_rerun_an_email_delivery(
     assert alice.post(
         f"/email/deliveries/{uuid4()}/retry", key=str(uuid4())
     ).status_code in (404, 409)
+
+
+@pytest.mark.parametrize("manual", [False, True], ids=["enable-reading", "manual-read"])
+def test_the_members_turn_follows_the_ask_not_the_business_custodian(
+    alice: Owner,  # noqa: F811
+    bob: Owner,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    manual: bool,
+) -> None:
+    from argus.api.documents import documents_service
+
+    from tests.business_reading_support import turn_reading
+    from tests.document_reads_support import leave_reads_waiting
+
+    leave_reads_waiting(monkeypatch)
+    grant = _grant(alice, bob)
+    first = alice.upload(content=RECEIPT, consent=False).json()["id"]
+    second = alice.upload(content=OTHER_RECEIPT, consent=False).json()["id"]
+    third = (
+        alice.upload(content=THIRD_RECEIPT, consent=False)
+        if manual else _grantee_upload(bob, grant, THIRD_RECEIPT)
+    ).json()["id"]
+    documents = documents_service()
+    if manual:
+        # Establish consent without queuing the backlog, then each person asks.
+        turn_reading(
+            documents.business_receipt_consent, alice.scope().owner.space_id,
+            alice.person,
+        )
+        consent = {"X-Extraction-Consent": "true"}
+        for receipt in (first, second):
+            assert alice.post(f"/receipts/{receipt}/prepare", **consent).status_code == 200
+        assert bob.post(
+            f"/receipts/{third}/prepare", **{**consent, GRANT: grant}
+        ).status_code == 200
+    else:
+        assert alice.reading(True).status_code == 200
+    taken = [documents.store.pull(now=documents.hub.clock(), cap=2) for _ in range(2)]
+    assert {receipt for receipt, _ in taken} == {first, third}
+    assert second not in {receipt for receipt, _ in taken}

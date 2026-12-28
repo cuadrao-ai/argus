@@ -1,9 +1,10 @@
 import { customerErrors } from "./customer-validation";
-export { customerErrors } from "./customer-validation";
 import { invoiceSettlement, type InvoiceCurrency, type InvoiceCustomer, type InvoicePreview } from "./invoice-preview-model";
 
-export type BusinessCustomer = InvoiceCustomer & { status: "active" | "archived"; createdAt?: string; updatedAt?: string };
+export type BusinessCustomer = InvoiceCustomer & { phone: string; status: "active" | "archived"; createdAt?: string; updatedAt?: string };
 export type CustomerCommand = { type: "save"; customer: BusinessCustomer } | { type: "status"; id: string; status: BusinessCustomer["status"] };
+
+export const blankCustomer = (id: string): BusinessCustomer => ({ id, name: "", email: "", phone: "", taxId: "", address: "", status: "active" });
 
 export function customerReducer(customers: BusinessCustomer[], action: CustomerCommand): BusinessCustomer[] {
   if (action.type === "status") return customers.map(customer => customer.id === action.id ? { ...customer, status: action.status } : customer);
@@ -26,7 +27,7 @@ export function customerRecentActivity(customer: BusinessCustomer, invoices: Inv
   return { lastInvoice, lastPayment, latest: events[0] };
 }
 export function seedCustomers(invoices: InvoicePreview[]): BusinessCustomer[] {
-  return [...new Map(invoices.map(invoice => [invoice.customer.id, { ...invoice.customer, status: "active" as const }])).values()];
+  return [...new Map(invoices.map(invoice => [invoice.customer.id, { ...invoice.customer, phone: "", status: "active" as const }])).values()];
 }
 export function customerSnapshot({ id, name, email, address, taxId }: BusinessCustomer): InvoiceCustomer {
   return { id, name, email, address, taxId };

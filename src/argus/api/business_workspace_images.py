@@ -1,5 +1,6 @@
 """Upload immutable Business identity assets and project temporary image URLs."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -14,9 +15,11 @@ from argus.api.profile_images import (
     IMAGE_BODY_BYTES,
     IMAGE_UPLOAD_BODY,
     IMAGE_UPLOAD_REFUSALS,
+    PICTURE_UPLOAD_BUSY,
     image_crop,
     image_problem,
     image_upload,
+    picture_upload_slot,
     require_profile_images,
     storage_problem,
 )
@@ -140,13 +143,23 @@ def profile_response(
     )
 
 
+async def _identity_upload_slot(
+    request: Request,
+    person: Annotated[BusinessPerson, Depends(require_business_person)],
+) -> AsyncIterator[None]:
+    with picture_upload_slot(request, person.person_id):
+        yield
+
+
 @router.post(
     "/spaces/{space_id}/appearance/assets",
     response_model=BusinessProfile | WorkspaceImageLinks,
     responses={
         **IMAGE_UPLOAD_REFUSALS,
         409: {"description": "`business_workspace_stale`: the revision has changed."},
+        429: PICTURE_UPLOAD_BUSY,
     },
+    dependencies=[Depends(_identity_upload_slot, scope="function")],
     openapi_extra=IMAGE_UPLOAD_BODY,
     max_body_size=IMAGE_BODY_BYTES,
 )

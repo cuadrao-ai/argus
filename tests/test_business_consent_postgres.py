@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from argus.api.business_schemas import CONSENT_VERSIONS
 from argus.domain.business.spaces import PostgresSpaceStore
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
@@ -20,8 +21,7 @@ from tests.test_business_scope_switch_routes_postgres import (
 from tests.test_business_scope_switch_routes_postgres import web as web  # noqa: F401
 
 pytestmark = _local_supabase
-WORDING = "0123456789abcdef"
-NEXT_WORDING = "fedcba9876543210"
+WORDING, NEXT_WORDING = CONSENT_VERSIONS[-2:]
 
 
 def _rows(user_id: str) -> list[tuple[str, str]]:
@@ -81,8 +81,10 @@ def test_an_accountant_records_the_business_they_work_in(web) -> None:  # noqa: 
     assert _rows(web.alice.id) == [], "the owner's own acceptance is still theirs to give"
 
 
-@pytest.mark.parametrize("version", ["", "v1", "0123456789ABCDEF", "0" * 17])
-def test_a_wording_that_is_not_a_copy_digest_is_refused(web, version: str) -> None:  # noqa: ANN001, F811
+@pytest.mark.parametrize(
+    "version", ["", "v1", "0123456789ABCDEF", "0" * 17, "0123456789abcdef"]
+)
+def test_a_wording_the_screen_never_had_is_refused(web, version: str) -> None:  # noqa: ANN001, F811
     read = web.client.get(
         f"{API}/business/consent", params={"version": version}, headers=web.alice.headers
     )

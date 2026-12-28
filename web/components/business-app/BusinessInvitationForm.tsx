@@ -95,11 +95,11 @@ async function fakeInvitations(businessId: string, recipients: BusinessInvitatio
   return { results: recipients.map(({ command_key, email }) => ({ command_key, email, invite_id: null, state: "pending", delivery: "pending", code: null })) };
 }
 
-function DesktopDialog({ title, firstField, onClose, children }: { title: string; firstField: { current: HTMLElement | null }; onClose: () => void; children: ReactNode }) {
+function DesktopDialog({ title, firstField, onClose, dismissible, children }: { title: string; firstField: { current: HTMLElement | null }; onClose: () => void; dismissible: boolean; children: ReactNode }) {
   const { t } = useTranslation();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
-  useModalSurface({ isOpen: true, overlayId: id, containerRef: panel, onDismiss: onClose, initialFocusRef: firstField });
+  useModalSurface({ isOpen: true, overlayId: id, containerRef: panel, onDismiss: onClose, canDismiss: () => dismissible, initialFocusRef: firstField });
   return <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 p-4 dark:bg-black/60">
     <button type="button" tabIndex={-1} aria-label={t("common.close")} className="absolute inset-0" onClick={onClose} />
     <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={id} data-invitation-modal style={{ maxHeight: "calc(100dvh - 2rem)" }} className="relative flex w-full max-w-[600px] flex-col overflow-hidden rounded-surface border border-black/10 bg-white p-7 text-[#172b26] dark:border-white/10 dark:bg-[#151719] dark:text-white">
@@ -269,5 +269,5 @@ export default function BusinessInvitationForm({ onClose, onRefused }: { onClose
 
   const title = t(copy("batch_title"));
   if (isBelowDesktop) return <BottomSheet isOpen onClose={close} title={title} closeLabel={t("common.close")} backLabel={t("common.back")} snaps="fit" fitUpTo="full" footer={actions}>{content}</BottomSheet>;
-  return <CenteredDialog title={title} firstField={firstField} onClose={close}>{content}</CenteredDialog>;
+  return <CenteredDialog title={title} firstField={firstField} onClose={close} dismissible={!busy}>{content}</CenteredDialog>;
 }

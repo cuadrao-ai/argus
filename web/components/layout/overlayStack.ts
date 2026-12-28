@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { focusableWithin, nextFocusIndex } from "./overlayFocus";
+import { focusableWithin, focusByTab, nextFocusIndex } from "./overlayFocus";
 
 /**
  * One registry for every open overlay, and one place that routes input to them.
@@ -103,7 +103,7 @@ function handleKeyDown(event: KeyboardEvent): void {
         currentIndex: elements.indexOf(document.activeElement as HTMLElement),
         direction: event.shiftKey ? "focus-previous" : "focus-next",
       });
-      elements[index]?.focus();
+      focusByTab(elements[index]);
       return;
     }
   }

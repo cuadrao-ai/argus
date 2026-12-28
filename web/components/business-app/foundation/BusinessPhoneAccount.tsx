@@ -5,6 +5,7 @@ import { User } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LogoutOptions } from "@/lib/account-deletion-api";
 import type { ApiUser } from "@/lib/argus-api";
+import type { PersonalInvitationSource } from "@/lib/personal-invitations";
 import ProfileMenu from "@/components/sidebar/ProfileMenu";
 
 export default function BusinessPhoneAccount({
@@ -16,6 +17,7 @@ export default function BusinessPhoneAccount({
   onOpenKeyboardShortcuts,
   settingsOpenRequest = 0,
   heldFilesRequest = 0,
+  invitationSource,
 }: {
   avatar?: ReactNode;
   onLogout: (options?: LogoutOptions) => void;
@@ -25,6 +27,7 @@ export default function BusinessPhoneAccount({
   onOpenKeyboardShortcuts?: () => void;
   settingsOpenRequest?: number;
   heldFilesRequest?: number;
+  invitationSource?: PersonalInvitationSource | null;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -48,6 +51,7 @@ export default function BusinessPhoneAccount({
         onProfileUpdated={onProfileUpdated}
         onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
         heldFilesRequest={heldFilesRequest}
+        invitationSource={invitationSource}
         anchorRef={buttonRef}
         placement="header"
       />

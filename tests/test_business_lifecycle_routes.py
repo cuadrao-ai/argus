@@ -1,6 +1,6 @@
 """Hermetic transport contract behind the existing Business surface gate."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -299,3 +299,48 @@ def test_export_window_counts_follow_the_exports_own_selection():
     # The count of original files was inaccurate, so no window carries one.
     assert all(set(w) == {"start", "end", "record_count"} for w in [first, *later])
     assert export_windows([], []) == []
+
+
+def _open_draft(day):
+    from argus.domain.business.contracts.facts import (
+        BusinessFacts,
+        BusinessResolution,
+        Known,
+    )
+
+    facts = BusinessFacts(occurred_on=Known(value=day, origin="qr_decoded", source_ids=(uuid4(),)))
+    return {
+        "id": uuid4(),
+        "version": 1,
+        "state": "open",
+        "activity_id": None,
+        "resolution": {"business": BusinessResolution(facts=facts).model_dump(mode="json")},
+    }
+
+
+@pytest.mark.parametrize(
+    "day", [date(9999, 12, 31), date(9998, 1, 1), date(2061, 3, 1), date(1, 1, 1)]
+)
+def test_export_windows_ignore_a_date_the_app_would_not_accept(day):
+    from argus.domain.business.ledger import today
+    from argus.domain.business.lifecycle import export_windows
+
+    assert export_windows([], [_open_draft(day)]) == []
+    recent = today() - timedelta(days=30)
+    [window] = export_windows([], [_open_draft(day), _open_draft(recent)])
+    assert (window["start"], window["end"]) == (recent, today())
+
+
+def test_export_windows_keep_a_record_accepted_more_than_ten_years_ago():
+    from argus.domain.business.ledger import today
+    from argus.domain.business.lifecycle import export_windows
+
+    old = today() - timedelta(days=11 * 366)
+    activity = {
+        "activity_id": str(uuid4()),
+        "occurred_at": f"{old.isoformat()}T12:00:00+00:00",
+        "time_zone": "America/Santo_Domingo",
+    }
+    windows = export_windows([activity], [])
+    assert windows[0]["start"] == old
+    assert sum(w["record_count"] for w in windows) == 1

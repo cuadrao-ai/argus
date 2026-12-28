@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import fields, replace
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -16,6 +16,7 @@ from argus.api.account_access import AdmissionPolicy, AllowlistEntry
 from argus.api.account_deletion_auth import deletion_requester
 from argus.api.app_setup import add_core_middleware_and_handlers
 from argus.api.request_identity import (
+    _FACTS_SQL,
     AccountFacts,
     Admitted,
     DeletionRequester,
@@ -25,6 +26,7 @@ from argus.api.request_identity import (
     read_account_facts,
 )
 from argus.api.schemas import User
+from argus.domain.account_facts import ACCOUNT_CLOSED_BY, account_open_sql
 from argus.domain.brand import BRAND_NAME
 from argus.domain.db_timing import ConnectionLost
 from argus.domain.supabase_gateway import profile_repair
@@ -39,6 +41,8 @@ REGISTERED_ONLY = "A registered account is required."
 CLOSED = AdmissionPolicy(public_signup=False, business_invites=False)
 INVITES_ON = AdmissionPolicy(public_signup=False, business_invites=True)
 LISTED = AllowlistEntry("user", disabled=False)
+#: Facts that need a session or a sign-up policy, so only the web can judge them.
+WEB_ONLY = {"session_live", "business_admits"}
 
 
 @pytest.fixture
@@ -68,6 +72,17 @@ def _profile_row(facts: AccountFacts, faker: Faker, **change: Any) -> dict[str, 
         "updated_at": now,
     }
     return {**row, **change}
+
+
+def test_the_web_and_the_shared_rule_hold_the_same_facts() -> None:
+    judged = {fact.name for fact in fields(AccountFacts) if fact.type == "bool"}
+
+    # ``disabled`` reaches ``judge`` on the allowlist entry.
+    assert judged - WEB_ONLY | {"disabled"} == set(ACCOUNT_CLOSED_BY)
+    for statement in (*_FACTS_SQL.values(), account_open_sql("%s")):
+        assert {name for name, fact in ACCOUNT_CLOSED_BY.items() if fact in statement} == set(
+            ACCOUNT_CLOSED_BY
+        )
 
 
 def test_a_live_account_is_admitted_at_every_door(facts: AccountFacts, faker: Faker) -> None:

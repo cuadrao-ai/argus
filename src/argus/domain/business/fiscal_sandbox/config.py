@@ -8,8 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .contracts import Case
 
-API_ORIGIN = "https://sandbox.alanube.co/dom/v1"
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(

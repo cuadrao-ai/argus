@@ -12,6 +12,7 @@ leases for the next boot's sweep.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
@@ -73,7 +74,11 @@ class DocumentWorker:
                 self.landings,
             )
         )
-        logger.info("Document worker started max_reads={}", self.settings.max_reads)
+        logger.info(
+            "Document worker started max_reads={} malloc_arena_max_present={}",
+            self.settings.max_reads,
+            os.getenv("MALLOC_ARENA_MAX") is not None,
+        )
         delay = POLL_SECONDS
         try:
             while not stop.is_set():

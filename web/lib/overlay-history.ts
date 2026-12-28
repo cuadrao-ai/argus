@@ -72,21 +72,18 @@ function clearProgrammaticPopExpiry(): void {
  * read that back. Skipping a duplicate does depend on running first, which
  * `skipOverlayDuplicate` explains and relies on.
  *
- * What is held here is the window the listener is on, rather than whether one
- * was ever added. A boolean assumed there is only ever one window, which holds
- * in a browser and not in a test file that stands its own up: the flag was
- * already true from an earlier file, so the listener stayed attached to a
- * window that had been thrown away and this one silently had none.
+ * Adding it is left to the browser to do once per window: the same function
+ * added twice listens once. Remembering it here instead went wrong for a page
+ * torn down and stood up again under the same `window`, as test files do.
  */
-let popClassifierWindow: unknown = null;
+function classifyPop(event: Event): void {
+  if (isProgrammaticPop(event)) return;
+  skipOverlayDuplicate();
+}
 
 function installPopClassifier(): void {
-  if (typeof window === "undefined" || popClassifierWindow === window) return;
-  popClassifierWindow = window;
-  window.addEventListener("popstate", (event) => {
-    if (isProgrammaticPop(event)) return;
-    skipOverlayDuplicate();
-  });
+  if (typeof window === "undefined") return;
+  window.addEventListener("popstate", classifyPop);
 }
 
 /**

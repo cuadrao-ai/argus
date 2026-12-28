@@ -556,8 +556,7 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
     if not sole_business:
         from argus.api import whatsapp
         from argus.api.routers import whatsapp as link_routes
-        from argus.domain.business.contracts.deletion import PURGE_AFTER
-        from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
+        from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, HeldFileExpiry
 
         context = whatsapp.WhatsAppSenderContext(
             whatsapp_runtime(),
@@ -578,7 +577,7 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
         with webhook.pool.connection() as db:
             db.execute(
                 "update public.whatsapp_held_files set held_at=%s where id=%s",
-                (webhook.clock.now - PURGE_AFTER - timedelta(seconds=1), second.id),
+                (webhook.clock.now - HELD_FILE_WAIT - timedelta(seconds=1), second.id),
             )
         expiry = HeldFileExpiry(webhook.pool, docs.store.objects)
         for _ in range(2):

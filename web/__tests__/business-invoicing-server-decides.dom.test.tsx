@@ -49,6 +49,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { default: BusinessSidebarNav } = await import("@/components/business-app/BusinessSidebarNav");
+  const { default: BusinessBottomTabs } = await import("@/components/business-app/BusinessBottomTabs");
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
@@ -86,6 +87,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
             <Probe />
             <Bar />
             <BusinessSidebarNav shell={shell} />
+            <BusinessBottomTabs shell={shell} />
             <BusinessPanel />
           </BusinessWorkspaceProvider>
         </BusinessConsentTestProvider>
@@ -100,10 +102,12 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   await settle(() => api !== null && (answer === "hold" ? api.spaces !== null : api.records.inbox !== null || api.records.error));
   cleanups.push(async () => { await act(async () => root.unmount()); host.remove(); });
   const navItems = () => [...host.querySelectorAll('[data-testid="business-sidebar-nav"] button')].map((node) => node.textContent?.trim() ?? "");
+  const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="business-bottom-tabs"] button')];
+  const tabNames = () => tabs().map((node) => node.querySelector(":scope > span:last-child")?.textContent?.trim() ?? "");
   const text = () => host.textContent ?? "";
   const heading = () => host.querySelector('[data-testid="top-bar"] h1')?.textContent?.trim() ?? null;
   return {
-    act, host, settle, navItems, text, heading,
+    act, host, settle, navItems, tabs, tabNames, text, heading,
     api: () => api!,
     // Waits for the read in flight to hold before answering it, so a reload's fresh read is the one released.
     release: async (workspace: Partial<BusinessWorkspaceInfo>) => {
@@ -123,20 +127,31 @@ test("server says unavailable: no entry point anywhere, and the deep link lands 
   assert.ok(!page.text().includes("No tienes acceso"), "the no-access line must never show");
   assert.ok(!page.text().includes("Facturación"), "nothing on screen names Facturación");
   assert.equal(new URLSearchParams(window.location.search).get("view"), null);
+  assert.deepEqual(page.tabNames(), ["Inicio", "Bandeja", "Registros"]);
 });
 
-test("server says available: the sidebar item and the deep link show", async () => {
+test("server says available: the sidebar item, the phone tab and the deep link show", async () => {
   const page = await mount({ available: true }, "/biz?view=invoicing");
   await page.settle(() => page.api().invoicing === "available");
   assert.ok(page.navItems().includes("Facturación"), page.navItems().join("|"));
   assert.equal(page.api().panel.kind, "invoicing");
   assert.equal(new URLSearchParams(window.location.search).get("view"), "invoicing");
+  assert.deepEqual(page.tabNames(), ["Inicio", "Bandeja", "Registros", "Facturación"]);
+  const iconOf = (nav: string, name: string) => [...page.host.querySelectorAll(`[data-testid="${nav}"] button`)].find((node) => node.textContent?.includes(name))?.querySelector("[data-nav-icon] svg")?.outerHTML.replace(/ (?:width|height)="\d+"/g, "");
+  assert.ok(iconOf("business-bottom-tabs", "Facturación"));
+  assert.equal(iconOf("business-bottom-tabs", "Facturación"), iconOf("business-sidebar-nav", "Facturación"), "one icon in the menu and the tabs");
+  await page.act(async () => page.tabs()[0].click());
+  assert.equal(page.api().panel.kind, "overview");
+  await page.act(async () => page.tabs()[3].click());
+  assert.equal(page.api().panel.kind, "invoicing");
+  assert.deepEqual(page.tabs().map((tab) => tab.getAttribute("aria-current")), [null, null, null, "page"]);
 });
 
 test("while the server has not answered nothing shows for Facturación, and its answer then decides", async () => {
   const page = await mount("hold", "/biz?view=invoicing");
   assert.equal(page.api().invoicing, null);
   assert.ok(!page.navItems().includes("Facturación"), "no flash of the sidebar item");
+  assert.deepEqual(page.tabNames(), ["Inicio", "Bandeja", "Registros"], "no flash of a fourth tab");
   assert.equal(page.api().panel.kind, "invoicing");
   assert.ok(!page.text().includes("Facturación"), "the screen stays empty until the answer");
   assert.ok(!page.text().includes("No tienes acceso"));

@@ -941,11 +941,20 @@ class WhatsAppIntake:
         if settlement.status == "linked":
             resolved_key = "linked"
             current = await asyncio.to_thread(self.store.sender_link, sender_hash=sender)
-            if current is None or not current.authorizes(settlement):
+            name = None
+            if current is not None and current.authorizes(settlement):
+                name = await asyncio.to_thread(
+                    self.store.account_name, current.destination_owner_id
+                )
+            if not name:
                 suppressed("unknown_sender", sender)
                 return
+            body = compose_reply(
+                resolved_key, language=settlement.reply_language, name=name
+            )
         elif settlement.error_code == "whatsapp_link_code_invalid":
             resolved_key = settlement.error_code
+            body = compose_reply(resolved_key, language=settlement.reply_language)
         else:
             return
 
@@ -958,11 +967,7 @@ class WhatsAppIntake:
         if not reserved:
             suppressed("unlinked_daily_limit", sender)
             return
-        payload = reply_payload(
-            to=message.sender,
-            in_reply_to=message.id,
-            body=compose_reply(resolved_key, language=settlement.reply_language),
-        )
+        payload = reply_payload(to=message.sender, in_reply_to=message.id, body=body)
         await self._send_receipt(message, payload, resolved_key, log)
 
     async def _mark_read(

@@ -31,9 +31,11 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TypeVar
+from functools import partial
+from typing import TypeVar, overload
 
 from loguru import logger
 
@@ -62,6 +64,7 @@ from argus.domain.ingestion.documents.service import (
 from argus.domain.ingestion.documents.store import DocumentStore
 from argus.domain.ingestion.whatsapp.held import finish_failed_write
 from argus.domain.ingestion.whatsapp.landing import land_owed
+from argus.domain.owner_scope import OwnerScope
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -526,23 +529,36 @@ async def _rest(seconds: float, landings: LandingPasses | None) -> None:
 _Result = TypeVar("_Result")
 
 
-async def _to_end(work: Callable[[], _Result], name: str) -> _Result | None:
-    """Runs ``work`` on a thread and logs its failure. A cancel cannot stop the
-    thread, so a stopping process waits for it to return before it drains
-    reads. The cancel wins over whatever the work raises."""
+@overload
+async def _to_end(work: Callable[[], _Result]) -> _Result: ...
 
-    running = asyncio.ensure_future(asyncio.to_thread(work))
+
+@overload
+async def _to_end(work: Callable[[], _Result], name: str) -> _Result | None: ...
+
+
+async def _to_end(work: Callable[[], _Result], name: str | None = None) -> _Result | None:
+    """A cancel cannot stop a thread. Wait for its work before propagating the
+    cancellation. A named maintenance pass logs failures; a read receives them."""
+    # A thread future is not a Task that asyncio.run cancels at loop shutdown.
+    running = asyncio.get_running_loop().run_in_executor(None, copy_context().run, work)
     try:
         return await asyncio.shield(running)
     except asyncio.CancelledError:
-        await asyncio.wait({running})
+        while not running.done():
+            try:
+                await asyncio.wait({running})
+            except asyncio.CancelledError:
+                continue
         if not running.cancelled() and running.exception() is not None:
             logger.warning(
-                f"{name} failed while stopping",
+                f"{name or 'Document read'} failed while stopping",
                 failure_mode=type(running.exception()).__name__,
             )
         raise
     except Exception as error:
+        if name is None:
+            raise
         logger.warning(f"{name} failed", failure_mode=type(error).__name__)
 
 
@@ -550,16 +566,24 @@ async def run_attempt(
     service: DocumentsService, connection_id: str, attempt_id: str
 ) -> str:
     """A puller's entry point for the attempt it took."""
-    user_id = service.store.owner(connection_id=connection_id)
-    if user_id is None:
+
+    def open_attempt() -> tuple[str, OwnerScope] | None:
+        user_id = service.store.owner(connection_id=connection_id)
+        if user_id is None:
+            return None
+        try:
+            # The job is keyed by its connection, so the draft keeps that scope.
+            scope = service.hub.connections.get_any_scope(
+                user_id=user_id, connection_id=connection_id
+            ).scope
+        except ConnectionNotFound:
+            return None
+        return user_id, scope
+
+    opened = await _to_end(open_attempt)
+    if opened is None:
         return "gone"
-    try:
-        # The job is keyed by its connection, so the draft keeps that scope.
-        scope = service.hub.connections.get_any_scope(
-            user_id=user_id, connection_id=connection_id
-        ).scope
-    except ConnectionNotFound:
-        return "gone"
+    user_id, scope = opened
     try:
         await service.resume(
             user_id=user_id,
@@ -572,11 +596,12 @@ async def run_attempt(
     except (DocumentServiceError, DocumentExtractionError) as error:
         requeue = getattr(error, "requeue", None)
         if isinstance(requeue, Requeue):
-            await asyncio.to_thread(
-                _take_again, service, user_id, connection_id, attempt_id, requeue
+            await _to_end(
+                partial(_take_again, service, user_id, connection_id, attempt_id, requeue)
             )
         elif not (
-            error.retryable and _retry_later(service, user_id, connection_id, attempt_id)
+            error.retryable
+            and await _to_end(partial(_retry_later, service, user_id, connection_id, attempt_id))
         ):
             _ended(error)
         return error.code

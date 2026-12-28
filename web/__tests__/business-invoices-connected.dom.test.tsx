@@ -12,18 +12,19 @@ await keepOwnListSearch();
 
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
+async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoice; loseCreate?: boolean; losePrepare?: boolean; holdCreate?: boolean; entry?: boolean; selectedGrant?: string | null; missingActor?: boolean; missingPermissions?: boolean; directory?: "loading" | "failed"; checkTaxId?: boolean; customerRecords?: SavedCustomer[]; rejectCustomerTax?: boolean; holdReads?: boolean; readFailure?: number; noPrepare?: boolean; refuse?: "prepare" | "customer"; issuanceOff?: boolean; issue?: boolean; fiscalOff?: boolean; loseCustomerCreate?: boolean; rejectFirstInvoiceCreate?: boolean; /** The list holds this many invoices until a search is typed, which matches none. */ total?: number } = {}) {
   const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
   const i18next = (await import("i18next")).default;
   const english = (await import("@/public/locales/en/common.json")).default;
+  const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { periodRange } = await import("@/components/business-app/business-format");
   const { default: BusinessPanel } = await import("@/components/business-app/BusinessPanel");
   const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "en", resources: { en: { translation: english } } });
+  const i18n = i18next.createInstance(); await i18n.init({ lng: options.language ?? "en", resources: { en: { translation: english }, "es-419": { translation: spanish } } });
   const previousFetch = globalThis.fetch, previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH, previousGrant = getChosenGrant();
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(options.selectedGrant === undefined ? invoiceScope.grantId : options.selectedGrant); removeSessionStored("cuadrao:invoice_commands:v1");
   let record = options.record ?? null, creates = 0, prepareEffects = 0, loseCreate = options.loseCreate, losePrepare = options.losePrepare;
@@ -81,7 +82,8 @@ async function mount(options: { record?: SavedInvoice; loseCreate?: boolean; los
   const fill = async (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement>(selector); assert.ok(input); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const openRow = async () => { const link = document.querySelector<HTMLButtonElement>("tbody tr td:first-child button"); assert.ok(link, "missing invoice row link"); await act(async () => link.click()); };
   const reopen = async () => { await act(async () => root.unmount()); root = createRoot(host); await render(); };
-  return { calls, click, fill, button, act, reopen, openRow, customerRecords: () => createdCustomers, advanceAccepted: () => { if (record?.operation) record = { ...record, operation: { ...record.operation, state: { ...record.operation.state, submission: "identified", processing: "FINISHED", legal: "ACCEPTED", xml: "available", pdf: "available" } } }; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, prepareEffects: () => prepareEffects, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v1"); } };
+  const openCustomer = async (name: string) => { const row = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="customers-view"] tbody button')].find(node => node.textContent?.includes(name)); assert.ok(row, `missing customer ${name}`); await act(async () => row.click()); };
+  return { calls, click, fill, button, openCustomer, act, reopen, openRow, customerRecords: () => createdCustomers, advanceAccepted: () => { if (record?.operation) record = { ...record, operation: { ...record.operation, state: { ...record.operation.state, submission: "identified", processing: "FINISHED", legal: "ACCEPTED", xml: "available", pdf: "available" } } }; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, prepareEffects: () => prepareEffects, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v1"); } };
 }
 function preparedOperation(): FiscalOperation {
   return { id: "60000000-0000-4000-8000-000000000006", invoice_id: invoiceId, invoice_revision_id: savedInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-saved-revision", kind: "E32", number: "E320000000001", payload_digest: "a".repeat(64), provider_id: null, state: { submission: "prepared", processing: "unreported", legal: "unreported", xml: "unreported", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
@@ -246,7 +248,7 @@ test("connected customers accept backend name/address limits and visibly reject 
     await page.fill("#customer-taxId", ""); await page.click("Save customer");
     const writes = page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")); assert.equal(writes.length, 1);
     const body = writes[0].body as { data: { name: string; address: string } }; assert.equal(body.data.name, "N".repeat(180)); assert.equal(body.data.address, "A".repeat(400));
-    await page.reopen(); await page.click("Customers"); await page.click("N".repeat(180)); assert.equal(document.querySelector<HTMLInputElement>("#customer-address")?.value, "A".repeat(400));
+    await page.reopen(); await page.click("Customers"); await page.openCustomer("N".repeat(180)); assert.ok(document.querySelector('[data-testid="customer-dossier"]')?.textContent?.includes("A".repeat(400)));
   } finally { await page.close(); }
 });
 test("a new connected draft does not display the internal English new reference", async () => {
@@ -293,7 +295,7 @@ test("correcting a server-rejected customer field allows a second explicit Save 
   for (const existing of [false, true]) {
     const original = savedCustomer(), page = await mount({ customerRecords: existing ? [original] : [], rejectCustomerTax: true });
     try {
-      await page.click("Customers"); await page.click(existing ? original.data.name : "Add customer");
+      await page.click("Customers"); if (existing) { await page.openCustomer(original.data.name); await page.click("Edit customer"); } else await page.click("Add customer");
       await page.fill("#customer-name", "Keep this contact name"); await page.fill("#customer-address", "Keep this full address"); await page.fill("#customer-taxId", "131-793891"); await page.click("Save customer");
       const writes = () => page.calls.filter(call => ["POST", "PUT"].includes(call.method) && call.path.includes("/customers"));
       assert.equal(writes().length, 1); assert.equal(page.customerRecords().length, existing ? 1 : 0); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.getAttribute("aria-invalid"), "true");
@@ -347,6 +349,26 @@ test("illustrated connected empty state keeps prepare permission and does not ma
   }
 });
 
+test("a phone names Facturación once above the switch, in every state of the list, and a computer leaves it to the top bar", async () => {
+  const size = (width: number) => (window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } }).happyDOM.setWindowSize({ width, height: 900 });
+  const before = window.innerWidth;
+  const states = { rows: { record: savedInvoice() }, empty: {}, loading: { holdReads: true }, failed: { readFailure: 503 } };
+  try {
+    for (const [width, count] of [[390, 1], [1440, 0]]) for (const [state, options] of Object.entries(states)) {
+      size(width);
+      const page = await mount({ ...options, language: "es-419" });
+      try {
+        const titles = [...document.querySelectorAll("h1, h2")].filter(node => node.textContent === "Facturación");
+        assert.equal(titles.length, count, `${state} at ${width}px`);
+        const toggle = [...document.querySelectorAll("button")].find(node => node.textContent === "Clientes"); assert.ok(toggle);
+        if (count) assert.equal(titles[0].compareDocumentPosition(toggle), Node.DOCUMENT_POSITION_FOLLOWING, "the title is above the switch");
+        await page.click("Clientes");
+        assert.equal([...document.querySelectorAll("h1, h2")].filter(node => node.textContent === "Facturación").length, count, `${state}, Clientes at ${width}px`);
+      } finally { await page.close(); }
+    }
+  } finally { size(before); }
+});
+
 test("filtered and archived empty results stay compact and never claim the first invoice", async () => {
   const page = await mount();
   try {
@@ -364,7 +386,7 @@ test("filtered and archived empty results stay compact and never claim the first
     assert.equal(document.querySelector("h3")?.textContent, "No customers match this search.");
     assert.ok(document.querySelector('img[width="88"]'));
     await page.fill('input[aria-label="Search customers"]', "");
-    await page.click("Active");
+    await page.click("Archived");
     assert.equal(document.querySelector("h3")?.textContent, "No archived customers");
     assert.ok(document.querySelector('img[width="88"]'));
     assert.equal(page.calls.filter(call => call.method !== "GET").length, 0);
@@ -397,7 +419,7 @@ test("empty invoice reset clears real filters and period while preserving stage 
 test("customer no-match reset clears search while retaining archived selection", async () => {
   const page = await mount();
   try {
-    await page.click("Customers"); await page.click("Active");
+    await page.click("Customers"); await page.click("Archived");
     assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Clear search"), false);
     await page.fill('input[aria-label="Search customers"]', "unmatched");
     await page.click("Clear search");
@@ -411,7 +433,7 @@ test("customer no-match reset clears search while retaining archived selection",
 test("connected populated rows reuse approved status badges without turning fiscal acceptance into payment", async () => {
   const prepared = preparedOperation();
   const cases = [
-    { operation: null, state: "draft", label: "Drafts" },
+    { operation: null, state: "draft", label: "Draft" },
     { operation: prepared, state: "prepare_state", label: "Prepared, not issued" },
     { operation: { ...prepared, state: { ...prepared.state, submission: "unknown" } }, state: "uncertain", label: "Uncertain" },
     { operation: { ...prepared, state: { ...prepared.state, submission: "identified", legal: "ACCEPTED" } }, state: "issued", label: "Issued" },
@@ -432,6 +454,22 @@ test("connected populated rows reuse approved status badges without turning fisc
       const wrapper = mobile.children[2]; assert.equal(wrapper.tagName, "SPAN"); assert.equal(wrapper.className.includes("badge"), false);
       const mobileBadge = wrapper.querySelector('span[class*="badge"]'); assert.ok(mobileBadge); assert.equal(mobileBadge.getAttribute("data-state"), item.state); assert.equal(mobileBadge.textContent, item.label);
       assert.equal(page.record()?.payment_state, "unknown"); assert.equal(page.record()?.outstanding_amount, null);
+    } finally { await page.close(); }
+  }
+});
+
+test("one invoice says its status in the singular, in the list and when opened, while the filters stay plural", async () => {
+  const prepared = preparedOperation();
+  const legal = (value: "ACCEPTED" | "REJECTED"): FiscalOperation => ({ ...prepared, state: { ...prepared.state, submission: "identified", legal: value } });
+  for (const [operation, word] of [[null, "Borrador"], [legal("ACCEPTED"), "Emitida"], [legal("REJECTED"), "Rechazada"], [prepared, "Preparada, sin emitir"]] as const) {
+    const page = await mount({ language: "es-419", record: { ...savedInvoice(), operation } });
+    try {
+      assert.deepEqual([...document.querySelectorAll('span[class*="badge"]')].map(node => node.textContent), [word, word]);
+      const filters = [...document.querySelectorAll('[role="tab"]')].map(node => node.firstChild?.textContent);
+      assert.deepEqual(filters, ["Todas", "Borradores", "Emitidas", "En proceso", "Rechazadas", "Por confirmar"]);
+      await page.openRow();
+      const tray = document.querySelector('[data-testid="side-drawer"]'); assert.ok(tray);
+      assert.ok([...tray.querySelectorAll("p")].some(node => node.textContent === word), `the opened invoice says ${word}`);
     } finally { await page.close(); }
   }
 });
@@ -666,7 +704,7 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
         await page.click("Customers"); await page.click("Add customer");
         await page.fill("#customer-name", "Draft customer");
       }
-      await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Close"]')!.click());
+      await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
       const alert = document.querySelector('[role="alertdialog"]'); assert.ok(alert);
       assert.equal(alert.querySelector("h2")?.textContent, "Discard changes?");
       assert.equal(alert.querySelector("p")?.textContent, "Changes to this section have not been saved.");
@@ -689,24 +727,18 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
   });
 }
 
-for (const editor of ["invoice", "customer"] as const) {
-  test(`phone ${editor} keeps its existing unsaved sheet`, async () => {
-    (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 390, height: 844 });
-    const page = await mount();
-    try {
-      if (editor === "invoice") {
-        await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Phone draft");
-      } else {
-        await page.click("Customers"); await page.click("Add customer"); await page.fill("#customer-name", "Phone draft");
-      }
-      await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
-      assert.ok(document.querySelector('[role="alertdialog"]') === null);
-      const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
-      assert.ok(sheet.textContent?.includes("Unsaved changes"));
-      assert.ok(sheet.textContent?.includes("Discard changes"));
-      assert.ok(sheet.textContent?.includes(editor === "invoice" ? "Save draft" : "Cancel"));
-      assert.equal(sheet.textContent?.includes("Keep editing"), false);
-      assert.equal(page.creates(), 0);
-    } finally { await page.close(); }
-  });
-}
+test("phone invoice keeps its existing unsaved sheet", async () => {
+  (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 390, height: 844 });
+  const page = await mount();
+  try {
+    await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Phone draft");
+    await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
+    const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
+    assert.ok(sheet.textContent?.includes("Unsaved changes"));
+    assert.ok(sheet.textContent?.includes("Discard changes"));
+    assert.ok(sheet.textContent?.includes("Save draft"));
+    assert.equal(sheet.textContent?.includes("Keep editing"), false);
+    assert.equal(page.creates(), 0);
+  } finally { await page.close(); }
+});

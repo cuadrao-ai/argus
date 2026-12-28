@@ -109,6 +109,13 @@ class SourceConnection:
     # events made from them belong to this scope.
     scope: OwnerScope = field(kw_only=True)
 
+    def ended_at(self, at: datetime, code: str | None = None) -> bool:
+        """Whether the end that a sync recorded at ``at`` is on this row: its
+        failure on ``code``, or its success when there is no code."""
+        if code is None:
+            return self.last_success_at == at
+        return self.updated_at == at and self.last_error_code == code
+
 
 class ConnectionRepository(Protocol):
     def create(
@@ -218,7 +225,7 @@ class InMemoryConnectionRepository:
 
     def __init__(self) -> None:
         self._rows: dict[str, SourceConnection] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def create(
         self,

@@ -690,15 +690,16 @@ Which container, screen by screen (Lucas, October 20, 2026):
   desktop, without a scrim, so another row can be opened straight away. On a
   phone it is a full page with a way back. The desktop record tray remains
   non-modal.
-- **Sheets:** Agregar, forms and lists.
+- **Sheets:** Agregar, lists, and a form a person works in for a while. A form
+  that is one short task is a centered dialog (#1775).
 - **Window:** Ajustes, the person's own settings (Lucas, November 2, 2026).
   This reverses settings as sheets for user settings only; Business settings
   stay on Negocio. See [Ajustes](#ajustes-approved-november-2-2026).
 - **Centered dialog, sheet on a phone:** Comentarios, Exportar registros
   (Lucas, November 8, 2026), Cerrar negocio, Traspasar negocio, and the RNC's
   own step and «Cambiar imagen» on [Negocio](#negocio) (Lucas, December 6,
-  2026). The phone sheet hugs its content, as rule 1
-  says.
+  2026), and Agregar cliente in Facturación (#3061). The phone sheet hugs its
+  content, as rule 1 says.
 - **Popovers:** pickers (a date, a month, a menu, the period's Personalizado
   range, which opens under its segment and in a sheet on a phone).
 - **Alerts:** closing a month, deleting, removing someone's access.
@@ -1128,7 +1129,9 @@ top right is who you are.
   every move ends at rest. At rest the icons are Phosphor's, pixel for pixel.
   Nothing plays on first paint or while the rail opens or closes. Reduced
   motion swaps the weight at once and moves nothing. The rail and the phone tabs share one owner:
-  `components/business-app/nav-glyphs.tsx` and its stylesheet.
+  `components/business-app/nav-glyphs.tsx` and its stylesheet. Which screens exist, their order and their
+  number key live in `components/business-app/business-screens.ts`, for the rail, the phone tabs and the
+  shortcuts. Phone tabs: Inicio, Bandeja, Registros, and Facturación while the server offers it, in even widths.
 - **Top bar:** spans the one canvas. From the tablet stop up, Inicio shows the
   current localized date in small muted uppercase above the welcome greeting on
   the left, using the existing display font. Its search field sits near the right,
@@ -1330,7 +1333,7 @@ count. Only held files appear there or count. A pending read, including a
 next-day retry, does neither. The list has no polling timer. With the bell's
 switch off there is no bell and no channel.
 
-### Personal invitation to Cuadrao, local design preview
+### Personal invitation to Cuadrao
 
 The account menu opens Invitar a Cuadrao with a hand-heart icon. This invitation
 introduces someone to Cuadrao for their own business and grants no Business access.
@@ -1348,11 +1351,18 @@ A quiet divider introduces sent and joined counts. Invitation history opens
 inside the same surface with Back, keeping the email draft. Show newest invitations
 first with email, date, and quiet status. Copying a link does not raise sent counts.
 
-The current implementation requires Business development mode with mock auth.
-It uses a reserved example-domain link and in-memory simulated sends. Counts derive
-from those local rows; joined remains zero. Closing and reopening preserves rows
-while ProfileMenu remains mounted. Reloading or remounting clears them. Real delivery,
-recipient acceptance, durable history, and pilot admission remain backend work.
+The existing account answer supplies one availability flag to both entry points.
+The feature is absent when its server switch is off or public signup is open.
+Opening the window reads one server answer; the link is made on first open and
+stays stable. Loading keeps the layout and disables Copy and Send; a failed
+load offers Retry. Counts and newest-first history (20 per page) come from the
+server. Sending keeps the email draft on refusal and updates the counts on the
+server's accepted answer. Sample mode uses the same window with sample answers.
+
+The personal link and invitation email open the existing access-request card.
+There is no automatic admission, Business access, reward, revoke or expiry.
+A new request can credit one invitation; approval and confirmed account creation
+determine joined status, never the browser.
 
 ### Floating layers
 
@@ -2200,13 +2210,27 @@ full timestamp and, when the server names one, who did it.
 - The arrival is one line that names the channel, with the file name under it.
 - The revision that creates the record is one line and never a list of its
   values. It is "Leído", by Cuadrao, when Cuadrao read a document or a message.
-- A later change is one event for each changed field: the field name, then the
+- A later save is one event, grouped by the saved revision and never by person
+  or time. When it changed one field, the event shows the field name, then the
   old value struck in red, an arrow, and the new value in green. A field that
   had no value shows only the new value.
+- When it changed two or more fields, the event has no heading. It shows one
+  icon, one person and one time, and one line for each field: the name in muted
+  ink, then the same change. Every field shows. A screen reader gets one full
+  sentence for each field.
+- On a phone, that event shows the name and time on one line ("María Peña · 23
+  Dic 2026, 9:40 a.m."), with the fields below at full width. The list's own
+  width decides, below 520px. A long name wraps and never narrows the fields.
+- A cleared field shows the old value struck and "Sin dato" in neutral gray:
+  `#56635e` on `#ECEAE3`, and white/70 on white/10 in dark. It is never green.
+  This also holds inside "Datos del 606 guardados".
 - A save in Datos fiscales is one event, "Datos del 606 guardados", that lists
   the changed fields the same way. It shows two changes, and the rest wait
   behind a button.
-- A change of Compra or Venta is one event named Tipo.
+- A change of Compra or Venta is one event named Tipo. The 606 answer, "RNC
+  verificado", a note and a supporting file are each their own event too, even
+  when the same save changed other fields.
+- A long value wraps inside its event at every width.
 - "Aceptado", with "Pasó a Registros" under it, is the one place an accepted
   record says so.
 
@@ -2707,6 +2731,17 @@ and next planned draft. Creation date is optional in settings and hidden by
 default. Phone uses compact rows and the same dossier for details. Unknown facts
 remain dashes; customer edits do not rewrite existing invoice snapshots.
 
+Agregar cliente is a centered dialog that starts on the name. A customer's
+details and edit share the record tray, so another customer opens straight away.
+Every customer field keeps one line for its message, so the gaps between fields are
+equal at rest; a message that needs a second line may push the fields under it.
+Leaving typed work asks first, by any way out. The sample and the connected
+screen draw the same list, dialog and tray; each names the columns it can fill,
+and a column with no source is neither shown nor offered. The settings button is
+the round one Registros uses, at the right end of the toolbar.
+A list shows its create button once: in the message when nothing exists yet, and
+at the right of the toolbar in every other state.
+
 Programadas opens the existing dossier/sheet. Reuse the customer picker and a
 saved draft as the template, with a separate schedule copy. Default to creating
 drafts. Automatic issuance is an explicit choice only when actual readiness is
@@ -2770,6 +2805,11 @@ Pagination sits outside the table card: result count left, page-size picker cent
 and bounded page navigation right. Match Registros spacing, labels and focus targets.
 These shared patterns do not imply all Records features are already implemented in
 Facturación. Saved views, exports and request recovery need their own contracts.
+
+One question guards typed work in Facturación (`useLeaveQuestion`): a customer, a
+payment, a correction or a delivery. The X, the back button, system back, another
+row, another segment and another screen all ask, every time. A save or an untouched
+form never asks. One invoice says its status in the singular; the filters stay plural.
 
 ### Bandeja working direction, 26 October 2026
 

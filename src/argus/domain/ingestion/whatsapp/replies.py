@@ -88,8 +88,8 @@ REPLIES: dict[str, tuple[str, str]] = {
         "Send a photo or PDF of your invoices here.",
     ),
     "linked": (
-        "Listo, este WhatsApp quedó conectado.",
-        "Done, this WhatsApp is connected.",
+        "Listo, este WhatsApp quedó conectado a la cuenta de {name}.",
+        "Done, this WhatsApp is connected to {name}'s account.",
     ),
     "whatsapp_link_code_invalid": (
         "Ese código venció o ya se usó. Crea uno nuevo en Cuadrao.",

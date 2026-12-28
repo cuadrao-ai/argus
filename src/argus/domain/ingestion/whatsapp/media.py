@@ -44,32 +44,41 @@ if not any(isinstance(f, _DropMetaRequestLines) for f in _httpx_logger.filters):
     _httpx_logger.addFilter(_DropMetaRequestLines())
 
 
+# Graph's codes for an access token that ended, was revoked or is not valid.
+# https://developers.facebook.com/docs/graph-api/guides/error-handling
+# https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+_KEY_REJECTIONS = {
+    "0": "authentication_failed",
+    "102": "token_invalid_or_expired",
+    "190": "token_invalid_or_expired",
+}
+KEY_REJECTED_CODES = frozenset(_KEY_REJECTIONS)
+
 _GRAPH_NUMBER = re.compile(r"[0-9]{1,10}")
 _GRAPH_WORD = re.compile(r"[A-Za-z0-9_]{1,40}")
 _SAFE_GRAPH_LOG_VALUES = {
-    "graph_code": frozenset(
-        {
-            "0",
-            "3",
-            "10",
-            "100",
-            "104",
-            "190",
-            "200",
-            "131005",
-            "131008",
-            "131009",
-            "131026",
-        }
-    ),
+    "graph_code": KEY_REJECTED_CODES
+    | {
+        "2",
+        "3",
+        "4",
+        "10",
+        "17",
+        "100",
+        "104",
+        "200",
+        "131005",
+        "131008",
+        "131009",
+        "131026",
+    },
     "graph_error_subcode": frozenset({"463"}),
     "graph_type": frozenset({"GraphMethodException", "OAuthException"}),
 }
 _GRAPH_CAUSES = {
-    "0": "authentication_failed",
+    **_KEY_REJECTIONS,
     "3": "capability_or_permissions",
     "10": "permission_required",
-    "190": "token_invalid_or_expired",
     "131005": "permission_required",
     "131008": "required_parameter_missing",
     "131009": "invalid_parameter",

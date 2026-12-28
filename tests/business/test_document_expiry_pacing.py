@@ -19,8 +19,7 @@ from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.purge import PostgresBusinessPurge
 from argus.domain.ingestion.documents.config import DocumentJobSettings
 from argus.domain.ingestion.documents.jobs import sweep_forever
-from argus.domain.ingestion.whatsapp import held
-from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
+from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, HeldFileExpiry
 
 from workflows import document_worker
 from workflows.document_worker import Purges, in_turn
@@ -95,8 +94,9 @@ def test_the_setting_defaults_to_one_day(monkeypatch):
     assert DocumentJobSettings().purge_every_seconds == 0
 
 
-def test_both_document_purges_share_the_seven_day_window():
-    assert PURGE_AFTER == held.PURGE_AFTER == timedelta(days=7)
+def test_a_deleted_document_waits_seven_days_and_a_held_file_thirty():
+    assert PURGE_AFTER == timedelta(days=7)
+    assert HELD_FILE_WAIT == timedelta(days=30)
 
 
 def test_the_worker_pass_runs_the_document_purges_and_no_deletion_work(monkeypatch):

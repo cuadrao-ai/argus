@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from email import message_from_string
+from threading import Event
 
 import pytest
 from argus.domain import resend_email
+from argus.domain.business.invite_sends import ADDRESS_SENDS_PER_DAY
 from argus.domain.business.lifecycle import BusinessLifecycleError
 from argus.domain.business.transfer import PostgresBusinessTransfer
 from argus.domain.business.transfer_mail import deliver_transfer_mail
@@ -370,6 +373,100 @@ def test_racing_terminal_commands_mail_only_the_winning_resolution(
             )
         } == expected
     assert len(provider.messages) == len(provider.attempts) == len(expected)
+
+
+def test_a_day_of_offers_keeps_the_way_to_answer_and_withdraws_once(world, provider):
+    from collections import Counter
+
+    pool, space, people, _, _ = world
+    service = PostgresBusinessTransfer(pool)
+
+    def offer_and_withdraw(name):
+        transfer = request(world, key=f"offer-{name}")
+        assert transfer.status == "pending"
+        withdrawn = service.cancel(owner_id=people["owner"], transfer_id=transfer.id)
+        assert withdrawn.status == "cancelled"
+
+    def told():
+        with pool.connection() as db:
+            return Counter(
+                row[0]
+                for row in db.execute(
+                    "select o.variant from public.business_transfer_mail_outbox o"
+                    " join public.business_ownership_transfers t on t.id=o.transfer_id"
+                    " where t.space_id=%s and o.sent_at is not null",
+                    (space.id,),
+                )
+            )
+
+    provider.lose_response = True
+    offer_and_withdraw("lost")
+    assert not told()
+    provider.lose_response = False
+    for name in range(3):
+        offer_and_withdraw(name)
+    assert told() == {"requested": 3, "withdrawn": 1}
+    for name in range(3, 7):
+        offer_and_withdraw(name)
+    assert told() == {"requested": ADDRESS_SENDS_PER_DAY, "withdrawn": 1}
+
+    with pool.connection() as db:
+        db.execute(
+            "update public.business_transfer_mail_outbox"
+            " set sent_at=sent_at-interval '1 day' where recipient_id=%s",
+            (people["other"],),
+        )
+    offer_and_withdraw("next-day")
+    assert told() == {"requested": ADDRESS_SENDS_PER_DAY + 1, "withdrawn": 2}
+
+
+def test_two_deliveries_of_one_business_at_once_withdraw_once_and_hold_no_command(
+    world, provider, monkeypatch
+):
+    pool, _, people, _, _ = world
+    service = PostgresBusinessTransfer(pool)
+    withdrawn = []
+    with monkeypatch.context() as unsent:
+        unsent.delenv(resend_email.SMTP_PASSWORD_ENV)
+        for name in ("one", "two"):
+            transfer = request(world, key=f"offer-{name}")
+            service.cancel(owner_id=people["owner"], transfer_id=transfer.id)
+            withdrawn.append(transfer.id)
+    sending, release = Event(), Event()
+    accept = provider.data
+
+    def slow(self, raw):
+        sending.set()
+        assert release.wait(20)
+        return accept(self, raw)
+
+    monkeypatch.setattr(provider, "data", slow)
+
+    def waits_for_the_first_send():
+        with pool.connection() as db:
+            return db.execute(
+                "select exists(select 1 from pg_stat_activity"
+                " where wait_event_type='Lock' and wait_event='advisory'"
+                " and query like '%business_transfer_mail:%')"
+            ).fetchone()[0]
+
+    with ThreadPoolExecutor(max_workers=3) as threads:
+        try:
+            first = threads.submit(deliver_transfer_mail, pool, withdrawn[0])
+            assert sending.wait(10)
+            second = threads.submit(deliver_transfer_mail, pool, withdrawn[1])
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and not waits_for_the_first_send():
+                time.sleep(0.02)
+            with monkeypatch.context() as unsent:
+                unsent.delenv(resend_email.SMTP_PASSWORD_ENV)
+                offer = threads.submit(request, world, "while-sending").result(timeout=3)
+            assert offer.status == "pending"
+            assert offer.id in {t.id for t in service.discover(actor_id=people["other"])}
+        finally:
+            release.set()
+        assert sorted((first.result(timeout=20), second.result(timeout=20))) == [0, 1]
+    assert len(provider.messages) == 1
 
 
 def test_the_mail_names_each_person_by_name_else_email(world, provider):

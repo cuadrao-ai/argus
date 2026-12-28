@@ -7,6 +7,7 @@ import threading
 from datetime import datetime, time, timedelta, timezone
 
 from tests.ingestion.whatsapp_cases import World, _revoke_while_capturing, image
+from tests.ingestion.whatsapp_link_support import rename
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
     BOB_PHONE,
@@ -175,7 +176,21 @@ async def a_valid_code_still_links_when_the_days_reply_is_used(world: World) -> 
     assert world.transport.bodies() == [INVALID_CODE]
 
 
+async def a_name_saved_after_the_code_is_the_one_the_reply_carries(world: World) -> None:
+    rename(world.store, world.alice, "Ana Pérez")
+    issued = world.issue(world.alice)
+    rename(world.store, world.alice, "Ana Rosa Pérez")
+    await world.deliver(
+        fixture("text_link_code.json", id="wamid.CASE-RENAMED", text=issued.code)
+    )
+    assert world.transport.bodies() == [
+        "Listo, este WhatsApp quedó conectado a la cuenta de Ana Rosa Pérez. "
+        "Envía aquí la foto o el PDF de tus facturas."
+    ]
+
+
 UNLINKED_CASES = (
+    a_name_saved_after_the_code_is_the_one_the_reply_carries,
     a_valid_code_still_links_when_the_days_reply_is_used,
     an_unlinked_number_gets_one_code_reply_per_day,
     a_paused_code_message_resumed_later_does_not_reply_again,

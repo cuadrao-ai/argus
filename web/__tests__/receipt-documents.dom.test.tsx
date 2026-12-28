@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessDossier } from "@/lib/business-dossier";
-import type { BusinessContextValue, BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
+import type { BusinessContextValue, BusinessPanelState, RecordList } from "@/components/business-app/BusinessWorkspace";
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
 import { translate } from "./support/i18n-instance";
 
@@ -46,7 +46,7 @@ const parent = {
   ],
 };
 
-async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[], scope: "batch" | "inbox" = "batch", refusal?: { status: number; code: string }) {
+async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[], scope: "batch" | "inbox" = "batch", refusal?: { status: number; code: string }, list: RecordList | undefined = "inbox") {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -76,7 +76,7 @@ async function mount(over: Partial<BusinessDossier> = {}, draftIds?: string[], s
     },
     records: { inbox: [], workspace: null }, guardPanel: () => () => undefined, reload: () => undefined,
     openPanel: (p: BusinessPanelState) => opened.push(p),
-    panel: { kind: "draft", draftId: dossier.draft_id, list: "inbox", reviewList: draftIds ? { scope, receiptIds: draftIds } : undefined },
+    panel: { kind: "draft", draftId: dossier.draft_id, list, reviewList: draftIds ? { scope, receiptIds: draftIds } : undefined },
     userId: "member", revision: 0,
     chosen: { grant_id: "owner", role: "owner", space_id: dossier.space_id, permissions: ["read", "download"], capabilities: ["read", "prepare", "approve"] },
     actions: { create: [] },
@@ -126,6 +126,21 @@ test("none, one and several selected; only intended row indexes are sent and the
   assert.deepEqual(ui.sent[0].slice(0, 3), ["scan", 7, [1, 3]]);
   assert.equal(typeof ui.sent[0][3], "string");
   assert.deepEqual(ui.opened, [{ kind: "draft", draftId: "first", list: "inbox", reviewList: { scope: "inbox", receiptIds: ["ahead", "first", "next", "behind"], replacing: "scan" } }]);
+});
+
+for (const [list, view, word, target] of [
+  ["inbox", "", "Bandeja", { kind: "inbox" }],
+  ["inbox", "?receptionView=eliminados", "Eliminados", { kind: "inbox", view: "eliminados" }],
+  ["transactions", "", "Registros", { kind: "transactions", cameFrom: { kind: "draft", draftId: "scan", list: "transactions", reviewList: undefined } }],
+] as const) for (const converted of [false, true]) test(`a receipt with several purchases opened from ${word} says so and returns there (converted ${converted})`, async () => {
+  window.history.replaceState(null, "", `/${view}`);
+  try {
+    const ui = await mount({ document_list: { ...parent, converted } }, undefined, "batch", undefined, list);
+    await ui.click(ui.button(word));
+    assert.deepEqual(ui.opened, [target]);
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
 });
 
 test("read-only answers still show all purchases and allow moving between pages without selection or actions", async () => {

@@ -126,6 +126,8 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
+  A request may send its own: 1 to 64 letters, digits, `_` or `-`. Any other value
+  is replaced by a new id.
 - `Server-Timing`: On every response except `GET /health` and POST requests to `/auth/signup`,
   `/auth/signup/confirm`, `/auth/login`, `/auth/logout` and `/auth/access-requests`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
@@ -184,6 +186,7 @@ Problem Details and includes `Retry-After`.
 Unauthenticated `/auth/login` and `/auth/signup` attempts are also protected by
 short-window alpha throttles before allowlist or provider calls. These limits
 return the same `429` Problem Details shape with `code: "too_many_requests"`.
+A try the browser check refuses does not use up a sign-in try for that email.
 
 Supported rate-limit headers where applicable:
 - `X-RateLimit-Limit`
@@ -476,6 +479,9 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   `en` or `es-419`. Every syntactically valid new, duplicate, approved,
   disabled, or concurrent request returns HTTP `202` with
   `{"accepted":true}`; it must not reveal allowlist state.
+  Optional `invitation_code` is an opaque code; only a new request can credit
+  it, whichever address the person asks with. Unknown codes are silently
+  ignored. The answer is identical, and approval remains independent of an invitation.
 - Access-request failures use RFC 9457 Problem Details: untrusted browser
   origins return `403` / `csrf_origin_rejected`, rate limiting returns `429` /
   `too_many_requests` with `Retry-After`, and unavailable persistence returns
@@ -486,6 +492,47 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   roles grant no role elevation. While public registration is open they also
   withhold nothing, because admission needs only the absence of a disabled row;
   when the public gate is closed instead, neither role admits the email.
+- With `CUADRAO_PERSONAL_INVITATIONS_ENABLED=true`, a waiting request
+  gets a private opaque id. The public 202 body is unchanged.
+  After the response, a support notice may be reserved until one is accepted,
+  up to `ACCESS_REQUEST_NOTICES_PER_DAY` attempts per UTC day. A waiting
+  address can ask again after a refusal or exhaustion of the daily limit. No
+  notice when off.
+- `GET /api/v1/auth/access-requests/{request_id}` is read-only, no-store,
+  signed-in admin/developer only, and returns `{email,state}`. State is
+  `waiting`, `already_approved`, or `mail_failed`. Missing/disabled rows
+  and switched-off routes answer 404; a signed-out caller receives 401,
+  a non-admin 403. The id is opaque, not authorization.
+- `POST /api/v1/auth/access-requests/{request_id}/approve` requires the
+  same session and the existing browser-origin check. One conditional
+  update promotes only an active `requested` row to `user`; other roles
+  and disabled rows are untouched. Mail reservation commits before mail
+  leaves. The response adds `approved` when the approval message was
+  accepted, or `mail_failed` when it was not confirmed. A repeat never
+  sends again after acceptance; a safe retry sends only the mail.
+  An unconfirmed attempt reuses its send identity within the bounded
+  idempotency window. No address appears in the link, and no invitation
+  grants Business access or admits a person automatically.
+- `GET /api/v1/me` also returns `personal_invitations_enabled`, the one effective
+  flag for the heart and account-menu entry. The flag is false when the personal
+  invitations switch is off or public signup is open.
+- `GET /api/v1/personal-invitations/available` is public and returns
+  `{"enabled":true}` when on; otherwise 404. It reads no invitation code.
+- `GET /api/v1/personal-invitations` is signed-in only, no-store, and returns
+  `{link,sent,joined,history,next_cursor}`. The stable opaque link is made
+  on first open. The history contains accepted mail only, 20 newest first,
+  with `id,email,created_at,status` (pending or joined); use the returned opaque
+  cursor for the next page. Copying does not count as a send.
+- `POST /api/v1/personal-invitations` takes `email,language,idempotency_key`
+  (UUID) and returns the first page after accepted mail. The reservation commits
+  before transport. A replay of an accepted command returns the same live
+  result without delivery. A definite refusal permits a new command; an
+  ambiguous result cannot send again. An accepted address is a duplicate
+  regardless of account existence. Invalid address: 422 `personal_invite_email_invalid`;
+  duplicate: 409 `personal_invite_email_duplicate`; sender limit: 429
+  `personal_invite_sender_limit`; other limits or mail refusal/ambiguity use
+  `personal_invite_send_failed` (429, 502 or 503). Both new routes answer 404
+  when off, before identity or data access.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the
@@ -778,6 +825,9 @@ Username login is deferred unless explicitly implemented.
 acquires a fresh token for each password-login submission; Argus forwards it to
 Supabase Auth without logging or persistence. Login ignores any legacy guest
 handoff cookies and returns the registered user's own session.
+
+A `password` that is not valid text returns `422 validation_error`. An empty one,
+or one over 4,096 characters, gets the uniform login failure below.
 
 **Response:**
 ```json
@@ -1315,9 +1365,9 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 An API process converts at most two pictures at once; a picture that waits
 more than 2 s for a conversion slot also answers 503 `profile_image_storage_unavailable`.
-Each person may have one logo or profile photo upload in flight at a time in
-the process; a concurrent upload answers 429 `too_many_requests` with
-`Retry-After: 2`.
+Each person may have one logo, Business picture or profile photo upload in
+flight at a time in the process; a concurrent upload answers 429
+`too_many_requests` with `Retry-After: 2`.
 
 ## `DELETE /me/photo`
 
@@ -1584,8 +1634,9 @@ The topic ids and the record cap live in
 **Limits.** With the Supabase store, each person (user id) may send 5 feedback
 submissions per hour and 20 per day, across `bug`, `feature`, `general` and
 `search`. The `account_deletion_request` fallback has its own counter: 20 per
-hour and 50 per day, so feedback never blocks it. Exceeding a limit returns
-`429` with `code: "too_many_requests"` and `Retry-After: 60`.
+hour and 50 per day, so feedback never blocks it. One minute carries at most the
+hour's number, checked before any stored counter is read. Exceeding a limit
+returns `429` with `code: "too_many_requests"` and `Retry-After: 60`.
 
 Every accepted submission is emailed to
 the support address (`shared/cuadrao_shared/support_contact.json`) after
@@ -1751,8 +1802,9 @@ the same draft.
 There is one read path and no setting turns it off. Capture and `/prepare`
 record one attempt before responding and leave the draft `queued` on
 its row. The API never reads it: `python -m workflows.document_worker` is the
-only reader, and it takes the oldest waiting attempt from the database; two
-workers never take one attempt. At most
+only reader. It gives a free slot to the person with the fewest active reads,
+then the person waiting longest for a turn; within that person it takes the
+oldest eligible receipt. Two workers never take one attempt. At most
 `CUADRAO_DOCUMENT_JOBS_MAX_READS` (default 3) reads run at once across every
 worker. A waiting attempt costs nothing and never expires: it
 counts as lost only after a puller took it. Before an attempt can reach the
@@ -1873,7 +1925,8 @@ reply, even when the text looks like a link code. The owner can unlink through
 `DELETE /api/v1/whatsapp/link`. For an unlinked sender, the webhook looks up
 at most four code-shaped tokens (eight characters from the code alphabet) by
 digest. A code can receive a linked or expired-code reply, at most once per
-Santo Domingo day. Other unlinked text is silent.
+Santo Domingo day. The linked reply names the account by its profile name, else
+its sign-in email. Other unlinked text is silent.
 
 - GET `/api/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`
   answers 200 `text/plain` with the challenge when the verify token matches,
@@ -1902,13 +1955,16 @@ Santo Domingo day. Other unlinked text is silent.
 - GET `/api/v1/whatsapp/held-files` returns only the signed-in sender's held files,
   newest first. Each row includes `id`, `reason`, `held_at`, `expires_at`,
   `media_type` and a relative `preview_url`. A pending read is not listed.
-  The expiration is seven days after the file became held. `receiving_businesses` contains the current eligible destinations with
+  The expiration is 30 days after the file became held. `receiving_businesses` contains the current eligible destinations with
   their `space_id` and `name`. A sender can recover files after unlinking.
 - GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
   metadata-free JPEG to the sender while the file is held. An unknown, pending, assigned,
   expired or other sender's file returns 404 `held_file_unavailable`. Listing
-  and preview use `Cache-Control: private, no-store`. Preview leaves the
-  draft, extraction job and read budget unchanged.
+  and preview use `Cache-Control: private, no-store`. Preview starts no read
+  and spends no read budget. An image is rebuilt on its first preview by the
+  rules of `GET /business/receipts/{id}/source`; one that cannot be rebuilt
+  answers 422 with the read's own code, such as `invalid_document`, and stays
+  held with the reason `read_failed`.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 once the file is
   assigned: it has left the held list and the selected Business shows it as
@@ -3508,13 +3564,18 @@ person appearance.
 `receipt_confirm`, `set_business_rnc`, `set_business_legal_name`,
 `business_propose_activity`, `business_attach_source`,
 `business_propose_allocation`, `business_ask`, `owner_grant`, `grant_access`, `invite_access`, `accept_invite`,
-`revoke_grant`, `revoke_invite`, `change_role`), two events read from other
+`revoke_grant`, `revoke_invite`, `change_role`, `invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`, `invoice_sent`,
+`invoice_accepted`), three events read from other
 tables (`ownership_transferred`: an accepted ownership transfer, the new owner
 as actor at its acceptance; `receipt_reading_enabled`: the consenting member turning
-Business receipt reading on, at its consent), plus `other`, which only a reader
+Business receipt reading on, at its consent; `receipt_reading_disabled`: the
+member who turned it off, at that moment), plus `other`, which only a reader
 whose live grant allows `manage` sees, for an action the feed does not know
-yet; the server never echoes the stored command. Turning receipt reading off
-does not list yet: the consent table records when, not who.
+yet; the server never echoes the stored command. Reading that ends without a
+person's turn-off (a transfer, a role change, a departure) lists no
+`receipt_reading_disabled`, and neither does a turn-off stored before the
+command carried the consent's `revoked_at`, because the person is not provable.
 
 `area` places the action for the Area filter and is server-owned: `documents`
 (`receipt_upload`, `prepare_attachment`, `rebind_attachment`,
@@ -3525,8 +3586,11 @@ does not list yet: the consent table records when, not who.
 `receipt_confirm`, `business_propose_activity`, `business_propose_allocation`,
 `business_ask`), `business` (`set_business_rnc`, `set_business_legal_name`,
 the access changes,
-`ownership_transferred`, `receipt_reading_enabled`); `invoicing` is reserved
-and empty until invoice events carry an actor. `group` is the server catalog's
+`ownership_transferred`, `receipt_reading_enabled`, `receipt_reading_disabled`); `invoicing`
+(`invoice_setup_saved`, `invoice_certificate_saved`, `invoice_range_added`,
+`invoice_sent`, `invoice_accepted`), written only by the invoice sending routes. `invoice_sent` is
+written when the fiscal service returned a document. An answer that already accepts the
+invoice writes only `invoice_accepted`. `group` is the server catalog's
 value for the `action_group` filter below. Both fields are `null` on `other`.
 `restricted` is `true` for access changes, Business settings changes and
 `other`. Only owners and admins receive these rows, and the client marks them
@@ -3573,9 +3637,10 @@ approvals, `receipt_confirm`, `decide_606`; `edits` for `capture_note`,
 `business_propose_activity`, `business_propose_allocation`; `files` for
 `rebind_attachment`, `append_supporting_file`, `unlink_supporting_file`,
 `restore_supporting_file`, `business_attach_source`;
-`invoices`, reserved and empty; `access` for the access changes and
+`invoices` for `invoice_sent` and `invoice_accepted`; `access` for the access changes and
 `ownership_transferred`; `settings` for `set_business_rnc`,
-`set_business_legal_name` and `receipt_reading_enabled`). Values of one filter are OR'ed and the filters are
+`set_business_legal_name`, `receipt_reading_enabled`, `receipt_reading_disabled`,
+`invoice_setup_saved`, `invoice_certificate_saved` and `invoice_range_added`). Values of one filter are OR'ed and the filters are
 AND'ed. An unknown value is 422 `validation_error`. An `area` or
 `action_group` filter matches catalog actions only, so `other` never matches
 a filter, for any reader.
@@ -3612,7 +3677,9 @@ never reaches a member, so a new ledger action stays hidden from members until
 the feed names it. The access changes (`owner_grant`, `grant_access`,
 `invite_access`, `accept_invite`, `revoke_grant`, `revoke_invite`,
 `change_role`), `ownership_transferred`, the Business settings changes
-(`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`) and
+(`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`,
+`receipt_reading_disabled`), the invoicing settings changes (`invoice_setup_saved`,
+`invoice_certificate_saved`, `invoice_range_added`) and
 `other` list only for a reader whose live grant allows `manage`, the same rule
 as `GET /business/access`, in rows, in `actors` and under every filter. The
 page is scoped to one Business; a cursor from another Business positions
@@ -3644,39 +3711,88 @@ Only an Owner can submit the existing fiscal operation.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page |
+| `GET /business/customers` | `page`, `page_size`, `search`, `archived` | Business-scoped customer page; each item adds `last_invoice` |
 | `POST /business/customers` | `{data,archived}` plus `Idempotency-Key` | 201 customer; incomplete identity is 422 |
 | `GET /business/customers/{customer_id}` | none | Customer with version and timestamps |
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
 | `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts, per-currency billed sums, query version and `issuance_available` |
 | `POST /business/invoices` | `{data}` plus `Idempotency-Key` | 201 saved incomplete draft and immutable revision |
-| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
+| `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts,taxable,exempt,tax_buckets}` of a draft that is not saved. Prepare permission; it writes nothing |
+| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, the amounts of `POST /business/invoices/amounts`, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
+| `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
+| `PUT /business/invoices/setup` | `{branch}`, at most 20 characters | Updated setup; Owner or Admin |
+| `PUT /business/invoices/certificate` | multipart `file` (at most 1 MiB) and `password` | Expiry date only; Owner or Admin; the file and password are never stored |
+| `POST /business/invoices/ranges` | `{kind,authorization_number,first_number,last_number,expires_on}` | 201 range with its next number and how many remain; Owner or Admin |
+| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | What would be sent and its digest, or what the invoice still needs. It takes no number and sends nothing |
+| `POST /business/invoices/{invoice_id}/issue` | `{expected_version,digest}` | 202 invoice after one send. A repeated confirmation reads the saved result and sends nothing |
+| `POST /business/invoices/{invoice_id}/reconcile` | none | Invoice after a read of what became of the last send. It never sends |
+| `GET /business/invoices/{invoice_id}/artifacts/{pdf\|xml}` | none | Saved original of an accepted invoice; download permission |
+| `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach a mail catcher on the same machine; `.test` and `.example` recipients only |
+| `POST /webhooks/fiscal/emission` | shared secret header, at most 32 KiB | 202 after the document it names was read from the fiscal service, 200 for a test message, 422 for a body that is not a notice and 503 when the document could not be read. The body is never the verdict |
+
+`last_invoice` is the customer's issued invoice with the latest issue date, as
+`{number, issued_on}`, or null when none is issued. It uses the invoice list's
+`issued` stage. Only the list carries it.
+
+The customer `search` finds text in the name, without case or accents, as Business
+search compares it. With at least 3 digits and no letters it also finds those digits in
+the phone, so `809 555`, `8095550142` and `+1 809` find `+1 809 555 0142`.
+
+A customer save checks each value against its owner: `phone` against the Business
+phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
+an 11-digit cédula, with or without dashes. The response holds the saved form:
+`+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`, with
+`context.field_errors` naming `required`, `email`, `tax_id`, `phone_empty`,
+`phone_length`, `phone_format` or `phone_region` per field. A value equal to the
+stored one is never refused, so a customer saved before a rule keeps saving. An
+invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
 to `invoice_id`; this slice creates no payment or allocation record. Payment facts,
 collected amount and outstanding balance remain unknown/null. Delivery preparation
-stores To, up to five Cc addresses and a separate 500-character message; it is always
-`not_sent`. No request here sends email, records a payment or creates a schedule.
+stores To, up to five Cc addresses and a separate message; it is always `not_sent`. No
+request here sends email, records a payment or creates a schedule.
 
 `data` stores `customer_id` separately from partial `customer_input`, item strings
-(description 160, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
-terms/instructions/notes (500 each), delivery preparation and explicit fiscal
+(description, quantity, price, tax, line discount), DOP/USD/EUR, issue/due dates,
+terms/instructions/notes, delivery preparation and explicit fiscal
 classification. Saving a draft never creates a customer. Contact changes never
 refresh existing draft or issued snapshots implicitly; the client must explicitly
 save the selected contact values into a new draft revision. Archive hides the
 contact from default selection and blocks new preparation while preserving history.
 
-Decimal arithmetic rounds each line subtotal and tax half-up to two places, with
-line discount before tax. Numeric API values are decimal strings. Invalid partial
+An item can have a `unit` of measure, one of the codes in
+`shared/cuadrao_shared/invoice_lines.json`. A write may send null or leave the key out,
+and then the key is absent from every answer. That file also has the unit of a product
+without one, the ITBIS rates that a person can choose, how many digits a quantity, price,
+tax or discount can have, and the largest quantity.
+`shared/cuadrao_shared/invoice_text_limits.json` has the longest that each text of a
+customer, an item and an invoice can be, and the most items. The app and the server read
+both files. A code never leaves them and a limit never gets smaller, because saved drafts
+are read with them.
+
+Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
+per rate, on the sum of its lines after their discounts. A draft and the invoice that
+is sent share this calculation. `line_amounts` is `{id, net, tax, total}` for each line:
+its amount after the discount and before the tax, its tax, and the two together. The
+line taxes add up to the invoice tax, and the line totals to the invoice total. A line
+with no amount yet is not in the list, and then `amounts` is null. `taxable` and `exempt`
+are the sums before the tax, and `tax_buckets` is `{indicator, rate, base, tax}` for each
+tax group, the same that print. They are null, null and an empty list while `amounts` is
+null or a line has a treatment or a rate that cannot be sent. `line_amounts`, `taxable`,
+`exempt` and `tax_buckets` are computed on each read. While a send can count, they are
+empty: what was sent is in `issuance.representation`, and only there.
+A list item has none of the four. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
 checks. Duplicate retries return the saved command result. A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
 Prepared invoices refuse further draft saves, including when submission is uncertain.
+So does an invoice with a live send: both answer 409 `invoice_already_prepared`.
 
 Preparation uses the configured sandbox manifest only for its authorized issuer,
 account/company and reserved E31/E32 number. The saved revision supplies line items,
@@ -3703,14 +3819,117 @@ Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
 Search covers saved customer name, fiscal number, invoice ID and notes. Matching rows/counts/sums
 share the same filters and database snapshot. Stage counts omit search/currency/stage
-filters. Stages are draft, issued, processing, rejected and uncertain. Payment-based
-stages are unavailable until shared allocations exist. Only the first confirmed
+filters. Stages are draft, issued, processing, rejected and uncertain. The filter also
+takes `to_resolve`, which is rejected and uncertain together, and `stage_counts` has it
+too. A stage with no invoice has no count. Payment-based stages are unavailable until
+shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
-changes with saved revisions and fiscal observations; clients refresh explicitly.
-`issuance_available` is true only when the fiscal operation service is wired in the
-serving process, the same condition that lets `prepare` and submit answer instead of
-404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
+changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
+`issuance_available` is true only when the sending service or the fiscal operation
+service is wired in the serving process. Without the second one, `prepare` and submit
+answer 404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
 false. It names no provider, configuration or credential.
+
+#### Sending an invoice
+
+The setup, range, review, issue, reconcile, original, delivery and callback routes
+need only `CUADRAO_BUSINESS_INVOICING_ENABLED`. While it is off each one answers 404
+`business_invoicing_unavailable`, reads no table and makes no outside call. The fiscal
+service is wired when `CUADRAO_FISCAL_PROVIDER_ORIGIN`,
+`CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST`, `CUADRAO_FISCAL_PROVIDER_TOKEN` and
+`CUADRAO_FISCAL_CALLBACK_SECRET` are all set. Production accepts only the live service and
+every other environment only the test one: a setting of the wrong one stops the start. It
+is never wired beside the manifest adapter. With none wired, the certificate, issue,
+reconcile, delivery and callback routes answer the same 404, and
+`GET /business/invoices/setup` says `provider_ready: false`.
+
+`dispatch_available` is true when the service is wired, the issuer details are
+complete, the certificate is valid, a range has a number left and this person may
+issue. Owners, admins and editors review and issue. Owners and admins save the setup,
+load ranges and upload the certificate. Viewers only read.
+
+`review` answers the exact document and a digest of it. When the invoice cannot go out,
+it answers the first of these that applies. A new `issue` makes the same checks:
+
+1. 409 `invoice_version_conflict`, or 409 `invoice_already_prepared` while an earlier
+   send can still count.
+2. 422 `invoice_issuer_incomplete`. `context.field_errors` names each Business fact that
+   is missing or wrong: `legal_name`, `rnc`, `address` or `email`.
+3. 422 `invoice_not_ready`. `context.field_errors` names every field to correct, or only
+   `customer_id: archived`, which comes before the Business facts.
+4. 409 `invoice_totals_version_changed`, when the saved totals differ from the
+   calculation. Saving the draft again corrects them.
+5. 422 `invoice_certificate_required`, then 422 `invoice_range_unavailable`. They name no
+   field, and the second one has no `context`.
+
+A consumer invoice of RD$250,000 or more without the buyer's tax ID has the field error
+`customer_input.tax_id: required_from_250000`. Terms of at most 15 characters go out as
+the payment term. Longer terms are printed in the note, between the note and the payment
+instructions, at most 250 characters together. A wrong delivery address stops nothing.
+
+`issue` needs the same digest, so an invoice that changed since the review answers 409
+`invoice_review_changed`. An invoice has at most one live send. While there is one,
+`issue` contacts nobody: it answers the invoice as it is, or the same 409 for another
+digest. Each send ends as `accepted`, `accepted_conditional`, `rejected` or `not_sent`,
+or waits as `sending`, `waiting` or `unknown`. An acceptance is final at once. A
+rejection is final only when the service has finished with the document: until then the
+send waits. A send that was ever `unknown` never becomes `rejected`. It becomes
+`not_sent` only when a read had found no document yet, and the answer to the send then
+says that none was made and that the number is free. In every other case its number is
+never given out again. A `rejected` send keeps its number too, whatever
+the service says about it, and the corrected invoice takes the next one. Only a
+`not_sent` number that was surely not used returns, and only to the same invoice. The
+one refusal that the service calls temporary is followed by one more send of the same
+bytes, never with a new number.
+
+A document that fails at the service before the authority decides leaves the send
+`unknown`. When the service gives no code for it, `diagnostic` is `certificate_invalid`
+if the reason is the certificate, else `processing_failed`.
+
+The invoice response adds `issuance`, the latest send, or null when there is none:
+`{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
+`representation` is the printed copy that was reviewed. Its `lines[].unit` is the unit
+that goes out: the one of the line, or the default one for a product without a unit. It
+is null for a service and in a copy from before the units. `artifacts_ready` is true once
+both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
+callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
+tax authority gave for a rejection or for an acceptance with observations, else null.
+`message` is its own sentence, at most 200 characters, and can be empty. A list
+item carries only `state`, `number` and `diagnostic`. The last send decides the `stage`
+that every invoice and list item carries, one of the values of the list filter:
+`accepted` and `accepted_conditional` are issued, `sending` and `waiting` are processing,
+`unknown` is uncertain and `rejected` is rejected until the corrected invoice is sent. A
+`not_sent` invoice is a draft again. Search, billed sums and `last_invoice` read the same
+number and stage.
+
+A Business has one certificate upload at a time. While another one can still be
+running, at most three minutes, the answer is 409 `invoice_certificate_pending`. The
+first upload for a tax ID reads the service's list of companies before it sends
+anything. A new company is made only when the complete list has none with that tax ID.
+When the list cannot be read, nothing is sent and the answer is the same 409, which the
+client may try again at once.
+
+The server checks the person and the Business first, then opens the file, and only then
+contacts the service. A file that cannot sign answers 422 with `certificate_password`,
+`certificate_format`, `certificate_invalid` or `certificate_expired`. Nothing is sent or
+saved, and the next upload can start at once. When two files are already open, or one of
+the same person, or the server cannot read the file now, the answer is the same 409,
+which the client may try again at once. The end date that is saved is the one in the
+file. A certificate can end at any hour of that day, so it no longer counts on it: a send
+answers `invoice_certificate_required` and an upload answers `certificate_expired`.
+
+A company that is already in the list gets the certificate only when this Business's own
+earlier create for the same tax ID had no clear answer, exactly one company has the tax
+ID and no Business is linked to it. In every other case nothing is sent or replaced and
+the answer is 422 `invoice_company_link_required`: trying again does not help, because a
+person must link the company. A Business that changes its tax ID starts again with a first
+upload for the new one. Until that upload is saved it cannot send, and the invoices that
+it sent before keep their company and number.
+
+The callback carries the shared secret in `X-Cuadrao-Fiscal-Callback`, which is
+checked before the body is read. No buyer or Business email is sent to the fiscal
+service. Each invoice carries its own payment type and income type; there is no saved
+default for either.
 
 ### Business fiscal sandbox operations
 
@@ -4197,8 +4416,11 @@ person starts their space, every route below except POST `/space` answers 404
   Business of their own; the web starts one (`POST
   /business/space`) only after that 404. The web derives the
   version from the words the screen shows in both languages, so an edited
-  wording asks everyone again. A version that is not 16 lowercase hex
-  characters is 422.
+  wording asks everyone again. `shared/cuadrao_shared/business_consent_versions.json`
+  lists every version the screen has had. Any other value is 422, on both routes.
+  A new wording adds its version at the end, and none is ever removed: people
+  accepted it, and an older open tab still sends it. Deploy the API before the web
+  when the list grows.
 - Access (Owner or Admin management). `business_client_grants.business_role`
   is the canonical authority. Starting a Business creates its Owner grant in
   the same transaction. A revoked or demoted Owner is never healed from
@@ -4393,12 +4615,20 @@ person starts their space, every route below except POST `/space` answers 404
     unrevoked invitation again. A live invitation keeps its ID and expiry;
     when the signing key is unchanged, the private code also stays the same.
     The email goes out again, also after a delivered or uncertain send.
-    Resends are limited on the server, counted in
-    `argus_private.business_invite_sends`: a cooldown after the last send of
-    that invitation (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60), a
-    total of sends per invitation (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`,
-    5, the first send included) and resends per Business in 24 hours
-    (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). A refused resend is 429
+    Invitation emails are limited on the server, counted in
+    `argus_private.business_invite_sends`. Two limits hold for resends only: a
+    cooldown after the last send of that invitation
+    (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60) and resends per
+    Business in 24 hours (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). Three
+    count every send, the first one included: a total per invitation
+    (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`, 5), 5 in 24 hours from one
+    Business to one address across its invitations, and 100 in 24 hours per
+    Business. The per-invitation and per-address limits answer
+    `business_invite_send_cap_reached`; the two Business limits answer
+    `business_invite_daily_cap_reached`, and win over the per-address limit. A
+    limited first send never refuses the invitation: it is created, listed and
+    can be accepted, its delivery is `failed` and no send is recorded, so
+    Reenviar opens when the day has passed. A refused resend is 429
     with `business_invite_resend_cooldown`, `business_invite_send_cap_reached`
     or `business_invite_daily_cap_reached`, `context.retry_after_seconds` and a
     `Retry-After` header (0 when waiting does not help), and sends nothing.
@@ -4421,6 +4651,10 @@ person starts their space, every route below except POST `/space` answers 404
     address had no account at send time: signed out, that opens sign-up, any
     other link opens sign-in, and both return to `/biz?invite=<id>`. The link
     carries no token; the server still checks the recipient on acceptance.
+    An invited address is one plain mailbox; a display name, comment, quoting or
+    list is refused with `invalid_email`. A name that holds a link, an `@` or a control or
+    direction character is not printed in any Business email: the person is named
+    by their email and the Business as "Mi negocio".
     Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
     send claim precedes transport. A concurrent replay of a sending invite
@@ -4981,10 +5215,15 @@ accept path recorded.
   `network_not_in_tier_a`: nothing proves DGII accepted the invoice),
   `security_code` (the expected code, the first six characters of the
   signature value, kept in `detail` for a person; `no_printed_code` since the
-  read carries none) and `subject_rnc`. Caps on certificate, signature and
-  SignedInfo size, one signature and one enveloped reference are read before
-  any canonicalization; RSA with SHA-256 only, so SHA-1 and any other key or
-  algorithm are `not_checked`, never trusted. Nesting past 32 levels, a
+  read carries none) and `subject_rnc` (the RNC the certificate names against
+  the issuer's: another RNC is `failed` with `subject_rnc_differs`; people sign
+  for their company, so a certificate that names a person, by cédula or another
+  document, is `not_checked` with `subject_names_no_rnc`). Caps on certificate,
+  signature and SignedInfo size, one signature and one enveloped reference are
+  read before any canonicalization; RSA with SHA-256 only, so SHA-1 and any
+  other key or algorithm are `not_checked`, never trusted. So are an exclusive
+  canonicalization with a prefix list and a second canonicalization of the same
+  reference (`unsupported_transform`). Nesting past 32 levels, a
   non-finite or oversized number, an over-long field or any failure while
   reading means no checks or an unreadable check, never a blocked capture. A
   later document beside the e-CF keeps its verification. A failed
@@ -5181,9 +5420,17 @@ accept path recorded.
 - GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
-  rebuild occurs and originals remain retained. These rules also apply to export
-  attachments. Responses use attachment, `no-store` and `nosniff` headers after
-  existing authorization checks. Missing or unreadable image copies return 422
+  rebuild occurs and originals remain retained. Requests for the same image
+  share one rebuild. One process rebuilds at most two images at once, and opens
+  at most six stored files at once for one person across this route, `/preview`
+  and the held-file preview; the next one waits its turn without an error. An
+  unread image that cannot be rebuilt keeps that answer as a failed read does
+  (`needs_attention` and its `error_code`) and is not tried again. An image that
+  uses all the CPU time a rebuild gets is such an image (`invalid_document`). A
+  server fault or a rebuild that ran out of elapsed time is not kept.
+  These rules also apply to previews and export attachments.
+  Responses use attachment, `no-store` and `nosniff` headers after existing
+  authorization checks. Missing or unreadable image copies return 422
   `document_source_unavailable`; original images are never a fallback. Export
   releases snapshot locks before image conversion, then rechecks permission and
   source identity before serving the archive. Internal extraction and email retry
@@ -5297,6 +5544,9 @@ accept path recorded.
   defaulting to `["purchase"]`, and normalizes old empty or both-type selections
   to that screen default. Its selected type scopes the table, all six cards,
   expanded Total and export. Malformed or unknown values are rejected.
+  `record_families`, `review_stages` and `expense_types` pick from closed sets.
+  A repeated value counts once, in the order it came, in requests and in stored
+  views, so each list holds no more values than its set has.
   The nullable `ready` filter accepts false (missing data) or null (all).
   Old requests, stored tabs and saved views with `ready: true` read as null.
   It reads each row's `ready` verdict from `readiness` in
@@ -5379,7 +5629,8 @@ accept path recorded.
   `all` has no time cap. A snapshot over 10,000 source rows refuses explicitly
   with `business_report_too_large`; it never clips. `amount_min`/`amount_max`
   require exactly one selected currency and exact nonnegative decimal strings,
-  inclusive in that currency's precision. They compare original gross magnitude,
+  inclusive in that currency's precision. Spaces around an amount and zeros
+  before it are removed, and the rest holds up to 40 characters. They compare original gross magnitude,
   including a credit note's positive gross, not a smaller Business allocation.
 
   Workflow stages use the existing dossier fact/account blockers, unresolved
@@ -5651,7 +5902,13 @@ accept path recorded.
   order. Fecha Comprobante and Fecha de Retención each use one AAAAMMDD
   text cell. Codes and fiscal identities are text; money cells are numeric.
   A cell that starts with `=`, `+`, `-` or `@` is text in both formats
-  (a quote prefix in Excel, a leading `'` in CSV). The grant is checked again
+  (a quote prefix in Excel, a leading `'` in CSV). In a CSV the same `'` goes
+  after a `;`, a tab or a `|` that one of the four follows, and after a line
+  break that `=` or `@` follows. A plain signed number or phone, and a line that
+  starts with `-` or `+`, stay as typed. `src/argus/domain/business/export.py`
+  owns both rules, for this file and for the handover package:
+  `spreadsheet_text` for the start of a cell and `spreadsheet_cell` for a CSV.
+  The grant is checked again
   after the file is built and before it is released.
 
 - GET/POST `/api/v1/business/report-views` and PATCH/DELETE
@@ -5668,6 +5925,9 @@ accept path recorded.
   (#2918). Open by submitting the returned recipe with the period on screen to the
   query endpoint: current results at page 1. Deleting an actor removes preferences
   and retry metadata only, without changing financial data or custody.
+  One person keeps up to 50 views in one Business (`MAX_VIEWS` in
+  `reporting_views.py`). One more is 422 `business_report_too_large` and stores
+  nothing. Views stored before the limit still list, open, change and delete.
 
 - Registros version 2 is additive. Omitted `schema_version` still selects strict
   version 1. Version 2 accepts `date_asc`, `date_desc`, `name_asc`, `name_desc`,
@@ -5787,6 +6047,9 @@ accept path recorded.
   dossier version. Required headers are `X-Draft-Version`, `Idempotency-Key`,
   and the file `Content-Type`; `X-Document-Filename` is percent-encoded UTF-8 as
   on receipt intake. Existing file types and runtime byte limits apply.
+  The upload counts in the person's receipt upload limits (429
+  `document_rate_limited` with `Retry-After`) and waits for the same capture
+  slots. Limits and `prepare` permission are checked before the body is read.
   The response is `{result: {draft_id, version, outcome, source_id, receipt_id,
   sha256}, dossier}`, with outcome `appended` or `duplicate`. Original bytes and
   links are never replaced. Duplicate bytes already linked here add no history
@@ -6142,7 +6405,11 @@ confirmed, registered member and close instant. The canonical generated shared
 layout owns HTML and plain text. A command replay reuses the queue. Delivery
 uses the existing Cuadrao Resend sender, a frozen payload and a stable provider
 key. Automatic retry stops after 23 hours of provider uncertainty. Reopening
-suppresses unsent notices for that close instant. Person departure removes their
+suppresses unsent notices for that close instant. Close, reopen and transfer
+commands are never refused over mail. In 24 hours, one Business sends one person
+each kind of notice once, and an ownership request up to 5 times, because the
+link in that email is the only way to answer the request. Only a sent notice
+counts, so a failed one never holds back the next. Person departure removes their
 personal notification transport. Business custody detachment removes the scoped
 close transport, and Business purge cascades the queue. No real email was sent
 for this delivery.
@@ -6180,8 +6447,9 @@ and creates no transfer.
 
 `export_windows` is a list of `{start, end}` dates. Downloaded in order through
 the unchanged `GET /business/exports` (at most 366 days each), the windows cover
-every day the export can select, from the earliest recorded or drafted day
-through today. A Business with no record has none. This handover is the
+every recorded day, from the earliest recorded or drafted day through today. An
+open draft whose date is outside the range the app accepts does not move them.
+A Business with no record has none. This handover is the
 export's one caller in the app. Each record keeps its own currency and exact
 amount, and a closed
 Business still cannot be exported.

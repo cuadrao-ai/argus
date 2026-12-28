@@ -10,11 +10,8 @@ from argus.api.documents import NO_STORE
 from argus.api.fiscal_operations import require_fiscal
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.fiscal_sandbox.contracts import (
-    FiscalOperation,
-    FiscalPrepare,
-    FiscalSubmit,
-)
+from argus.domain.business.contracts.invoicing import FiscalOperation
+from argus.domain.business.fiscal_sandbox.contracts import FiscalPrepare, FiscalSubmit
 from argus.domain.business.fiscal_sandbox.service import Service
 
 router = APIRouter(tags=["business"])

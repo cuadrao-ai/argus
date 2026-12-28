@@ -2,6 +2,10 @@ import { defineConfig } from "@playwright/test";
 import path from "node:path";
 
 const port = 3195;
+const invitationEvidenceApi = process.env.INVITATION_EVIDENCE_API_URL;
+if (invitationEvidenceApi && !["localhost", "127.0.0.1"].includes(new URL(invitationEvidenceApi).hostname)) {
+  throw new Error("Local invitation fixture required");
+}
 export default defineConfig({
   testDir: ".",
   testMatch: "floating-layers.spec.ts",
@@ -18,7 +22,7 @@ export default defineConfig({
     env: {
       NEXT_TELEMETRY_DISABLED: "1",
       NEXT_PUBLIC_MOCK_AUTH: "true",
-      NEXT_PUBLIC_CUADRAO_API_URL: `http://127.0.0.1:${port}/api/v1`,
+      NEXT_PUBLIC_CUADRAO_API_URL: invitationEvidenceApi ?? `http://127.0.0.1:${port}/api/v1`,
       NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${port}`,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic",
     },

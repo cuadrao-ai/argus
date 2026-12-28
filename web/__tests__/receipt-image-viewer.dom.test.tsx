@@ -15,6 +15,8 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 async function setup(sourceId = "a", imageSize = { width: 1200, height: 2000 }, viewport = { width: 600, height: 500 }) {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => viewport.width });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => viewport.height });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => imageSize.width });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", { configurable: true, get: () => imageSize.height });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { default: Viewer } = await import("@/components/business-app/ReceiptImageZoom");
@@ -34,8 +36,6 @@ async function setup(sourceId = "a", imageSize = { width: 1200, height: 2000 }, 
   const render = async (id: string, file = blob) => {
     await act(async () => root.render(<I18nextProvider i18n={i18n}><Viewer original="local" src="data:image/png;base64,AA==" blob={file} sourceId={id} alt="Comprobante original" /></I18nextProvider>));
     const image = document.querySelector("img")!;
-    Object.defineProperty(image, "naturalWidth", { configurable: true, value: imageSize.width });
-    Object.defineProperty(image, "naturalHeight", { configurable: true, value: imageSize.height });
     await act(async () => image.dispatchEvent(new Event("load")));
   };
   await render(sourceId);

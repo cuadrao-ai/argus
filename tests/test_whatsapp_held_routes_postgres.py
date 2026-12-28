@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 from argus.api.main import app
 from argus.api.whatsapp import WhatsAppSenderContext, require_whatsapp_sender
-from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.read_budget import ReadBudgetSettings
+from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, HeldFileExpiry
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
@@ -50,15 +50,35 @@ def test_pending_file_never_appears_as_held_and_expires_from_placement(sender, r
     assert client.get(LIST).json()["files"] == []
     assert sender.files.waiting_count(sender.owner) == 0
     assert client.get(f"{LIST}/{row.id}/preview").status_code == 404
-    assert not sender.files.expire(row.id, sender.now + timedelta(days=8))
+    assert not sender.files.expire(row.id, sender.now + HELD_FILE_WAIT + timedelta(days=1))
     sender.now += timedelta(seconds=1)
     assert adopt.held.read(sender, row) == "prepared"
     [file] = client.get(LIST).json()["files"]
     assert "reading" not in file
     assert file["id"] == row.id
     assert file["held_at"] == sender.now.isoformat().replace("+00:00", "Z")
-    assert file["expires_at"] == (sender.now + PURGE_AFTER).isoformat().replace("+00:00", "Z")
+    assert file["expires_at"] == (sender.now + HELD_FILE_WAIT).isoformat().replace("+00:00", "Z")
     assert sender.files.waiting_count(sender.owner) == 1
+
+
+def test_a_file_waits_thirty_days_and_then_goes_with_its_objects(sender, recovery):
+    client, _ = recovery
+    row = adopt.capture(sender)
+    due = row.held_at + timedelta(days=30)
+    worker = HeldFileExpiry(sender.pool, sender.objects)
+    for now in (row.held_at + timedelta(days=8), due - timedelta(seconds=1)):
+        worker.run(now)
+        assert not sender.files.expire(row.id, now)
+        [file] = client.get(LIST).json()["files"]
+        assert (file["id"], file["expires_at"]) == (
+            row.id,
+            due.isoformat().replace("+00:00", "Z"),
+        )
+        assert client.get(file["preview_url"]).status_code == 200
+    worker.run(due)
+    assert client.get(LIST).json()["files"] == []
+    assert client.get(file["preview_url"]).status_code == 404
+    assert not sender.objects.objects
 
 
 def test_cap_retry_leaves_archivos_sin_negocio_until_it_finishes(sender, recovery):
@@ -101,7 +121,7 @@ def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
         "preview_url",
     }
     assert file["id"] == row.id and file["reason"] == row.reason
-    assert file["expires_at"] == (row.held_at + PURGE_AFTER).isoformat().replace(
+    assert file["expires_at"] == (row.held_at + HELD_FILE_WAIT).isoformat().replace(
         "+00:00", "Z"
     )
     preview = client.get(file["preview_url"])
@@ -129,13 +149,25 @@ def test_preview_only_while_held_by_sender_and_never_dispatches_a_read(
     assert sender.extractor.calls == 1 and adopt.counts(sender) == (1, int(at_limit))
 
 
-def test_unread_photo_previews_without_writing_a_rebuilt_copy(sender, recovery):
+@pytest.mark.parametrize("readable", [True, False])
+def test_unread_photo_is_rebuilt_once_for_its_previews(
+    sender, recovery, monkeypatch, readable
+):
+    from argus.domain.ingestion.documents import rebuilt
+
+    produce, started = rebuilt.rebuild_image, []
+
+    def counted(content, media_type):
+        started.append(media_type)
+        return produce(content, media_type)
+
+    monkeypatch.setattr(rebuilt, "rebuild_image", counted)
     client, _ = recovery
     result = asyncio.run(
         sender.service.upload(
             user_id=sender.owner,
             scope=PERSONAL,
-            content=RECEIPT_PNG,
+            content=RECEIPT_PNG if readable else RECEIPT_PNG[: len(RECEIPT_PNG) // 2],
             filename="held.png",
             media_type="image/png",
             consent=False,
@@ -153,11 +185,25 @@ def test_unread_photo_previews_without_writing_a_rebuilt_copy(sender, recovery):
     assert sender.service.store.rebuilt(**key) is None
     [file] = client.get(LIST).json()["files"]
     assert file["media_type"] == "image/png"
-    preview = client.get(file["preview_url"])
-    assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
-    assert preview.content.startswith(bytes.fromhex("ffd8ff"))
-    assert sender.service.store.rebuilt(**key) is None
-    assert sender.service.store.draft(**key) == draft
+    previews = [client.get(file["preview_url"]) for _ in range(3)]
+    assert started == ["image/png"]
+    kept = sender.service.store.draft(**key)
+    if readable:
+        assert [preview.status_code for preview in previews] == [200] * 3
+        assert {preview.headers["content-type"] for preview in previews} == {"image/jpeg"}
+        assert {("image/jpeg", preview.content) for preview in previews} == {
+            sender.service.store.rebuilt(**key)
+        }
+        assert previews[0].content.startswith(bytes.fromhex("ffd8ff"))
+        assert kept == draft
+    else:
+        assert [(p.status_code, p.json()["code"]) for p in previews] == [
+            (422, "invalid_document")
+        ] * 3
+        assert (kept.status, kept.error_code) == ("needs_attention", "invalid_document")
+        assert [(item["id"], item["reason"]) for item in client.get(LIST).json()["files"]] == [
+            (file["id"], "read_failed")
+        ]
     assert sender.extractor.calls == 0 and adopt.counts(sender) == (0, 0)
 
 

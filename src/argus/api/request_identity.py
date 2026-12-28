@@ -19,21 +19,20 @@ from loguru import logger
 from argus.api.access_tokens import TokenRefused, UserId, VerifiedToken
 from argus.api.account_access import AdmissionPolicy, AllowlistEntry, admits, standing
 from argus.api.server_timing import AUTH_DB, AUTH_VERIFY, timed
+from argus.domain.account_facts import ACCOUNT_CLOSED_BY, ACCOUNT_EMAIL, ACCOUNT_ROWS
 from argus.domain.business.memberships import admits_email_sql
 from argus.domain.db_timing import ConnectionLost
 
 if TYPE_CHECKING:
     from argus.domain.supabase_gateway import SupabaseGateway
 
-# A deletion run keeps its user_id only while it is in flight (the table's
-# check constraint), so a row for this user is a run in flight.
 _ACCOUNT_FACTS_SQL = """
 select
     u.email,
     u.raw_user_meta_data,
-    u.is_anonymous,
-    u.deleted_at is not null,
-    coalesce(u.banned_until > clock_timestamp(), false),
+    {anonymous},
+    {soft_deleted},
+    {banned},
     exists (
         select 1
         from auth.sessions as s
@@ -41,26 +40,22 @@ select
           and s.user_id = u.id
           and (s.not_after is null or s.not_after > clock_timestamp())
     ),
-    exists (
-        select 1 from argus_private.account_placeholders as p where p.id = u.id
-    ),
-    exists (
-        select 1 from argus_private.account_deletion_runs as r where r.user_id = u.id
-    ),
+    {placeholder},
+    {deletion_in_flight},
     a.role,
-    a.disabled_at is not null,
+    {disabled},
     {business_admits},
     case when profile.id is null then null else to_jsonb(profile) end
-from auth.users as u
-left join public.private_alpha_allowlist as a on a.email = {email}
+from {account_rows}
 left join public.profiles as profile on profile.id = u.id
 where u.id = %s
 """
 
-_EMAIL = "lower(btrim(u.email))"
 _FACTS_SQL = {
     can_admit: _ACCOUNT_FACTS_SQL.format(
-        email=_EMAIL, business_admits=admits_email_sql(_EMAIL) if can_admit else "false"
+        **ACCOUNT_CLOSED_BY,
+        account_rows=ACCOUNT_ROWS,
+        business_admits=admits_email_sql(ACCOUNT_EMAIL) if can_admit else "false",
     )
     for can_admit in (False, True)
 }

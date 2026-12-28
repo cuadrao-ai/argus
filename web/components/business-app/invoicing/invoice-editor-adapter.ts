@@ -2,8 +2,10 @@ import type { InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-i
 import type { InvoicePreview } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
 
-export function customerForEditor(customer: SavedCustomer): BusinessCustomer {
-  return { id: customer.id, name: customer.data.name, email: customer.data.email, address: customer.data.address, taxId: customer.data.tax_id, status: customer.archived ? "archived" : "active", createdAt: customer.created_at, updatedAt: customer.updated_at };
+/** A customer on the screen: a saved one, or one that has no id yet. */
+export type CustomerRecord = Pick<SavedCustomer, "data" | "archived"> & Partial<Pick<SavedCustomer, "created_at" | "updated_at">> & { id: string | null };
+export function customerForEditor(customer: CustomerRecord): BusinessCustomer {
+  return { id: customer.id ?? "new", name: customer.data.name, email: customer.data.email, phone: customer.data.phone, address: customer.data.address, taxId: customer.data.tax_id, status: customer.archived ? "archived" : "active", createdAt: customer.created_at, updatedAt: customer.updated_at };
 }
 export function invoiceForEditor(data: InvoiceDraft, id: string, operation: SavedInvoice["operation"] = null, reference = ""): InvoicePreview {
   const fiscal = operation?.state.legal === "ACCEPTED" ? "accepted" : operation?.state.legal === "ACCEPTED_WITH_OBSERVATIONS" ? "accepted_observations" : operation?.state.legal === "REJECTED" ? "rejected" : operation?.state.submission === "unknown" ? "uncertain" : operation ? "processing" : "not_submitted";

@@ -254,13 +254,28 @@ def answered(app: FastAPI, *asked: Any, **more: Any) -> Answer:
 
 
 @pytest.mark.parametrize(
-    "sent", [Faker().uuid4(), "a b\xe9;x", "x" * 500], ids=["uuid", "odd", "long"]
+    "sent", [Faker().uuid4(), "req_7f3a-9c", "x" * 64], ids=["uuid", "plain", "longest"]
 )
-def test_the_callers_request_id_is_used_as_sent(app: FastAPI, sent: str) -> None:
+def test_a_plain_request_id_from_the_caller_is_used_as_sent(app: FastAPI, sent: str) -> None:
     answer = answered(app, "GET", "/ok", [("x-request-id", sent)])
 
     assert answer.all("x-request-id") == [sent]
     assert json.loads(answer.body) == {"request_id": sent}
+
+
+@pytest.mark.parametrize(
+    "sent",
+    ["r1 status=200", "id=1", "x" * 65, "a\xe9b", "r1\n"],
+    ids=["spaced", "field", "too-long", "accented", "line-end"],
+)
+def test_any_other_id_from_the_caller_is_replaced_by_a_new_one(
+    app: FastAPI, sent: str
+) -> None:
+    answer = answered(app, "GET", "/ok", [("x-request-id", sent)])
+
+    [named] = answer.all("x-request-id")
+    assert UUID(named)
+    assert json.loads(answer.body) == {"request_id": named}
 
 
 @pytest.mark.parametrize("headers", [[], [("x-request-id", "")]], ids=["none", "empty"])

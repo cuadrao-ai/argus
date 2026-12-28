@@ -13,7 +13,7 @@ import styles from "./records-filter-preview.module.css";
 type Props<V extends ColumnLayout> = { value: V; onChange: (value: V) => void; onRestore: () => void; reorder?: boolean };
 
 /**
- * The one column menu, for Registros and Bandeja: show or hide, reorder, row height. `cards` is for a list that draws
+ * The one column menu, for Registros, Bandeja and Clientes: show or hide, reorder, row height. `cards` is for a list that draws
  * cards on a small screen: the menu stays there, without reorder, since a card has no column order.
  */
 export default function RecordsSettingsPreview<V extends ColumnLayout>({ value, onChange, onRestore, cards = false }: Omit<Props<V>, "reorder"> & { cards?: boolean }) {
@@ -53,8 +53,8 @@ function Settings<V extends ColumnLayout>({ value, onChange, onRestore, register
     setMessage(t("business.transactions.layout.settings.position", { name: label(key), position: next.order.indexOf(key) + 1, count: next.order.length }));
   };
   return <div className={styles.settings}>
-    <SegmentedControl label={t("business.transactions.density.options")} value={tab} onChange={setTab} segments={(["columns", "height"] as const).map((key) => ({ key, label: word(key) }))} fill />
-    {tab === "columns" ? <section aria-label={word("columns")}>
+    {value.density === undefined ? null : <SegmentedControl label={t("business.transactions.density.options")} value={tab} onChange={setTab} segments={(["columns", "height"] as const).map((key) => ({ key, label: word(key) }))} fill />}
+    {tab === "columns" || value.density === undefined ? <section aria-label={word("columns")}>
       {!reorder ? null : <p id={hintId} className={`${styles.hint} ${styles.settingsHint}`} data-picked-up={grabbed ? true : undefined}><span aria-hidden={grabbed ? true : undefined}>{word("instructions")}</span>{grabbed ? <span>{word("grabbed")}</span> : null}</p>}
       <ul className={styles.columnList}>{columns.map(({ key, shown }, index) => <li key={key} data-column-setting={key} data-picked-up={grabbed === key ? true : undefined} className={`${styles.columnRow} ${dropTarget === key ? (dragging && value.order.indexOf(dragging) < index ? styles.dropAfter : styles.dropBefore) : ""}`} onDragOver={(event) => { if (dragging) { event.preventDefault(); setDropTarget(dragging === key ? null : key); } }} onDrop={(event) => { event.preventDefault(); if (dragging) move(dragging, value.order.indexOf(key)); setDragging(null); setDropTarget(null); }}>
         <label className={styles.choice}><input type="checkbox" checked={shown} disabled={isLastShownColumn(value, key)} onChange={() => onChange(toggleRecordsColumn(value, key))} /><span>{label(key)}</span></label>

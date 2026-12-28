@@ -48,7 +48,7 @@ export function fixtureItems(): DraftItem[] {
   ]).sort((a, z) => z.occurred_at.localeCompare(a.occurred_at));
 }
 
-const MISSING_ACTIONS = new Set<string>(["invoice_draft_created", "invoice_revision_saved", "document_read", "document_read_failed", "receipt_reading_enabled", "receipt_reading_disabled", "ownership_transferred"]);
+const MISSING_ACTIONS = new Set<string>(["invoice_draft_created", "invoice_revision_saved", "document_read", "document_read_failed", "ownership_transferred"]);
 /** `?activity=contract` shows only what #1407 returns today: no labels, no events it does not carry. */
 export const toContract = (items: DraftItem[]) => items.filter((item) => !MISSING_ACTIONS.has(item.action) && item.actor).map((item) => ({ ...item, actor: item.actor && contractActor(item.actor), missing: undefined }));
 

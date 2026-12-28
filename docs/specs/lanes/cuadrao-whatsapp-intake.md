@@ -52,9 +52,18 @@ It works whatever the switches say. A typed phone number proves nothing.
 
 ## Who can send, and to which Businesses
 
+A person can send while their account is open. An account is closed while it is
+banned, deleted, being deleted, anonymous or a placeholder, or while its
+allowlist entry is disabled. A missing allowlist entry is not a closed account.
+`src/argus/domain/account_facts.py` owns these facts, and the web session reads
+the same ones. When the account opens again, its link works again and its
+waiting files are checked again. The exception is a number that another person
+linked in the meantime: that number now sends for the other person.
+
 A Business is eligible for a person when all of these are true
 (`SenderBusinesses` in `src/argus/domain/ingestion/whatsapp/senders.py`):
 
+- The person's account is open.
 - The person holds a grant there whose role has the `prepare` permission. In
   `src/argus/domain/business/roles.py` those roles are `owner`, `admin` and
   `editor`. A `viewer` cannot send.
@@ -90,7 +99,7 @@ failures without another webhook delivery.
 
 | The message | What Cuadrao does |
 | --- | --- |
-| Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
+| Any message from a number with no active link, or whose person has a closed account | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
 | Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
 | An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
 | A JPEG, PNG or PDF from a linked number | Saves download work and wakes the documents worker. The worker rechecks the link, downloads and saves the file, then places it as described below. An over-limit or expired file is not saved and is reported as not received. |
@@ -169,9 +178,10 @@ The sender works with held files in the same WhatsApp settings panel
   count, the file still lands, and the Business count does not go over. An
   unread file starts one read in the Business.
 
-A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
-after it became held. `PURGE_AFTER` is seven days, in
-`src/argus/domain/business/contracts/deletion.py`.
+A held file that nobody assigns is erased, objects included, `HELD_FILE_WAIT`
+after it became held. `HELD_FILE_WAIT` is 30 days, in
+`src/argus/domain/ingestion/whatsapp/held.py`. It is separate from
+`PURGE_AFTER`, the wait of a deleted document.
 
 After the person unlinks, their held files stay until they assign them or the
 files expire, and the panel stays while any file waits. A read that already
@@ -199,7 +209,10 @@ conversation. No reply carries a link. The words live in `REPLIES` in
   Reactions advance inside the service window. Repeats get no reaction; a repeat
   found during reading clears any earlier reaction. Each file keeps its own
   state; there is no album detection.
-- **Linking.** A linked number hears `linked`. A code that cannot link hears
+- **Linking.** A linked number hears `linked`, which names the account it
+  joined: the profile name as it is when the reply goes out, or the sign-in
+  email without a usable name (`mail_name` in
+  `src/argus/domain/business/people.py`). A code that cannot link hears
   `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
   Domingo day. Any other message from an unlinked number gets no reply.
 - **Text from a linked number.** The guidance reply, at most once per Santo

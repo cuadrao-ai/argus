@@ -165,15 +165,21 @@ def _verify_round_trip(protocol, rows):
     return token, protocol.verify_receipt(token, expected, public, now=1_025)
 
 
-@pytest.mark.parametrize("factor", [1, 3])
-def test_signed_receipt_fits_real_and_grown_ledger(repository_migrations, factor):
+#: The ledger length that a receipt must always have room for. The repository
+#: itself is the other case, so the test also fails if it outgrows this number.
+GROWN_LEDGER_ROWS = 711
+
+
+@pytest.mark.parametrize("grown_rows", [0, GROWN_LEDGER_ROWS])
+def test_signed_receipt_fits_real_and_grown_ledger(repository_migrations, grown_rows):
     protocol = import_module("scripts.ops.production_ledger_receipt")
     history = [
         gate.AppliedMigration(row.version, row.name, row.statements)
         for row in repository_migrations
     ]
     assert len(history) >= 237
-    for i in range((factor - 1) * len(repository_migrations)):
+    assert len(history) < GROWN_LEDGER_ROWS
+    for i in range(grown_rows - len(repository_migrations)):
         migration = repository_migrations[i % len(repository_migrations)]
         version = (datetime(2091, 1, 1) + timedelta(seconds=i)).strftime("%Y%m%d%H%M%S")
         history.append(
@@ -187,7 +193,7 @@ def test_signed_receipt_fits_real_and_grown_ledger(repository_migrations, factor
             )
         )
     rows = [migration.snapshot() for migration in history]
-    assert len(rows) == factor * len(repository_migrations)
+    assert len(rows) == max(grown_rows, len(repository_migrations))
     token, verified = _verify_round_trip(protocol, list(reversed(rows)))
     assert len(token) < protocol.MAX_RECEIPT * 0.85
     assert verified == sorted(rows, key=lambda row: row.version)

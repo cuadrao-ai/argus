@@ -6,16 +6,19 @@ import html
 import json
 import os
 import re
+from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from babel.dates import format_date, format_time
 from psycopg import Connection
+from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain import resend_email
+from argus.domain.business.invite_sends import ADDRESS_SENDS_PER_DAY, DAILY_WINDOW
 from argus.domain.business.people import mail_name
 from argus.domain.business.space_name import spanish_name
 from argus.settings_names import setting_value
@@ -23,6 +26,25 @@ from argus.settings_names import setting_value
 _TIME_ZONE = "America/Santo_Domingo"
 _RETRY_WINDOW = timedelta(hours=23)
 _ARTIFACT = Path(__file__).with_name("business_transfer_email.generated.json")
+
+
+def told_enough(told: str, limit: str = "1") -> str:
+    """SQL: ``limit`` of the notices ``told`` went out in the last day. Only a sent
+    one counts, because no worker sends a failed one again."""
+    window = f"interval '{DAILY_WINDOW.total_seconds():.0f} seconds'"
+    return (
+        f"(select count(*) {told} and told.sent_at>clock_timestamp()-{window})>={limit}"
+    )
+
+
+#: The request's link is the only way its person can answer it, so it may repeat.
+_TOLD_ENOUGH = told_enough(
+    "from public.business_transfer_mail_outbox told"
+    " join public.business_ownership_transfers earlier on earlier.id=told.transfer_id"
+    " where earlier.space_id=t.space_id and told.recipient_id=o.recipient_id"
+    " and told.variant=o.variant",
+    f"case when o.variant='requested' then {ADDRESS_SENDS_PER_DAY} else 1 end",
+)
 
 
 def _origin(value: str) -> str:
@@ -174,10 +196,19 @@ def deliver_transfer_mail(pool: ConnectionPool, transfer_id: str) -> int:
                     "update public.business_transfer_mail_outbox set first_attempt_at=clock_timestamp(),payload=%s where id=%s",
                     (Jsonb(payload), mail_id),
                 )
-        with pool.connection() as db, db.transaction():
+        with suppress(LockNotAvailable), pool.connection() as db, db.transaction():
+            # Two sends of one Business never count at once. Only this delivery takes
+            # the key, so no command or read waits for it.
+            db.execute(
+                "select set_config('lock_timeout','5s',true),"
+                " pg_advisory_xact_lock(hashtextextended('business_transfer_mail:'||space_id::text,0))"
+                " from public.business_ownership_transfers where id=%s",
+                (transfer_id,),
+            )
             row = db.execute(
                 "select o.recipient_email,o.payload,o.sent_at,o.suppressed_at,o.uncertain_at,o.first_attempt_at,clock_timestamp(),"
-                " (o.variant<>'requested' or (t.status='pending' and t.expires_at>clock_timestamp())),"
+                " (o.variant<>'requested' or (t.status='pending' and t.expires_at>clock_timestamp()))"
+                f" and not {_TOLD_ENOUGH},"
                 " exists(select 1 from auth.users u where u.id=o.recipient_id and u.email=o.recipient_email"
                 " and coalesce(u.is_anonymous,false)=false and (u.banned_until is null or u.banned_until<=clock_timestamp())"
                 " and not exists(select 1 from argus_private.account_deletion_runs d where d.user_id=u.id))"

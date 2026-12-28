@@ -97,6 +97,17 @@ _EVENT_SOURCES = (
     from public.business_receipt_reading_consents
     where space_id = %(space_id)s
     """,
+    # Only a person's turn-off shares its time with the consent it ended, so a
+    # transfer, a role change or a later no-op turn-off never matches.
+    """
+    select k.space_id::text || ':reading-off:' || k.id::text as id_seed, k.space_id,
+           k.revoked_at as created_at, c.owner_id as actor_id, 'member'::text as actor_kind,
+           'receipt_reading_disabled'::text as action, '{}'::jsonb as command, null::jsonb as outcome
+    from public.business_receipt_reading_consents k
+    join public.business_receipt_consent_commands c
+      on c.space_id = k.space_id and c.created_at = k.revoked_at
+    where k.space_id = %(space_id)s
+    """,
     """
     select space_id::text || ':purge:' || id::text as id_seed, space_id,
            purged_at as created_at, null::uuid as actor_id, 'extractor'::text as actor_kind,

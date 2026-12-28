@@ -1,983 +1,440 @@
-"""Real-Postgres proof for service-owned private-alpha access requests."""
+"""Real-PG access request and exactly-once approval mail reservations."""
 
 from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from argus.api import state
+from argus.domain.supabase_gateway import SupabaseGateway
 from faker import Faker
 
+from tests.test_access_approval_api import PATH, client
+from tests.test_access_approval_api import world as approval_world
+
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
-pytestmark = pytest.mark.skipif(
-    not DSN,
-    reason="ARGUS_DISPOSABLE_DATABASE_URL is not configured",
-)
+pytestmark = pytest.mark.skipif(not DSN, reason="Disposable Postgres required")
 psycopg = pytest.importorskip("psycopg")
 fake = Faker()
-
-WELCOME_CONTENT_VERSION = "private-alpha-access-welcome/v1"
-WELCOME_SUBJECT = "Welcome to Argus"
-WELCOME_RECEIPT = "resend-email-id-461"
-UNKNOWN_CLAIM_TOKEN = "00000000-0000-4000-8000-000000000000"
+world = approval_world
 
 
 def _random_email() -> str:
-    return fake.unique.email(domain="example.com").lower()
+    return fake.unique.email(domain="example.test").lower()
 
 
-def _cleanup_access_rows(email: str) -> None:
+def _rpc(name, *args):
+    placeholders = ",".join(["%s"] * len(args))
     with psycopg.connect(DSN, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                delete from public.private_alpha_access_welcome_claims
-                where recipient_email = %s
-                """,
-                (email,),
-            )
-            cursor.execute(
-                """
-                delete from public.private_alpha_access_welcome_deliveries
-                where recipient_email = %s
-                """,
-                (email,),
-            )
-            cursor.execute(
-                "delete from public.private_alpha_allowlist where email = %s",
-                (email,),
-            )
+        connection.execute("set role service_role")
+        return connection.execute(f"select public.{name}({placeholders})", args).fetchone()[0]
 
 
-def _insert_allowlist_row(
-    cursor: psycopg.Cursor[tuple[object, ...]],
-    *,
-    email: str,
-    role: str,
-    language: str = "en",
-    disabled: bool = False,
-) -> None:
-    cursor.execute(
-        """
-        insert into public.private_alpha_allowlist (
-          email,
-          role,
-          language,
-          disabled_at
+def _request(email, language="en", enabled=True):
+    return _rpc("request_private_alpha_access", email, language, enabled)
+
+
+def _role(email):
+    with psycopg.connect(DSN) as connection:
+        return connection.execute(
+            "select role, language, disabled_at from public.private_alpha_allowlist where email=%s",
+            (email,),
+        ).fetchone()
+
+
+def _snapshot(request_id):
+    return _rpc("read_access_approval", request_id)
+
+
+def _reserve(request_id):
+    return _rpc("reserve_access_approval", request_id)
+
+
+def _record(request_id, claim, outcome):
+    return _rpc("complete_access_approval", request_id, claim, outcome)
+
+
+@pytest.fixture
+def address():
+    emails = []
+
+    def create():
+        email = _random_email()
+        emails.append(email)
+        return email
+
+    yield create
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "delete from public.private_alpha_allowlist where email=any(%s)", (emails,)
         )
-        values (%s, %s, %s, case when %s then now() else null end)
-        """,
-        (email, role, language, disabled),
-    )
 
 
-def _complete_welcome(
-    cursor: psycopg.Cursor[tuple[object, ...]],
-    *,
-    email: str,
-    language: str = "en",
-    content_version: str = WELCOME_CONTENT_VERSION,
-    subject: str = WELCOME_SUBJECT,
-    provider_receipt: str = WELCOME_RECEIPT,
-    claim_token: str | None = UNKNOWN_CLAIM_TOKEN,
-) -> tuple[bool]:
-    cursor.execute("set role service_role")
-    try:
-        cursor.execute(
-            """
-            select public.complete_private_alpha_access_welcome(
-              %s, %s, %s, %s, %s, %s
-            )
-            """,
-            (
-                email,
-                language,
-                content_version,
-                subject,
-                provider_receipt,
-                claim_token,
-            ),
+def test_switch_off_keeps_the_old_public_request_without_a_mail_row(address):
+    email = address()
+    assert _request(email, enabled=False) is None
+    assert _role(email) == ("requested", "en", None)
+    with psycopg.connect(DSN) as connection:
+        assert connection.execute(
+            "select count(*) from argus_private.access_request_mail where recipient_email=%s",
+            (email,),
+        ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("role,disabled", [
+    ("requested", False), ("user", False), ("admin", False),
+    ("developer", False), ("requested", True), ("user", True),
+])
+def test_existing_rows_never_change_and_only_waiting_can_notify(role, disabled, address):
+    email = address()
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            """insert into public.private_alpha_allowlist(email, role, language, disabled_at)
+            values (%s,%s,'en',case when %s then now() else null end)""",
+            (email, role, disabled),
         )
-        result = cursor.fetchone()
-        assert result is not None
-        return result
-    finally:
-        cursor.execute("reset role")
+    before = _role(email)
+    request_id = _request(email, "es-419")
+    assert (request_id is not None) == (role == "requested" and not disabled)
+    assert _role(email) == before
 
 
-def _claim_welcome(
-    cursor: psycopg.Cursor[tuple[object, ...]],
-    *,
-    email: str,
-    language: str = "en",
-    content_version: str = WELCOME_CONTENT_VERSION,
-    subject: str = WELCOME_SUBJECT,
-) -> tuple[object, ...] | None:
-    cursor.execute("set role service_role")
-    try:
-        cursor.execute(
-            """
-            select recipient_email, language, content_version, subject,
-                   claim_token::text, claimed_at, send_allowed
-            from public.claim_private_alpha_access_welcome(%s, %s, %s, %s)
-            """,
-            (email, language, content_version, subject),
+def test_concurrent_requests_create_one_mail_identity(address):
+    email = address()
+    barrier = Barrier(4)
+
+    def request(_):
+        barrier.wait(timeout=10)
+        return _request(email, language="es-419")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ids = list(pool.map(request, range(4)))
+    assert ids[0] is not None and len(set(ids)) == 1
+    assert _role(email) == ("requested", "es-419", None)
+
+
+def test_notice_limit_is_atomic_across_addresses_and_never_loses_request(address):
+    first, second = address(), address()
+    with psycopg.connect(DSN) as connection:
+        current = connection.execute(
+            """select reservations from argus_private.access_request_notice_days
+            where day=(now() at time zone 'UTC')::date"""
+        ).fetchone()
+    limit = (current[0] if current else 0) + 1
+    ids = [_request(first), _request(second)]
+    barrier = Barrier(2)
+
+    def reserve(request_id):
+        barrier.wait(timeout=10)
+        return _rpc("reserve_access_request_notice", request_id, limit)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sent = list(pool.map(reserve, ids))
+    assert sent.count(None) == 1
+    assert next(result["email"] for result in sent if result) in (first, second)
+    assert _role(first)[0] == _role(second)[0] == "requested"
+    for request_id in ids:
+        assert _rpc("reserve_access_request_notice", request_id, limit) is None
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "delete from public.private_alpha_allowlist where email = %s",
+            (next(result["email"] for result in sent if result),),
         )
-        return cursor.fetchone()
-    finally:
-        cursor.execute("reset role")
+    assert _rpc("reserve_access_request_notice", _request(address()), limit) is None
 
 
-def _claim_token(
-    cursor: psycopg.Cursor[tuple[object, ...]],
-    *,
-    email: str,
-    language: str = "en",
-    subject: str = WELCOME_SUBJECT,
-) -> str:
-    claim = _claim_welcome(
-        cursor,
-        email=email,
-        language=language,
-        subject=subject,
-    )
-    assert claim is not None
-    assert claim[-1] is True
-    token = claim[4]
-    assert isinstance(token, str)
-    return token
+def test_get_is_read_only_and_approval_commits_before_the_send(address):
+    email = address()
+    request_id = _request(email, "es-419")
+    assert _snapshot(request_id) == {"email": email, "state": "waiting"}
+    assert _role(email) == ("requested", "es-419", None)
+    send = _reserve(request_id)
+    assert send["language"] == "es-419"
+    assert _role(email) == ("user", "es-419", None)
+    assert send["claim_id"] and send["send_key"]
+    assert _record(request_id, send["claim_id"], "accepted") is True
+    assert _snapshot(request_id) == {"email": email, "state": "already_approved"}
+    assert _reserve(request_id) == _snapshot(request_id)
 
 
-def test_access_request_constraints_and_rls_are_service_role_only() -> None:
+def test_two_admins_reserve_one_send(address):
+    email = address()
+    request_id = _request(email)
+    barrier = Barrier(2)
+
+    def approve(_):
+        barrier.wait(timeout=10)
+        return _reserve(request_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(approve, range(2)))
+    assert sum("claim_id" in result for result in results) == 1
+    assert _role(email)[0] == "user"
+
+
+@pytest.mark.parametrize("role,disabled", [("requested", True), ("user", True),
+    ("admin", False), ("developer", False), ("user", False)])
+def test_admin_action_never_changes_externally_modified_row(address, role, disabled):
+    email = address()
+    request_id = _request(email)
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            """update public.private_alpha_allowlist set role=%s,
+            disabled_at=case when %s then now() else null end where email=%s""",
+            (role, disabled, email),
+        )
+    before = _role(email)
+    result = _reserve(request_id)
+    assert result is None if disabled else "claim_id" not in result
+    assert _role(email) == before
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_browser_cannot_read_or_write_request_mail(role, address):
+    request_id = _request(address())
     with psycopg.connect(DSN, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                select relrowsecurity
-                from pg_class
-                where oid = 'public.private_alpha_allowlist'::regclass
-                """
+        connection.execute(f"set role {role}")
+        for sql, params in (
+            ("select * from argus_private.access_request_mail", ()),
+            ("select public.read_access_approval(%s)", (request_id,)),
+            ("select public.reserve_access_approval(%s)", (request_id,)),
+            ("select public.reserve_access_request_notice(%s,50)", (request_id,)),
+            ("select public.complete_access_request_notice(%s,%s,'accepted')", (request_id, uuid4())),
+            ("select public.request_private_alpha_access(%s,'en',true)", (address(),)),
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute(sql, params)
+
+
+def test_account_erasure_cascades_all_new_mail_data(address):
+    email = address()
+    request_id = _request(email)
+    send = _reserve(request_id)
+    assert _record(request_id, send["claim_id"], "accepted") is True
+    user_id = uuid4()
+    try:
+        with psycopg.connect(DSN) as connection:
+            connection.execute(
+                "insert into auth.users(id, email, is_anonymous) values (%s,%s,false)",
+                (user_id, email),
             )
-            assert cursor.fetchone() == (True,)
-
-            cursor.execute(
-                """
-                select
-                  has_table_privilege(
-                    'service_role',
-                    'public.private_alpha_allowlist',
-                    'select,insert,update,delete'
-                  ),
-                  (
-                    select count(*)
-                    from pg_policies
-                    where schemaname = 'public'
-                      and tablename = 'private_alpha_allowlist'
-                  )
-                """
-            )
-            assert cursor.fetchone() == (True, 0)
-
-            cursor.execute(
-                """
-                select pg_get_constraintdef(oid)
-                from pg_constraint
-                where conrelid = 'public.private_alpha_allowlist'::regclass
-                  and conname in (
-                    'private_alpha_allowlist_role_check',
-                    'private_alpha_allowlist_language_check'
-                  )
-                order by conname
-                """
-            )
-            constraints = " ".join(row[0] for row in cursor.fetchall())
-
-    assert "'requested'::text" in constraints
-    assert "'es-419'::text" in constraints
-
-
-def test_requested_row_is_approved_without_a_welcome_delivery() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    insert into public.private_alpha_allowlist (email, role, language)
-                    values (%s, 'requested', 'en')
-                    """,
-                    (email,),
-                )
-
-                cursor.execute("set role service_role")
-                cursor.execute(
-                    """
-                    update public.private_alpha_allowlist
-                    set role = 'user'
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                cursor.execute("reset role")
-
-                cursor.execute(
-                    """
-                    select role,
-                           disabled_at,
-                           (
-                             select count(*)
-                             from public.private_alpha_access_welcome_deliveries
-                             where recipient_email = %s
-                           )
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email, email),
-                )
-                assert cursor.fetchone() == ("user", None, 0)
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_pending_claim_reuses_token_inside_window_and_blocks_after_expiry() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                _insert_allowlist_row(cursor, email=email, role="requested")
-
-                first = _claim_welcome(cursor, email=email)
-                second = _claim_welcome(cursor, email=email)
-                assert first is not None
-                assert second is not None
-                assert first[4] == second[4]
-                assert first[-1] is second[-1] is True
-
-                cursor.execute(
-                    """
-                    update public.private_alpha_access_welcome_claims
-                    set claimed_at = now() - interval '24 hours'
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-
-                expired = _claim_welcome(cursor, email=email)
-                assert expired is not None
-                assert expired[4] == first[4]
-                assert expired[-1] is False
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_open_claim_never_blocks_operator_lifecycle_and_fails_closed() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                _insert_allowlist_row(cursor, email=email, role="requested")
-                claim_token = _claim_token(cursor, email=email)
-
-                cursor.execute("set role service_role")
-                cursor.execute(
-                    "update public.private_alpha_allowlist set disabled_at = now() "
-                    "where email = %s",
-                    (email,),
-                )
-                cursor.execute("reset role")
-
-                # The edited row invalidates the open claim at completion time
-                # instead of the claim freezing the row.
-                assert _complete_welcome(
-                    cursor,
-                    email=email,
-                    claim_token=claim_token,
-                ) == (False,)
-
-                cursor.execute("set role service_role")
-                cursor.execute(
-                    "delete from public.private_alpha_allowlist where email = %s",
-                    (email,),
-                )
-                cursor.execute("reset role")
-                cursor.execute(
-                    "select count(*) from public.private_alpha_allowlist "
-                    "where email = %s",
-                    (email,),
-                )
-                assert cursor.fetchone() == (0,)
-    finally:
-        _cleanup_access_rows(email)
-
-
-@pytest.mark.parametrize(
-    (
-        "role",
-        "stored_language",
-        "disabled",
-        "request_language",
-        "expected_allowlist_row",
-    ),
-    [
-        pytest.param(None, "en", False, "en", None, id="missing"),
-        pytest.param(
-            "requested",
-            "en",
-            True,
-            "en",
-            ("requested", "en", True),
-            id="disabled",
-        ),
-        pytest.param("admin", "en", False, "en", ("admin", "en", False), id="admin"),
-        pytest.param(
-            "developer",
-            "en",
-            False,
-            "en",
-            ("developer", "en", False),
-            id="developer",
-        ),
-        pytest.param(
-            "requested",
-            "es-419",
-            False,
-            "en",
-            ("requested", "es-419", False),
-            id="language-mismatch",
-        ),
-        pytest.param(
-            "user",
-            "en",
-            False,
-            "en",
-            ("user", "en", False),
-            id="active-user-without-delivery",
-        ),
-    ],
-)
-def test_completion_rejects_ineligible_allowlist_state_without_delivery(
-    role: str | None,
-    stored_language: str,
-    disabled: bool,
-    request_language: str,
-    expected_allowlist_row: tuple[str, str, bool] | None,
-) -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                if role is not None:
-                    _insert_allowlist_row(
-                        cursor,
-                        email=email,
-                        role=role,
-                        language=stored_language,
-                        disabled=disabled,
-                    )
-
-                assert _complete_welcome(
-                    cursor,
-                    email=email,
-                    language=request_language,
-                ) == (False,)
-
-                cursor.execute(
-                    """
-                    select role, language, disabled_at is not null
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == expected_allowlist_row
-                cursor.execute(
-                    """
-                    select count(*)
-                    from public.private_alpha_access_welcome_deliveries
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (0,)
-    finally:
-        _cleanup_access_rows(email)
-
-
-@pytest.mark.parametrize(
-    (
-        "stored_language",
-        "stored_content_version",
-        "stored_subject",
-        "request_language",
-        "request_content_version",
-        "request_subject",
-    ),
-    [
-        pytest.param(
-            "es-419",
-            WELCOME_CONTENT_VERSION,
-            WELCOME_SUBJECT,
-            "en",
-            WELCOME_CONTENT_VERSION,
-            WELCOME_SUBJECT,
-            id="language",
-        ),
-        pytest.param(
-            "en",
-            WELCOME_CONTENT_VERSION,
-            WELCOME_SUBJECT,
-            "en",
-            "private-alpha-access-welcome/v2",
-            WELCOME_SUBJECT,
-            id="content-version",
-        ),
-        pytest.param(
-            "en",
-            WELCOME_CONTENT_VERSION,
-            "Existing welcome subject",
-            "en",
-            WELCOME_CONTENT_VERSION,
-            WELCOME_SUBJECT,
-            id="subject",
-        ),
-    ],
-)
-def test_completion_rejects_conflicting_delivery_without_promotion(
-    stored_language: str,
-    stored_content_version: str,
-    stored_subject: str,
-    request_language: str,
-    request_content_version: str,
-    request_subject: str,
-) -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                _insert_allowlist_row(cursor, email=email, role="requested")
-                cursor.execute(
-                    """
-                    insert into public.private_alpha_access_welcome_deliveries (
-                      recipient_email,
-                      language,
-                      content_version,
-                      subject,
-                      provider_receipt
-                    )
-                    values (%s, %s, %s, %s, %s)
-                    """,
-                    (
-                        email,
-                        stored_language,
-                        stored_content_version,
-                        stored_subject,
-                        WELCOME_RECEIPT,
-                    ),
-                )
-
-                assert _complete_welcome(
-                    cursor,
-                    email=email,
-                    language=request_language,
-                    content_version=request_content_version,
-                    subject=request_subject,
-                ) == (False,)
-
-                cursor.execute(
-                    """
-                    select role, language, disabled_at
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == ("requested", "en", None)
-                cursor.execute(
-                    """
-                    select language, content_version, subject, provider_receipt
-                    from public.private_alpha_access_welcome_deliveries
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchall() == [
-                    (
-                        stored_language,
-                        stored_content_version,
-                        stored_subject,
-                        "resend-email-id-461",
-                    )
-                ]
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_completion_constraint_failure_rolls_back_new_delivery_and_promotion() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                _insert_allowlist_row(cursor, email=email, role="requested")
-                claim_token = _claim_token(cursor, email=email)
-
-                with pytest.raises(psycopg.errors.CheckViolation):
-                    _complete_welcome(
-                        cursor,
-                        email=email,
-                        provider_receipt="",
-                        claim_token=claim_token,
-                    )
-
-                cursor.execute(
-                    """
-                    select role, language, disabled_at
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == ("requested", "en", None)
-                cursor.execute(
-                    """
-                    select count(*)
-                    from public.private_alpha_access_welcome_deliveries
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (0,)
-                cursor.execute(
-                    """
-                    select count(*)
-                    from public.private_alpha_access_welcome_claims
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (1,)
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_completion_records_delivery_and_promotes_atomically() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    insert into public.private_alpha_allowlist (email, role, language)
-                    values (%s, 'requested', 'en')
-                    """,
-                    (email,),
-                )
-
-                claim_token = _claim_token(cursor, email=email)
-                assert _complete_welcome(
-                    cursor,
-                    email=email,
-                    claim_token=claim_token,
-                ) == (True,)
-
-                cursor.execute(
-                    """
-                    select role, language, disabled_at
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == ("user", "en", None)
-
-                cursor.execute(
-                    """
-                    select recipient_email, language, content_version, subject,
-                           provider_receipt, sent_at is not null, created_at is not null
-                    from public.private_alpha_access_welcome_deliveries
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (
-                    email,
-                    "en",
-                    "private-alpha-access-welcome/v1",
-                    "Welcome to Argus",
-                    "resend-email-id-461",
-                    True,
-                    True,
-                )
-                cursor.execute(
-                    """
-                    select count(*)
-                    from public.private_alpha_access_welcome_claims
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (0,)
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_completion_replay_returns_true_with_one_delivery_row() -> None:
-    email = _random_email()
-    try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    insert into public.private_alpha_allowlist (email, role, language)
-                    values (%s, 'requested', 'en')
-                    """,
-                    (email,),
-                )
-                claim_token = _claim_token(cursor, email=email)
-                results = [
-                    _complete_welcome(
-                        cursor,
-                        email=email,
-                        claim_token=claim_token,
-                    ),
-                    _complete_welcome(
-                        cursor,
-                        email=email,
-                        claim_token=None,
-                    ),
-                ]
-
-                assert results == [(True,), (True,)]
-                cursor.execute(
-                    """
-                    select a.role, count(d.recipient_email)
-                    from public.private_alpha_allowlist as a
-                    left join public.private_alpha_access_welcome_deliveries as d
-                      on d.recipient_email = a.email
-                    where a.email = %s
-                    group by a.role
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == ("user", 1)
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_anon_cannot_insert_requested_row() -> None:
-    email = _random_email()
-    with psycopg.connect(DSN, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute("set role anon")
-            try:
-                with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    cursor.execute(
-                        """
-                        insert into public.private_alpha_allowlist
-                          (email, role, language)
-                        values (%s, 'requested', 'en')
-                        """,
-                        (email,),
-                    )
-            finally:
-                cursor.execute("reset role")
-
-
-def test_concurrent_service_requests_create_exactly_one_requested_row() -> None:
-    email = _random_email()
-    worker_count = 4
-    barrier = Barrier(worker_count)
-
-    def request_access() -> tuple[str, str] | None:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("set role service_role")
-                barrier.wait(timeout=10)
-                cursor.execute(
-                    """
-                    insert into public.private_alpha_allowlist (email, role, language)
-                    values (%s, 'requested', 'en')
-                    on conflict (email) do nothing
-                    returning role, language
-                    """,
-                    (email,),
-                )
-                return cursor.fetchone()
-
-    try:
-        with ThreadPoolExecutor(max_workers=worker_count) as executor:
-            results = list(executor.map(lambda _: request_access(), range(worker_count)))
-
-        assert results.count(("requested", "en")) == 1
-        assert results.count(None) == worker_count - 1
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    select role, language, disabled_at
-                    from public.private_alpha_allowlist
-                    where email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchall() == [("requested", "en", None)]
-    finally:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "delete from public.private_alpha_allowlist where email = %s",
-                    (email,),
-                )
-
-
-def test_concurrent_claims_reuse_one_durable_send_identity() -> None:
-    email = _random_email()
-    worker_count = 4
-    barrier = Barrier(worker_count)
-
-    with psycopg.connect(DSN, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            _insert_allowlist_row(cursor, email=email, role="requested")
-
-    def claim_access_welcome() -> tuple[object, ...] | None:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("set role service_role")
-                barrier.wait(timeout=10)
-                cursor.execute(
-                    """
-                    select claim_token::text, send_allowed
-                    from public.claim_private_alpha_access_welcome(
-                      %s, 'en', %s, %s
-                    )
-                    """,
-                    (email, WELCOME_CONTENT_VERSION, WELCOME_SUBJECT),
-                )
-                return cursor.fetchone()
-
-    try:
-        with ThreadPoolExecutor(max_workers=worker_count) as executor:
-            results = list(
-                executor.map(lambda _: claim_access_welcome(), range(worker_count))
-            )
-
-        assert all(result is not None and result[1] is True for result in results)
-        assert len({result[0] for result in results if result is not None}) == 1
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    select count(*)
-                    from public.private_alpha_access_welcome_claims
-                    where recipient_email = %s
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchone() == (1,)
-    finally:
-        _cleanup_access_rows(email)
-
-
-def test_concurrent_completion_has_one_delivery_and_one_active_row() -> None:
-    email = _random_email()
-    worker_count = 4
-    barrier = Barrier(worker_count)
-
-    with psycopg.connect(DSN, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                insert into public.private_alpha_allowlist (email, role, language)
-                values (%s, 'requested', 'es-419')
-                """,
+            connection.execute("set local argus.locked_history_writer = 'deletion'")
+            connection.execute("select argus_private.deletion_finish(%s, null)", (user_id,))
+            assert connection.execute(
+                "select count(*) from argus_private.access_request_mail where recipient_email = %s",
                 (email,),
-            )
-            claim_token = _claim_token(
-                cursor,
-                email=email,
-                language="es-419",
-                subject="Bienvenido a Argus",
-            )
-
-    def complete_access_welcome() -> tuple[bool]:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("set role service_role")
-                barrier.wait(timeout=10)
-                cursor.execute(
-                    """
-                    select public.complete_private_alpha_access_welcome(
-                      %s, 'es-419', %s, 'Bienvenido a Argus', %s, %s
-                    )
-                    """,
-                    (
-                        email,
-                        WELCOME_CONTENT_VERSION,
-                        WELCOME_RECEIPT,
-                        claim_token,
-                    ),
-                )
-                return cursor.fetchone()
-
-    try:
-        with ThreadPoolExecutor(max_workers=worker_count) as executor:
-            results = list(
-                executor.map(lambda _: complete_access_welcome(), range(worker_count))
-            )
-
-        assert results == [(True,)] * worker_count
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    select a.role, a.language, a.disabled_at,
-                           count(d.recipient_email)
-                    from public.private_alpha_allowlist as a
-                    left join public.private_alpha_access_welcome_deliveries as d
-                      on d.recipient_email = a.email
-                    where a.email = %s
-                    group by a.role, a.language, a.disabled_at
-                    """,
-                    (email,),
-                )
-                assert cursor.fetchall() == [("user", "es-419", None, 1)]
+            ).fetchone() == (0,)
     finally:
-        _cleanup_access_rows(email)
+        with psycopg.connect(DSN) as connection:
+            connection.execute("delete from auth.users where id=%s", (user_id,))
+    assert _snapshot(request_id) is None
+    assert _reserve(request_id) is None
 
 
-def test_browser_roles_cannot_reach_claim_or_delivery_state_machine() -> None:
-    email = _random_email()
+def test_an_operator_reset_cannot_send_a_second_accepted_mail(address):
+    email = address()
+    request_id = _request(email)
+    first = _reserve(request_id)
+    assert _record(request_id, first["claim_id"], "accepted") is True
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "update public.private_alpha_allowlist set role='requested' where email=%s",
+            (email,),
+        )
+    assert _reserve(request_id) == {"email": email, "state": "already_approved"}
+    assert _role(email)[0] == "user"
+
+
+def test_operator_can_still_approve_existing_requests_without_a_mail_row(address):
+    email = address()
+    assert _request(email, enabled=False) is None
+    with psycopg.connect(DSN) as connection:
+        connection.execute("set local role service_role")
+        connection.execute(
+            "update public.private_alpha_allowlist set role='user' where email=%s",
+            (email,),
+        )
+    assert _role(email) == ("user", "en", None)
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_browser_cannot_insert_an_access_row_directly(address, role):
+    with psycopg.connect(DSN) as connection:
+        connection.execute(f"set local role {role}")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                "insert into public.private_alpha_allowlist(email,role,language) values (%s,'user','en')",
+                (address(),),
+            )
+
+
+@pytest.mark.parametrize("notice_fails", [False, True])
+def test_full_admin_approval_path_with_real_postgres_and_mail_retry(world, monkeypatch, notice_fails):
+    from smtplib import SMTPRecipientsRefused
+
+    import psycopg
+    from argus.domain import resend_email
+
+    dsn = os.environ["ARGUS_DISPOSABLE_DATABASE_URL"]
+    calls = []
+
+    class LocalRPC:
+        def rpc(self, name, params):
+            def execute():
+                calls.append(name)
+                with psycopg.connect(dsn, autocommit=True) as connection:
+                    connection.execute("set role service_role")
+                    placeholders = ",".join(["%s"] * len(params))
+                    result = connection.execute(
+                        f"select public.{name}({placeholders})", tuple(params.values())
+                    ).fetchone()[0]
+                    return SimpleNamespace(data=str(result) if type(result).__name__ == "UUID" else result)
+            return SimpleNamespace(execute=execute)
+
+    gateway = SupabaseGateway(client=LocalRPC())
+    monkeypatch.setattr(gateway, "private_alpha_entry", world.gateway.private_alpha_entry)
+    monkeypatch.setattr(gateway, "get_or_create_profile_for_auth_user",
+                       world.gateway.get_or_create_profile_for_auth_user)
+    monkeypatch.setattr(state, "supabase_gateway", gateway)
+    monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://app.example.test")
+    messages = []
+
+    def send(**message):
+        messages.append(message)
+        if notice_fails and len(messages) == 1:
+            raise SMTPRecipientsRefused({})
+        if message["recipient"] == world.address:
+            with psycopg.connect(dsn) as connection:
+                assert connection.execute(
+                    "select role from public.private_alpha_allowlist where email=%s",
+                    (world.address,),
+                ).fetchone() == ("user",)
+            if len(messages) == (3 if notice_fails else 2):
+                raise SMTPRecipientsRefused({})
+        return "accepted"
+
+    monkeypatch.setattr(resend_email, "send_resend_email", send)
     try:
-        with psycopg.connect(DSN, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                _insert_allowlist_row(cursor, email=email, role="requested")
-                claim_token = _claim_token(cursor, email=email)
-                assert _complete_welcome(
-                    cursor,
-                    email=email,
-                    claim_token=claim_token,
-                ) == (True,)
-
-                cursor.execute(
-                    """
-                    select
-                      (
-                        select relrowsecurity
-                        from pg_class
-                        where oid =
-                          'public.private_alpha_access_welcome_claims'::regclass
-                      ),
-                      has_table_privilege(
-                        'service_role',
-                        'public.private_alpha_access_welcome_claims',
-                        'select,insert,update,delete'
-                      ),
-                      has_function_privilege(
-                        'service_role',
-                        'public.claim_private_alpha_access_welcome(text,text,text,text)',
-                        'execute'
-                      ),
-                      has_function_privilege(
-                        'service_role',
-                        'public.complete_private_alpha_access_welcome(text,text,text,text,text,uuid)',
-                        'execute'
-                      ),
-                      has_table_privilege(
-                        'service_role',
-                        'public.private_alpha_access_welcome_deliveries',
-                        'select'
-                      ),
-                      has_table_privilege(
-                        'service_role',
-                        'public.private_alpha_access_welcome_deliveries',
-                        'insert,update,delete'
-                      ),
-                      to_regprocedure(
-                        'public.complete_private_alpha_access_welcome(text,text,text,text,text)'
-                      ) is null,
-                      (
-                        select count(*)
-                        from pg_policies
-                        where schemaname = 'public'
-                          and tablename in (
-                            'private_alpha_access_welcome_claims',
-                            'private_alpha_access_welcome_deliveries'
-                          )
-                      )
-                    """
-                )
-                assert cursor.fetchone() == (
-                    True,
-                    False,
-                    True,
-                    True,
-                    True,
-                    False,
-                    True,
-                    0,
-                )
-
-                for role in ("anon", "authenticated"):
-                    cursor.execute(f"set role {role}")
-                    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                        cursor.execute(
-                            """
-                            select claim_token
-                            from public.private_alpha_access_welcome_claims
-                            where recipient_email = %s
-                            """,
-                            (email,),
-                        )
-                    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                        cursor.execute(
-                            """
-                            select *
-                            from public.claim_private_alpha_access_welcome(
-                              %s, 'en', %s, %s
-                            )
-                            """,
-                            (
-                                email,
-                                WELCOME_CONTENT_VERSION,
-                                WELCOME_SUBJECT,
-                            ),
-                        )
-                    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                        cursor.execute(
-                            """
-                            select public.complete_private_alpha_access_welcome(
-                              %s, 'en', %s, %s, %s, null
-                            )
-                            """,
-                            (
-                                email,
-                                WELCOME_CONTENT_VERSION,
-                                WELCOME_SUBJECT,
-                                WELCOME_RECEIPT,
-                            ),
-                        )
-                    cursor.execute("reset role")
-
-                cursor.execute("set role service_role")
-                with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    cursor.execute(
-                        """
-                        insert into public.private_alpha_access_welcome_deliveries (
-                          recipient_email,
-                          language,
-                          content_version,
-                          subject,
-                          provider_receipt
-                        )
-                        values (%s, 'en', %s, %s, %s)
-                        """,
-                        (
-                            _random_email(),
-                            WELCOME_CONTENT_VERSION,
-                            WELCOME_SUBJECT,
-                            WELCOME_RECEIPT,
-                        ),
-                    )
-                cursor.execute("reset role")
+        assert client.post(PATH, json={"email": world.address, "language": "es-419"}).json() == {
+            "accepted": True,
+        }
+        assert len(messages) == 1
+        if notice_fails:
+            assert client.post(PATH, json={"email": world.address, "language": "es-419"}).json() == {"accepted": True}
+            assert len(messages) == 2
+            assert messages[0]["idempotency_key"] != messages[1]["idempotency_key"]
+        assert messages[0]["recipient"] == resend_email.SUPPORT_EMAIL_ADDRESS
+        assert messages[0]["subject"] == f"Nueva solicitud de acceso: {world.address}"
+        with psycopg.connect(dsn) as connection:
+            request_id = connection.execute(
+                "select request_id from argus_private.access_request_mail where recipient_email=%s",
+                (world.address,),
+            ).fetchone()[0]
+        path = f"{PATH}/{request_id}"
+        assert client.get(path, headers=world.admin).json()["state"] == "waiting"
+        assert len(messages) == (2 if notice_fails else 1)
+        assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "mail_failed"
+        assert client.get(path, headers=world.admin).json()["state"] == "mail_failed"
+        assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "approved"
+        assert messages[-1]["recipient"] == world.address
+        assert messages[-1]["subject"] == "Ya tienes acceso a Cuadrao"
+        assert client.post(f"{path}/approve", headers=world.admin).json()["state"] == "already_approved"
+        assert len(messages) == (4 if notice_fails else 3)
+        notice_calls = ["request_private_alpha_access", "reserve_access_request_notice", "complete_access_request_notice"]
+        assert calls == notice_calls * (2 if notice_fails else 1) + [
+            "read_access_approval",
+            "reserve_access_approval", "complete_access_approval", "read_access_approval",
+            "reserve_access_approval", "complete_access_approval", "reserve_access_approval",
+        ]
     finally:
-        _cleanup_access_rows(email)
+        with psycopg.connect(dsn) as connection:
+            connection.execute("delete from public.private_alpha_allowlist where email=%s", (world.address,))
+
+
+def _notice_reserve(request_id, limit=10000):
+    return _rpc("reserve_access_request_notice", request_id, limit)
+
+
+def _notice_complete(request_id, claim, outcome):
+    return _rpc("complete_access_request_notice", request_id, claim, outcome)
+
+
+def test_waiting_request_recovers_a_failed_notice_and_stops_after_acceptance(address):
+    email = address()
+    request_id = _request(email)
+    first = _notice_reserve(request_id)
+    assert _request(email) == request_id
+    assert _notice_reserve(request_id) is None
+    assert _notice_complete(request_id, first["claim_id"], "failed")
+    assert _request(email) == request_id
+    retry = _notice_reserve(request_id)
+    assert retry["email"] == email
+    assert retry["send_key"] != first["send_key"]
+    assert _notice_complete(request_id, retry["claim_id"], "accepted")
+    assert _request(email) is None
+    assert _notice_reserve(request_id) is None
+
+
+def test_waiting_request_saved_switch_off_can_notify_after_switch_on(address):
+    email = address()
+    assert _request(email, enabled=False) is None
+    request_id = _request(email)
+    assert request_id is not None
+    assert _notice_reserve(request_id)["email"] == email
+
+
+def test_waiting_request_recovers_after_daily_limit(address):
+    email = address()
+    request_id = _request(email)
+    assert _notice_reserve(_request(address())) is not None
+    with psycopg.connect(DSN) as connection:
+        today, count = connection.execute(
+            "select day, reservations from argus_private.access_request_notice_days "
+            "where day=(now() at time zone 'UTC')::date"
+        ).fetchone()
+        old_day = connection.execute(
+            "select min(day)-1 from argus_private.access_request_notice_days"
+        ).fetchone()[0]
+    assert _notice_reserve(request_id, count) is None
+    # Shift the existing count to an earlier UTC day to model a rollover.
+    with psycopg.connect(DSN) as connection:
+        connection.execute(
+            "update argus_private.access_request_notice_days set day=%s where day=%s",
+            (old_day, today),
+        )
+    try:
+        assert _request(email) == request_id
+        assert _notice_reserve(request_id, 1)["email"] == email
+        with psycopg.connect(DSN) as connection:
+            assert connection.execute(
+                "select reservations from argus_private.access_request_notice_days where day=%s",
+                (old_day,),
+            ).fetchone() == (count,)
+    finally:
+        with psycopg.connect(DSN) as connection:
+            connection.execute(
+                "update argus_private.access_request_notice_days set reservations=reservations+%s where day=%s",
+                (count, today),
+            )
+            connection.execute(
+                "delete from argus_private.access_request_notice_days where day=%s", (old_day,),
+            )
+
+
+def test_two_waiting_repeats_can_reserve_only_one_notice(address):
+    email = address()
+    request_id = _request(email)
+    barrier = Barrier(2)
+
+    def repeat(_):
+        barrier.wait(timeout=10)
+        assert _request(email) == request_id
+        return _notice_reserve(request_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(repeat, range(2)))
+    assert sum(result is not None for result in results) == 1

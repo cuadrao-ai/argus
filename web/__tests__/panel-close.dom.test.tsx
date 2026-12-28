@@ -9,10 +9,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
  * holds are never dropped silently, and focus goes back to what opened the panel.
  */
 
-beforeAll(() => {
+const standUp = () => {
   GlobalRegistrator.register({ url: "http://localhost/biz", width: 1280, height: 900 });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
+};
+const standUpAgain = async () => { await GlobalRegistrator.unregister(); standUp(); };
+beforeAll(standUp);
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
@@ -51,7 +53,7 @@ async function mount({ modal, width = 1280, title = "Ferretería La Esquina", ce
         <button ref={opener} type="button" data-testid="opener" onClick={() => setOpen(true)}>Ferretería La Esquina</button>
         <div data-testid="page-blank"><p data-testid="page-text">Bandeja</p></div>
         <button type="button" data-testid="page-control">Filtrar</button>
-        {asking ? <p data-testid="asking">¿Descartar los cambios?</p> : null}
+        {asking ? <p data-testid="asking">¿Descartar los cambios?<button type="button" data-testid="keep" onClick={() => setAsking(false)}>Seguir editando</button></p> : null}
         {open && centered ? <CenteredDialog title={title} closeLabel="Cerrar" onClose={close}><p>Confirmation</p></CenteredDialog> : open ? (
           <AdaptivePanel modal={modal} width="record" title={title} summary={title} headerActions={onNavigate ? <button type="button" data-testid="next-record" onClick={onNavigate}>Next</button> : undefined} closeLabel="Cerrar" onClose={close} returnFocusRef={opener} snaps={["full"]} initialSnap="full">
             <label>Nombre <input data-testid="draft" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
@@ -276,13 +278,31 @@ describe("a dossier on a phone", () => {
     assert.ok(page.panel() === null, "system back closes it");
   });
 
-  test("with an unsaved edit, the X asks the owner first", async () => {
+  test("a back the X asked for is spent before the sheet opens again, on a page stood up a second time", async () => {
+    for (const visit of ["first", "second"]) {
+      const page = await mount({ modal: false, width: 390 });
+      await page.open();
+      const spent = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+      await page.act(async () => page.closeButton().click());
+      await page.act(async () => { await spent; });
+      await page.open();
+      await page.act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
+      assert.ok(page.panel() === null, `${visit} page: system back closes the sheet opened after the X`);
+      if (visit === "first") { while (unmounts.length) await unmounts.pop()!(); await standUpAgain(); }
+    }
+  });
+
+  for (const way of ["the X", "system back"]) test(`with an unsaved edit, ${way} asks the owner every time`, async () => {
     const page = await mount({ modal: false, width: 390 });
     await page.open();
     await page.type("Otro nombre");
-    await page.act(async () => page.closeButton().click());
-    assert.ok(page.get("asking"), "the X asks");
-    assert.ok(page.panel(), "and keeps the sheet");
+    for (let press = 1; press <= 3; press++) {
+      if (way === "the X") await page.act(async () => page.closeButton().click());
+      else await page.act(async () => { window.history.back(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      assert.ok(page.get("asking"), `${press}: it asks`);
+      assert.ok(page.panel(), `${press}: and keeps the sheet`);
+      await page.act(async () => page.get("keep").click());
+    }
   });
 });
 

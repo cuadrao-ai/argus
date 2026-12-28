@@ -2,15 +2,26 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Literal
+from uuid import UUID
 
 from anyio import to_thread
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from loguru import logger
 from supabase_auth.errors import AuthApiError
 
 from argus.api import state as api_state
-from argus.api.account_access import permanent_account_access_allowed
+from argus.api.access_approval import (
+    AccessApprovalView,
+    admin_request,
+    approve,
+    read_approval,
+    send_access_request_notice,
+)
+from argus.api.account_access import (
+    permanent_account_access_allowed,
+    personal_invitations_enabled,
+)
 from argus.api.browser_cookies import delete_browser_cookie
 from argus.api.browser_session import refresh_session
 from argus.api.business_spaces import business_access
@@ -21,7 +32,8 @@ from argus.api.dependencies import (
     problem,
     request_access_token,
 )
-from argus.api.rate_limits import SlidingWindowLimiter
+from argus.api.documents import NO_STORE
+from argus.api.rate_limits import Attempt, SlidingWindowLimiter
 from argus.api.schemas import (
     AccessRequestAccepted,
     AccessRequestCreate,
@@ -32,7 +44,7 @@ from argus.api.schemas import (
 )
 from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
-from argus.domain.login_browser_check import CaptchaVerificationError
+from argus.domain.login_browser_check import BrowserCheckRefused, password_is_read
 from argus.domain.signup_confirmation import (
     CONFIRMATION_TIMEOUT_SECONDS,
     SignupConfirmationError,
@@ -124,12 +136,17 @@ def _signup_auth_problem(
     )
 
 
+def _email_key(action: _AuthAction, email: str) -> str:
+    return f"{action}:email:{email.strip().casefold()}"
+
+
 def _enforce_auth_attempt_limit(
     request: Request,
     *,
     action: _AuthAction,
-    email: str,
-) -> None:
+    email: str | None,
+) -> Attempt:
+    """``None`` counts the try for the address alone."""
     limits = {
         "login": AUTH_LOGIN_ATTEMPT_LIMIT,
         "signup": AUTH_SIGNUP_ATTEMPT_LIMIT,
@@ -137,23 +154,21 @@ def _enforce_auth_attempt_limit(
         "access_request": AUTH_ACCESS_REQUEST_ATTEMPT_LIMIT,
     }
     limit = limits[action]
-    retry_after = _AUTH_ATTEMPT_LIMITER.record_or_retry_after(
-        keys=(
-            f"{action}:ip:{resolve_client_ip(request)}",
-            f"{action}:email:{email.strip().casefold()}",
-        ),
+    address = f"{action}:ip:{resolve_client_ip(request)}"
+    counted = _AUTH_ATTEMPT_LIMITER.record(
+        keys=(address,) if email is None else (address, _email_key(action, email)),
         limit=limit,
         window_seconds=_AUTH_ATTEMPT_WINDOW_SECONDS,
     )
-    if retry_after is None:
-        return
+    if isinstance(counted, Attempt):
+        return counted
     raise problem(
         request,
         status_code=429,
         code="too_many_requests",
         title="Too Many Requests",
         detail=("Too many authentication attempts. Please wait before trying again."),
-        headers={"Retry-After": str(retry_after)},
+        headers={"Retry-After": str(counted)},
     )
 
 
@@ -293,6 +308,7 @@ async def confirm_signup(request: Request, body: SignupConfirmationRequest) -> J
 def request_access(
     request: Request,
     body: AccessRequestCreate,
+    background_tasks: BackgroundTasks,
 ) -> AccessRequestAccepted:
     _enforce_browser_auth_origin(request)
     _enforce_auth_attempt_limit(
@@ -309,9 +325,15 @@ def request_access(
             detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         )
     try:
-        api_state.supabase_gateway.request_private_alpha_access(
-            email=body.email,
-            language=body.language,
+        invitations_enabled = personal_invitations_enabled()
+        credit = {}
+        if invitations_enabled and body.invitation_code:
+            try:
+                credit["invitation_code"] = str(UUID(body.invitation_code))
+            except ValueError:
+                pass
+        request_id = api_state.supabase_gateway.request_private_alpha_access(
+            email=body.email, language=body.language, notice=invitations_enabled, **credit,
         )
     except Exception:
         raise problem(
@@ -321,7 +343,41 @@ def request_access(
             title="Access Request Unavailable",
             detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         ) from None
+    if request_id:
+        background_tasks.add_task(
+            send_access_request_notice, api_state.supabase_gateway, request_id
+        )
     return AccessRequestAccepted(accepted=True)
+
+
+_ACCESS_APPROVAL_ERRORS = {
+    401: _openapi_error_response("Sign-in is required."),
+    403: _openapi_error_response("Admin access is required."),
+    404: _openapi_error_response("Access approval is unavailable or the request does not exist."),
+}
+
+
+@router.get(
+    "/auth/access-requests/{request_id}",
+    response_model=AccessApprovalView,
+    responses=_ACCESS_APPROVAL_ERRORS,
+)
+def access_approval(request: Request, response: Response, request_id: str) -> AccessApprovalView:
+    gateway, canonical = admin_request(request, request_id)
+    response.headers.update(NO_STORE)
+    return read_approval(gateway, canonical)
+
+
+@router.post(
+    "/auth/access-requests/{request_id}/approve",
+    response_model=AccessApprovalView,
+    responses=_ACCESS_APPROVAL_ERRORS,
+)
+def approve_access(request: Request, response: Response, request_id: str) -> AccessApprovalView:
+    gateway, canonical = admin_request(request, request_id)
+    _enforce_browser_auth_origin(request)
+    response.headers.update(NO_STORE)
+    return approve(gateway, canonical)
 
 
 @router.post(
@@ -339,7 +395,12 @@ def login(request: Request, body: LoginRequest) -> JSONResponse:
             title="Internal Error",
             detail="Supabase persistence is required for authentication.",
         )
-    _enforce_auth_attempt_limit(request, action="login", email=body.email)
+    is_read = password_is_read(body.password)
+    attempt = _enforce_auth_attempt_limit(
+        request, action="login", email=body.email if is_read else None
+    )
+    if not is_read:
+        raise _login_auth_problem(request)
     allowed = permanent_account_access_allowed(
         api_state.supabase_gateway, body.email, business_access()
     )
@@ -349,7 +410,8 @@ def login(request: Request, body: LoginRequest) -> JSONResponse:
             password=body.password,
             captcha_token=body.captcha_token,
         )
-    except CaptchaVerificationError:
+    except BrowserCheckRefused:
+        _AUTH_ATTEMPT_LIMITER.give_back(attempt, _email_key("login", body.email))
         raise _login_auth_problem(request) from None
     except Exception:
         raise _login_auth_problem(request) from None

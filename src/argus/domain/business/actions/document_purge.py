@@ -29,7 +29,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.objects import SourceObjects, connection_prefix
-from argus.domain.ingestion.documents.store_postgres import lock_sources
+from argus.domain.ingestion.documents.store_postgres import lock_sources, named
 from argus.domain.ingestion.reconcile import duplicates
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 from argus.domain.owner_scope import BusinessSpace
@@ -325,13 +325,7 @@ def erase(pool: Any, objects: SourceObjects | None, space_id: UUID) -> int:
                 lock_sources(db, owner)
                 if item.endswith("/"):
                     objects.delete(item)
-                elif not db.execute(
-                    "select exists(select 1 from public.financial_document_extractions"
-                    " where source_path=%s or rebuilt_path=%s)"
-                    " or exists(select 1 from argus_private.business_custody_objects"
-                    " where source_path=%s or destination_path=%s)",
-                    (item, item, item, item),
-                ).fetchone()[0]:
+                elif not named(db, item):
                     objects.remove(item)
                     if objects.get(item) is not None:
                         raise RuntimeError("business_document_erase_unverified")

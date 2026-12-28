@@ -188,7 +188,9 @@ def test_guidance_and_link_confirmation_share_the_closing_line(
         compose_reply("whatsapp_receipt_missing", language=language)
         == f"{prefix} {suffix}"
     )
-    assert compose_reply("linked", language=language).endswith(" " + suffix)
+    assert compose_reply("linked", language=language, name="Ana Pérez").endswith(
+        " " + suffix
+    )
 
 
 def test_links_in_names_never_reach_a_reply() -> None:

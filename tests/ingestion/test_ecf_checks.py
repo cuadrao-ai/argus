@@ -367,7 +367,7 @@ def test_a_key_that_is_not_rsa_and_a_canonicalization_error_are_not_checked(monk
     monkeypatch.setattr(
         module,
         "_canonical",
-        lambda node, algorithm: (_ for _ in ()).throw(RuntimeError("c14n")),
+        lambda *_, **__: (_ for _ in ()).throw(RuntimeError("c14n")),
     )
     checks = by_name(ecf_checks(read_ecf(signed_ecf()), READ, NOW))
     assert (checks["signature_integrity"].state, checks["signature_integrity"].code) == (

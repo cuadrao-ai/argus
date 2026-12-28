@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, test } from "bun:test";
+import versions from "@cuadrao/shared/business-consent-versions.json";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
 import {
@@ -12,8 +13,7 @@ import {
   sha256Hex,
 } from "../lib/business-privacy-notice";
 
-/** The version every acceptance saved so far carries; the same words must keep it. */
-const TODAYS_VERSION = "40fb5f76ad5c59a1";
+const TODAYS_VERSION = versions.at(-1);
 
 const SPANISH = {
   title: "Antes de empezar",
@@ -52,8 +52,12 @@ describe("business consent copy", () => {
     assert.deepEqual(en.business.consent, ENGLISH);
   });
 
-  test("today's words keep today's version, so nobody who accepted is asked again", () => {
-    assert.equal(consentCopyVersion(), TODAYS_VERSION);
+  test("today's words have the newest version on the list the server accepts", () => {
+    assert.equal(
+      consentCopyVersion(),
+      TODAYS_VERSION,
+      "The accepted words changed: everyone is asked again. Add this version at the end of shared/cuadrao_shared/business_consent_versions.json, and remove none.",
+    );
   });
 
   test("any edit to the accepted words, in either language, is a new version", () => {

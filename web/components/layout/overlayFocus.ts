@@ -50,3 +50,16 @@ export function nextFocusIndex({
   }
   return currentIndex <= 0 ? count - 1 : currentIndex - 1;
 }
+
+/**
+ * Moves the focus as the browser's own Tab does: a one-line field also gets its text selected, so typing replaces it.
+ * `select()` does nothing on an input without selectable text, such as a checkbox or a date.
+ */
+export function focusByTab(element: HTMLElement | undefined): void {
+  element?.focus();
+  if (element?.tagName !== "INPUT") return;
+  const field = element as HTMLInputElement & { scrollIntoViewIfNeeded?: () => void };
+  field.select();
+  // In WebKit a selection change cancels the scroll that `focus()` asked for.
+  field.scrollIntoViewIfNeeded?.();
+}

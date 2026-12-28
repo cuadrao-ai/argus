@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain.business.access import GrantedSpace
+from argus.domain.business.people import account_name
 from argus.domain.business.transactions import lock_owner
 from argus.domain.ingestion.documents.wake import CHANNEL
 from argus.domain.ingestion.whatsapp.ai_consent import (
@@ -28,7 +29,7 @@ from argus.domain.ingestion.whatsapp.downloads import (
 from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
-from argus.domain.ingestion.whatsapp.senders import postgres_senders
+from argus.domain.ingestion.whatsapp.senders import WORKING_LINK, postgres_senders
 from argus.domain.ingestion.whatsapp.store import (
     BUSINESS_CAPTURE,
     UNLINKED_REPLY_RESERVED,
@@ -45,7 +46,6 @@ from argus.domain.ingestion.whatsapp.store import (
     unlinked_reply_key,
 )
 from argus.domain.owner_scope import scope_of
-from argus.domain.postgres_connection import BorrowedConnection
 
 _INBOUND_COLUMNS = (
     "provider_message_key, sender_hash, status, destination_owner_id::text, "
@@ -91,8 +91,9 @@ def _active_senders(db: Connection, senders: list[bytes]) -> dict[bytes, SenderL
     return {
         bytes(sender): SenderLink(*row)
         for sender, *row in db.execute(
-            "select wa_id_hash,destination_owner_id::text,last4,linked_at,reply_language,id::text"
-            " from public.whatsapp_sender_links where wa_id_hash=any(%s) and status='active'",
+            "select l.wa_id_hash,l.destination_owner_id::text,l.last4,l.linked_at,l.reply_language,"
+            "l.id::text from public.whatsapp_sender_links l"
+            f" where l.wa_id_hash=any(%s) and {WORKING_LINK}",
             (senders,),
         )
     }
@@ -508,13 +509,18 @@ class PostgresWhatsAppStore:
         with self._pool.connection() as db:
             return postgres_senders(db).eligible_businesses(person_id)
 
+    def account_name(self, person_id: str) -> str | None:
+        with self._pool.connection() as db:
+            return account_name(db, person_id)
+
     @staticmethod
     def _active(connection: Connection, column: str, value: object) -> SenderLink | None:
         row = connection.execute(
             sql.SQL(
-                "select destination_owner_id::text, last4, linked_at, reply_language, id::text "
-                "from public.whatsapp_sender_links where {} = %s and status = 'active' for share"
-            ).format(sql.Identifier(column)),
+                "select l.destination_owner_id::text, l.last4, l.linked_at, l.reply_language, "
+                "l.id::text from public.whatsapp_sender_links l "
+                f"where {{}} = %s and {WORKING_LINK} for share"
+            ).format(sql.Identifier("l", column)),
             (value,),
         ).fetchone()
         return SenderLink(*row) if row else None
@@ -536,8 +542,12 @@ class PostgresWhatsAppStore:
         self, *, owner_id: str, sender_link_id: str
     ) -> Literal["no_eligible_business", "read_failed"] | None:
         with self._pool.connection() as db:
-            store = PostgresWhatsAppStore(BorrowedConnection(db))
-            if store.active_capture_link(owner_id) != sender_link_id:
+            linked = db.execute(
+                "select 1 from public.whatsapp_sender_links where id=%s"
+                " and destination_owner_id=%s and status='active' for share",
+                (sender_link_id, owner_id),
+            ).fetchone()
+            if linked is None:
                 return "read_failed"
             if not postgres_senders(db).eligible_businesses(owner_id):
                 return "no_eligible_business"

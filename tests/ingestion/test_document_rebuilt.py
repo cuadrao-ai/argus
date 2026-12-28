@@ -1,11 +1,18 @@
 import hashlib
 import io
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from argus.domain.ingestion.documents import rebuilt
-from argus.domain.ingestion.documents.models import DocumentExtractionError
+from argus.domain.ingestion.documents.models import (
+    DocumentDraft,
+    DocumentExtractionError,
+)
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from loguru import logger
 from PIL import Image, ImageOps
@@ -23,8 +30,15 @@ def image_bytes(image_format="PNG", *, frames=1):
 
 def source_store(content=None, media_type="image/png"):
     content = image_bytes() if content is None else content
-    draft = SimpleNamespace(
-        sha256=hashlib.sha256(content).hexdigest(), media_type=media_type
+    now = datetime.now(timezone.utc)
+    draft = DocumentDraft(
+        connection_id="receipt",
+        filename="source",
+        media_type=media_type,
+        sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content),
+        created_at=now,
+        updated_at=now,
     )
     return Mock(
         draft=Mock(return_value=draft),
@@ -34,8 +48,18 @@ def source_store(content=None, media_type="image/png"):
     )
 
 
-def ensure(store):
-    rebuilt.ensure_rebuilt_image(store=store, user_id="owner", connection_id="receipt")
+@pytest.fixture
+def verdicts(monkeypatch):
+    """The verdicts kept, whose settling ``test_document_storage_names`` proves."""
+    kept = Mock()
+    monkeypatch.setattr(rebuilt, "keep_verdict", kept)
+    return kept
+
+
+def ensure(store, **kwargs):
+    return rebuilt.ensure_rebuilt_image(
+        store=store, user_id="owner", connection_id="receipt", **kwargs
+    )
 
 
 @pytest.mark.parametrize(
@@ -50,8 +74,9 @@ def test_missing_image_copy_is_built_without_parent_decoding(
     monkeypatch.setattr(
         Image, "open", lambda *a, **k: pytest.fail("parent decoded source")
     )
-    ensure(store)
+    copy = ensure(store)
     saved = store.save_rebuilt.call_args.kwargs
+    assert copy == (saved["media_type"], saved["content"])
     assert saved["user_id"] == "owner"
     assert saved["connection_id"] == "receipt"
     assert saved["media_type"] == "image/jpeg"
@@ -59,8 +84,8 @@ def test_missing_image_copy_is_built_without_parent_decoding(
         assert image.size == (32, 24)
         assert image.mode == "RGB"
     assert store.source.return_value == content
-    store.rebuilt.return_value = (saved["media_type"], saved["content"])
-    ensure(store)
+    store.rebuilt.return_value = copy
+    assert ensure(store) == copy
     assert store.save_rebuilt.call_count == 1
     assert store.source.call_count == 1
 
@@ -92,31 +117,62 @@ def test_missing_source_is_noop(missing):
     store.save_rebuilt.assert_not_called()
 
 
-def test_deletion_during_build_cannot_restore_source(monkeypatch):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_deletion_during_build_cannot_restore_source(reuse):
     store = source_store()
+    content = store.source.return_value
     store.draft.side_effect = [store.draft.return_value, None]
-    ensure(store)
+    assert ensure(store, **({"source_content": content} if reuse else {})) is None
     store.save_rebuilt.assert_not_called()
 
 
-def test_source_identity_change_during_build_is_rejected():
+@pytest.mark.parametrize("reuse", [False, True])
+def test_source_identity_change_during_build_is_rejected(reuse):
     store = source_store()
+    content = store.source.return_value
     store.draft.side_effect = [
         store.draft.return_value,
         SimpleNamespace(sha256="changed", media_type="image/png"),
     ]
     with pytest.raises(SourceStorageUnavailable):
-        ensure(store)
+        ensure(store, **({"source_content": content} if reuse else {}))
     store.save_rebuilt.assert_not_called()
 
 
-def test_original_integrity_failure_does_not_build(monkeypatch):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_original_integrity_failure_does_not_build(monkeypatch, reuse):
     store = source_store()
     store.source.return_value = b"changed source"
     decode = Mock()
     monkeypatch.setattr(rebuilt, "rebuild_image", decode)
     with pytest.raises(SourceStorageUnavailable):
-        ensure(store)
+        ensure(store, **({"source_content": b"changed source"} if reuse else {}))
+    decode.assert_not_called()
+    store.save_rebuilt.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["size", "verdict", "unavailable"])
+def test_supplied_original_keeps_the_rebuild_refusals(monkeypatch, reason):
+    store = source_store()
+    content = store.source.return_value
+    decode = Mock()
+    monkeypatch.setattr(rebuilt, "rebuild_image", decode)
+    if reason == "size":
+        monkeypatch.setattr(rebuilt, "SOURCE_MAX_BYTES", len(content) - 1)
+        with pytest.raises(DocumentExtractionError, match="document_too_large"):
+            ensure(store, source_content=content)
+    elif reason == "verdict":
+        store.draft.return_value = store.draft.return_value.model_copy(
+            update={"error_code": "invalid_document"}
+        )
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            ensure(store, source_content=content)
+    else:
+        store.draft.return_value = store.draft.return_value.model_copy(
+            update={"source_available": False}
+        )
+        assert ensure(store, source_content=content) is None
+    store.source.assert_not_called()
     decode.assert_not_called()
     store.save_rebuilt.assert_not_called()
 
@@ -128,7 +184,7 @@ def test_store_deletion_fence_or_failure_is_preserved(failure):
     store = source_store()
     if failure is False:
         store.save_rebuilt.return_value = False
-        ensure(store)
+        assert ensure(store) is None
     else:
         store.save_rebuilt.side_effect = failure
         with pytest.raises(SourceStorageUnavailable):
@@ -144,16 +200,17 @@ def test_store_deletion_fence_or_failure_is_preserved(failure):
         (b"invalid", "image/png", "invalid_document"),
     ],
 )
-def test_invalid_image_never_saves_a_copy(content, media_type, code):
+def test_invalid_image_never_saves_a_copy(verdicts, content, media_type, code):
     store = source_store(content, media_type)
     with pytest.raises(DocumentExtractionError, match=code):
         ensure(store)
     store.save_rebuilt.assert_not_called()
+    verdicts.assert_called_once_with(store, "owner", store.draft(), code)
 
 
 @pytest.mark.parametrize("width,height", [(6000, 5000), (20000, 20000)])
 def test_pixel_limit_rejects_in_child_before_parent_allocation(
-    monkeypatch, width, height
+    monkeypatch, verdicts, width, height
 ):
     import struct
     import zlib
@@ -181,7 +238,7 @@ def test_producer_child_has_resource_limits_and_no_provider_key(monkeypatch):
         "_IMAGE_REBUILD",
         """
 import os, resource, sys
-assert resource.getrlimit(resource.RLIMIT_CPU) == (20, 20)
+assert resource.getrlimit(resource.RLIMIT_CPU)[0] == 8
 assert resource.getrlimit(resource.RLIMIT_FSIZE) == (10485760, 10485760)
 if sys.platform == "linux":
     assert resource.getrlimit(resource.RLIMIT_AS) == (536870912, 536870912)
@@ -279,6 +336,7 @@ def test_memory_rejection_logs_diagnostics_without_changing_failure(
     monkeypatch, tmp_path, rejection_path, rss, exit_code, pixel_count
 ):
     content = image_bytes()
+    monkeypatch.setattr(rebuilt, "ADDRESS_LIMIT_HOLDS", False)
     monkeypatch.setattr(rebuilt.tempfile, "tempdir", str(tmp_path))
     # Keep the real header read and force the failure at the decode boundary.
     replacement = (
@@ -360,3 +418,31 @@ def test_memory_rejection_logs_diagnostics_without_changing_failure(
     assert str(tmp_path) not in message
     assert "source" not in message
     assert "rebuilt.jpg" not in message
+
+
+def test_images_opened_together_wait_their_turn_and_all_arrive(monkeypatch):
+    guard, running, peak = threading.Lock(), [], []
+
+    def child(args, output, *, image=False):
+        with guard:
+            running.append(1)
+            peak.append(len(running))
+        time.sleep(0.05)
+        rebuilt.Path(args[4]).write_bytes(b"copy")
+        with guard:
+            running.pop()
+
+    monkeypatch.setattr(rebuilt, "run_capped", child)
+    with ThreadPoolExecutor(8) as people:
+        copies = list(
+            people.map(lambda _: rebuilt.rebuild_image(b"image", "image/png"), range(8))
+        )
+    assert copies == [b"copy"] * 8
+    assert max(peak) == rebuilt.REBUILDS_AT_ONCE
+
+
+def test_a_failed_rebuild_gives_its_turn_back():
+    for _ in range(rebuilt.REBUILDS_AT_ONCE + 1):
+        with pytest.raises(DocumentExtractionError, match="invalid_document"):
+            rebuilt.rebuild_image(b"invalid", "image/png")
+    assert rebuilt.rebuild_image(image_bytes(), "image/png").startswith(b"\xff\xd8")

@@ -10,7 +10,7 @@ mock.module("@/components/business-app/BusinessWorkspace", () => ({
 }));
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost/biz" });
+  GlobalRegistrator.register({ url: "http://localhost/biz", settings: { enableIframePageLoading: true } });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 afterEach(async () => {

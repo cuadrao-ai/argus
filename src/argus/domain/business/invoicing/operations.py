@@ -1,8 +1,18 @@
-"""The sole projector for every fiscal evidence source."""
+"""The operation of an invoice that the first trial sent, from its evidence."""
 
-from collections.abc import Sequence
+from __future__ import annotations
 
-from .contracts import FiscalState, Observation
+from collections.abc import Iterable, Sequence
+from typing import Any
+from uuid import UUID
+
+from psycopg import Cursor
+
+from argus.domain.business.contracts.invoicing import (
+    FiscalOperation,
+    FiscalState,
+    Observation,
+)
 
 _RANK = [
     "unreported",
@@ -69,3 +79,37 @@ def project(
         or (contacted and not identified)
         or reconciliation == "exhausted",
     )
+
+
+def operation_view(row: dict[str, Any], evidence: Iterable[dict]) -> FiscalOperation:
+    return FiscalOperation(
+        id=row["id"],
+        invoice_id=row["case_data"].get("invoice_id"),
+        invoice_revision_id=row["case_data"].get("invoice_revision_id"),
+        business_id=row["space_id"],
+        case_id=row["case_data"]["case_id"],
+        kind=row["kind"],
+        number=row["number"],
+        payload_digest=row["payload_digest"],
+        provider_id=row["provider_id"],
+        state=project(
+            [Observation.model_validate(event) for event in evidence],
+            contacted=row["contact_token"] is not None,
+            identified=row["provider_id"] is not None,
+            attempts=row["attempts"],
+        ),
+    )
+
+
+def operations(db: Cursor, invoices: Sequence[dict]) -> dict[UUID, FiscalOperation]:
+    """The operations that these invoices of one Business have, in one read."""
+    named = [row["operation_id"] for row in invoices if row["operation_id"]]
+    if not named:
+        return {}
+    rows = db.execute(
+        "select o.*,array(select e.evidence from public.business_fiscal_observations e"
+        "   where e.operation_id=o.id order by e.id) as evidence"
+        " from public.business_fiscal_operations o where o.id=any(%s) and o.space_id=%s",
+        (named, invoices[0]["space_id"]),
+    ).fetchall()
+    return {row["id"]: operation_view(row, row["evidence"]) for row in rows}

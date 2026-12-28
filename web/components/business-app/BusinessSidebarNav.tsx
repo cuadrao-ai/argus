@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { isKeyboardShortcutHintModifierActive, isWorkspaceTypingTarget, workspaceShortcutKeys } from "@/lib/keyboard-shortcuts";
 import { NAV_GLYPHS, navGlyph } from "./nav-glyphs";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,7 @@ import { useChatWorkspace, type ChatShellBridge } from "@/components/chat/ChatWo
 import { invoicingShown, useBusiness, type BusinessPanelState } from "./BusinessWorkspace";
 import { inboxCount as countInbox, porIgualarCount } from "./inbox-count";
 import { useIgualarEnabled } from "./transacciones/transacciones-gate";
+import { businessScreens } from "./business-screens";
 import { recordList } from "./record-tray";
 import { SidebarSetup } from "./inicio/HomeSetup";
 
@@ -65,6 +66,12 @@ export default function BusinessSidebarNav({ shell }: { shell: ChatShellBridge }
         {value}
       </span>
     ) : null;
+  const trailing: Partial<Record<BusinessPanelState["kind"], ReactNode>> = {
+    inbox: count(inboxCount),
+    transactions: count(igualarCount, "business-igualar-count"),
+  };
+  const presentation = records.receiptActivity?.presentation;
+  const receiptActivity = presentation === "working" ? "working" : presentation === "unread" ? "new_activity" : "none";
 
   return (
     <nav
@@ -72,50 +79,21 @@ export default function BusinessSidebarNav({ shell }: { shell: ChatShellBridge }
       data-testid="business-sidebar-nav"
       className="flex flex-col"
     >
-      <SidebarNavButton
-        glyph={navGlyph(NAV_GLYPHS.overview)}
-        label={t("business.nav.overview", "Overview")}
-        active={isActive("overview")}
-        {...hint("overview")}
-        collapsed={shell.sidebarCollapsed}
-        onClick={() => openPanel({ kind: "overview" })}
-        iconSize={20}
-        variant="business"
-      />
-      <SidebarNavButton
-        glyph={navGlyph(NAV_GLYPHS.inbox)}
-        label={t("business.nav.inbox", "Inbox")}
-        active={isActive("inbox")}
-        {...hint("inbox")}
-        collapsed={shell.sidebarCollapsed}
-        onClick={() => openPanel({ kind: "inbox" })}
-        trailing={count(inboxCount)}
-        activityPresentation={records.receiptActivity?.presentation === "working" ? "working" : records.receiptActivity?.presentation === "unread" ? "new_activity" : "none"}
-        iconSize={20}
-        variant="business"
-      />
-      <SidebarNavButton
-        glyph={navGlyph(NAV_GLYPHS.transactions)}
-        label={t("business.nav.transactions", "Transactions")}
-        active={isActive("transactions")}
-        {...hint("transactions")}
-        collapsed={shell.sidebarCollapsed}
-        onClick={() => openPanel({ kind: "transactions" })}
-        trailing={count(igualarCount, "business-igualar-count")}
-        iconSize={20}
-        variant="business"
-      />
-      {invoicingShown(invoicing) ? <SidebarNavButton
-        glyph={navGlyph(NAV_GLYPHS.invoicing)} label={t("business.invoicing_preview.title")}
-        active={isActive("invoicing")} collapsed={shell.sidebarCollapsed}
-        onClick={() => openPanel({ kind: "invoicing" })} iconSize={20} variant="business"
-      /> : null}
-      <SidebarNavButton
-        glyph={navGlyph(NAV_GLYPHS.activity)} label={t("business.nav.activity")}
-        active={isActive("activity")} collapsed={shell.sidebarCollapsed}
-        {...hint("activity")}
-        onClick={() => openPanel({ kind: "activity" })} iconSize={20} variant="business"
-      />
+      {businessScreens({ invoicing: invoicingShown(invoicing) }).map(({ kind, label }) => (
+        <SidebarNavButton
+          key={kind}
+          glyph={navGlyph(NAV_GLYPHS[kind])}
+          label={t(label)}
+          active={isActive(kind)}
+          {...hint(kind)}
+          collapsed={shell.sidebarCollapsed}
+          onClick={() => openPanel({ kind })}
+          trailing={trailing[kind]}
+          activityPresentation={kind === "inbox" ? receiptActivity : "none"}
+          iconSize={20}
+          variant="business"
+        />
+      ))}
     </nav>
   );
 }

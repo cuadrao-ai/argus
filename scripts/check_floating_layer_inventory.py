@@ -71,7 +71,6 @@ LEGACY = {
     "web/components/settings/WhatsAppHeldFiles.tsx": (2, "Held-file Business list"),
     "web/components/sidebar/BusinessSearchPalette.tsx": (2, "Search palette dialog"),
     "web/components/sidebar/BusinessSidebar.tsx": (1, "Sidebar rail overlay"),
-    "web/components/sidebar/CuadraoInvitationPreview.tsx": (2, "Invitation preview"),
     "web/components/sidebar/KeyboardShortcutsOverlay.tsx": (2, "Shortcut guide dialog"),
     "web/components/sidebar/ProfileDetailsDialog.tsx": (2, "Account details dialog"),
     "web/components/sidebar/ProfileMenu.tsx": (1, "Account menu and sheet"),

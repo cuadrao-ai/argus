@@ -8,6 +8,7 @@ import pytest
 from argus.domain.business.read_budget import ReadBudgetSettings
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.email_intake.budget import business_day
+from argus.domain.ingestion.whatsapp.held import HELD_FILE_WAIT, HeldFileExpiry
 from argus.domain.ingestion.whatsapp.landing import land
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
 from argus.domain.owner_scope import BusinessSpace
@@ -102,8 +103,11 @@ def assign(sender, row, business=None):
     )
 
 
+@pytest.mark.parametrize("days", [1, 29])
 @pytest.mark.parametrize("full", [False, True], ids=["transfer", "business-full"])
-def test_assign_after_disconnect_carries_read_once_and_debits_original_day(sender, full):
+def test_assign_after_disconnect_carries_read_once_and_debits_original_day(
+    sender, full, days
+):
     row = capture(sender)
     store = sender.service.store
     assert store.save_rebuilt(
@@ -117,7 +121,8 @@ def test_assign_after_disconnect_carries_read_once_and_debits_original_day(sende
     original = store.get(user_id=sender.owner, connection_id=row.connection_id)
     enable(sender)
     read_day = business_day(sender.now)
-    sender.now += timedelta(days=1)
+    sender.now += timedelta(days=days)
+    HeldFileExpiry(sender.pool, sender.objects).run(sender.now)
     with sender.pool.connection() as db:
         db.execute(
             "update public.whatsapp_sender_links set status='revoked',revoked_at=%s where id=%s",
@@ -704,8 +709,6 @@ def test_new_delivery_matches_saved_buyer_against_only_current_grants(
 
 
 def test_resent_private_hold_expires_without_erasing_assigned_receipt(sender):
-    from argus.domain.business.contracts.deletion import PURGE_AFTER
-
     row = capture(sender)
     assert held.read(sender, row) == "prepared"
     assert sender.service.store.save_rebuilt(
@@ -727,7 +730,7 @@ def test_resent_private_hold_expires_without_erasing_assigned_receipt(sender):
         )
     before = counts(sender)
     resent = hold_resend(sender, row)
-    sender.now += PURGE_AFTER + timedelta(seconds=1)
+    sender.now += HELD_FILE_WAIT + timedelta(seconds=1)
     with sender.pool.connection() as db:
         private_path, image_path = db.execute(
             "select source_path,rebuilt_path from public.financial_document_extractions where connection_id=%s",
@@ -752,7 +755,6 @@ def test_resent_private_hold_expires_without_erasing_assigned_receipt(sender):
 
 
 def test_reopened_image_previews_the_senders_rebuilt_copy_without_pinning_it(sender):
-    from argus.domain.business.contracts.deletion import PURGE_AFTER
     from argus.domain.owner_scope import PERSONAL
 
     from tests.ingestion.whatsapp_support import RECEIPT_PNG
@@ -790,7 +792,7 @@ def test_reopened_image_previews_the_senders_rebuilt_copy_without_pinning_it(sen
         == image
     )
     assert sender.files.expire(
-        resent.id, sender.now + PURGE_AFTER + timedelta(seconds=1), sender.owner
+        resent.id, sender.now + HELD_FILE_WAIT + timedelta(seconds=1), sender.owner
     )
     assert sender.service.store.rebuilt(
         user_id=sender.custodian, connection_id=assigned.connection_id

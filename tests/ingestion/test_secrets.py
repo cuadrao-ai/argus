@@ -25,6 +25,15 @@ def test_round_trip_and_no_plaintext_in_envelope():
     assert sealer.open(sealed, source="plaid", connection_id="c1") == "access-sandbox-abc"
 
 
+def test_an_envelope_stored_by_an_earlier_library_version_still_opens():
+    # Sealed with cryptography 46.0.6 under this fixed test key.
+    stored = base64.b64decode(
+        "AXVJ1PW6v5e+Q7IlxA7utfEL0DGuaZCQputDaKZcKqa90kwDXhQR220iRKz44E71HynLYLwR"
+    )
+    opened = SecretBox(bytes(range(32))).open(stored, source="gmail", connection_id="c1")
+    assert opened == "stored-before-the-upgrade"
+
+
 def test_envelope_copied_to_another_connection_does_not_open():
     sealer = box()
     sealed = sealer.seal("token", source="plaid", connection_id="c1")

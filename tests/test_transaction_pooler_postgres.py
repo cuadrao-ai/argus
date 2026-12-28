@@ -19,6 +19,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.api.request_identity import read_one_row
+from argus.domain.business.transactions import SNAPSHOT
 from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, TRANSACTION
 from argus.domain.db_timing import CappedReadPool, TimedConnectionPool
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
@@ -75,6 +76,34 @@ def test_the_business_pool_repeats_its_hot_statements_behind_the_pooler() -> Non
         assert (
             _taking_turns(
                 [lambda turn, one=one: statements(one, turn) for one in connections]
+            )
+            is None
+        )
+
+
+def test_a_reads_snapshot_ends_with_its_transaction_behind_the_pooler() -> None:
+    """``SNAPSHOT`` holds for the read's own transaction. The next transaction
+    on that server connection, this client's or the other's, is read committed
+    and may write."""
+
+    state = (
+        "select current_setting('transaction_isolation'),"
+        " current_setting('transaction_read_only')"
+    )
+
+    def read_then_write(connection: Any, turn: int) -> None:
+        with connection.transaction():
+            connection.execute(SNAPSHOT)
+            assert connection.execute(state).fetchone() == ("repeatable read", "on")
+        with connection.transaction():
+            assert connection.execute(state).fetchone() == ("read committed", "off")
+
+    with TimedConnectionPool(POOLER, TRANSACTION.business) as pool, ExitStack() as stack:
+        connections = [stack.enter_context(pool.connection()) for _ in range(2)]
+
+        assert (
+            _taking_turns(
+                [lambda turn, one=one: read_then_write(one, turn) for one in connections]
             )
             is None
         )

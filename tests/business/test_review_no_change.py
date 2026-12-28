@@ -53,7 +53,12 @@ def review_command(monkeypatch):
     tx.context.actor.actor_kind = "member"
     tx.authorization = SimpleNamespace(require=Mock(), provenance=actor)
     tx.connection = SimpleNamespace(transaction=nullcontext)
-    monkeypatch.setattr(actions, "transaction", lambda *args: nullcontext(tx))
+
+    def transaction(authority, context, capability="read"):
+        tx.authorization.require(capability)
+        return nullcontext(tx)
+
+    monkeypatch.setattr(actions, "transaction", transaction)
     monkeypatch.setattr(plans, "receipt", lambda *args: None)
     monkeypatch.setattr(plans, "start_receipt", lambda *args: None)
     monkeypatch.setattr(plans, "finish_receipt", lambda tx, key, result: result)

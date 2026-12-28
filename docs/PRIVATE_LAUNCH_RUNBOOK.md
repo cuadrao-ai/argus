@@ -996,6 +996,47 @@ profiles.
 Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionally
 `sync: false`. Keep `CUADRAO_OPS_TOKEN` out of frontend environment variables.
 
+### WhatsApp key
+
+Staging and production share one WhatsApp key (`CUADRAO_WHATSAPP_ACCESS_TOKEN`).
+It lasts 60 days. WhatsApp is the only owner of the end date, so no setting, file
+or table repeats it.
+
+Each API process asks WhatsApp about the key when it starts and then once a day.
+If WhatsApp does not answer or the email fails, it tries again after an hour. It
+asks only while WhatsApp intake is on and the API holds its WhatsApp credentials
+and `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`.
+
+The support address gets one email per environment when 14, 7, 3, 2 and 1 days
+are left, and one each UTC day while WhatsApp rejects the key. If someone revokes
+the key early, the email can come up to a day later. A day on which the API is off
+sends nothing, and the next listed day still does. A key without an end date
+sends nothing.
+
+To renew the key:
+
+1. Create a new 60-day WhatsApp key.
+2. Replace `CUADRAO_WHATSAPP_ACCESS_TOKEN` in the API and the worker of staging
+   and production.
+3. Redeploy all four services. Each API logs `WhatsApp key check: ends` with the
+   new date.
+
+Read the API log to see what the check last found:
+
+- `WhatsApp key check: ends <date>`, `no end date` or `rejected`: WhatsApp
+  answered.
+- `WhatsApp key check refused: the key may not ask about itself`: WhatsApp
+  refused the question, not the key. No early email will come while this line
+  repeats. The check needs another caller, such as an app token, and that is a
+  code change.
+- `WhatsApp key check got no answer: <reason>`: a timeout, a server error, a
+  limit or an unknown answer. It sends no email, and the check tries again after
+  an hour.
+- `WhatsApp key notice failed: <error type>`: the email did not go out, or it
+  went out before a restart and the mail provider refused the repeat. Look in the
+  support inbox first. The check tries again after an hour.
+- `WhatsApp key notice did not start; missing: <name>`: set that value.
+
 ## Operator-Run Maintenance
 
 Account deletion and search repair are operator-run one-off jobs on the existing API build.

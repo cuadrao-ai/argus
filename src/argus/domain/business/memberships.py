@@ -8,13 +8,18 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from argus.domain.business.invite_landing import InvitationLanding, verifies_landing_code
 from argus.domain.business.invite_sends import (
     DAILY_WINDOW,
+    SEND_COUNTS,
+    SEND_COUNTS_JOINS,
+    SEND_COUNTS_WITH,
+    InviteSendCounts,
     InviteSendLimits,
-    resend_refusal,
+    send_refusal,
 )
 from argus.domain.business.people import profile_name
 from argus.domain.business.roles import (
@@ -569,27 +574,29 @@ class PostgresMembershipCommands:
             if row is None:
                 raise MembershipError("business_invite_not_available")
             require_manager(db, space_id, actor_id, BusinessRole(row[0]))
-            sends, last_sent_at, resends_today, now = db.execute(
-                "select count(*) filter (where invite_id=%s),max(sent_at) filter (where invite_id=%s),"
-                " count(*) filter (where resend and sent_at>clock_timestamp()-%s),clock_timestamp()"
-                " from argus_private.business_invite_sends where space_id=%s",
-                (invite_id, invite_id, DAILY_WINDOW, space_id),
-            ).fetchone()
-            if resend:
-                refused = resend_refusal(
-                    invite_sends=sends,
-                    last_sent_at=last_sent_at,
-                    business_resends_today=resends_today,
-                    now=now,
-                    limits=InviteSendLimits(),
-                )
-                if refused:
-                    raise InviteSendRefused(*refused)
-            elif row[1] == "accepted":
+            if not resend and row[1] == "accepted":
                 return "accepted"
-            elif row[1] in ("sending", "uncertain"):
+            if not resend and row[1] in ("sending", "uncertain"):
                 return "uncertain"
-            send = prepare_send(db, sends + 1)
+            with db.cursor(row_factory=dict_row) as cursor:
+                counts = InviteSendCounts.read(
+                    cursor.execute(
+                        f"{SEND_COUNTS_WITH}select {SEND_COUNTS}"
+                        f" from public.business_access_invites i{SEND_COUNTS_JOINS} where i.id=%(invite_id)s",
+                        {"space_id": space_id, "window": DAILY_WINDOW, "invite_id": invite_id},
+                    ).fetchone()
+                )
+            refused = send_refusal(counts, InviteSendLimits(), resend=resend)
+            if refused and resend:
+                raise InviteSendRefused(*refused)
+            if refused:
+                # Nothing was tried, so no send is recorded and Reenviar opens on its own.
+                db.execute(
+                    "update public.business_access_invites set delivery_state='failed' where id=%s",
+                    (invite_id,),
+                )
+                return "failed"
+            send = prepare_send(db, counts.invite_sends + 1)
             reservation = db.execute(
                 "insert into argus_private.business_invite_sends(invite_id,space_id,resend)"
                 " values(%s,%s,%s) returning id",

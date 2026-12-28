@@ -80,8 +80,9 @@ Alpha MVP requires these primary entities:
 
 ```text
 private_alpha_allowlist
-private_alpha_access_welcome_claims
-private_alpha_access_welcome_deliveries
+argus_private.access_request_mail
+argus_private.access_request_notice_days
+argus_private.personal_invitations
 profiles
 feedback
 usage_counters
@@ -197,8 +198,8 @@ Optional or later:
 auth.users
    └── profiles
 private_alpha_allowlist
-   ├── private_alpha_access_welcome_claims      # logical email identity, no FK
-   └── private_alpha_access_welcome_deliveries  # logical email identity, no FK
+   └── argus_private.access_request_mail       # recipient email, cascade on deletion
+argus_private.access_request_notice_days      # anonymous daily count
 profiles
    ├── conversations
    │      ├── messages
@@ -408,14 +409,9 @@ and login; it should not be exposed as a frontend product surface.
 - `requested` and unknown roles never grant an elevated role. While public
   account access is open they do not block signup either, because denial needs
   `disabled_at`; when it is closed, neither role admits the email.
-- No welcome email exists since #2612, and no code calls
-  `claim_private_alpha_access_welcome` or
-  `complete_private_alpha_access_welcome`.
-- An operator approves a request with a direct update of `role` from
-  `requested` to `user`. No welcome-delivery row is needed: the before-update
-  guard that asked for one was dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815), because the welcome
-  mail code is gone and nothing writes that row.
+- The admin approval route conditionally moves an active `requested`
+  entry to `user`. The private mail record owns delivery only; it never
+  grants access. Direct operator approval remains supported without mail.
 - There is no invite dashboard, referral system, public invite-code flow,
   pre-created Auth user, or password-setup flow.
 - Add a new private-alpha user with only an `email`; set `role` only for
@@ -442,82 +438,49 @@ and login; it should not be exposed as a frontend product surface.
   allowlist must not create auth users by itself.
 ---
 
-## 6.1 private_alpha_access_welcome_deliveries
+## 6.1 argus_private.access_request_mail
 
-Private evidence that Argus's access-welcome message for the recipient's
-latest grant was accepted by the transactional email provider. This is
-operational support truth, not a browser-facing notification or
-marketing-email ledger.
+One private row per waiting address requesting access while personal invitations
+are enabled. The normalized recipient email is a primary key and references
+`private_alpha_allowlist.email` with ON DELETE CASCADE; the unique
+`request_id` is a random UUID, never a credential. Account erasure deletes
+the entire row with its allowlist entry. No address is in the notice link.
 
-### Fields
-- `recipient_email`: `text` (Primary Key, normalized with
-  `lower(btrim(recipient_email))`)
-- `language`: `text` (`en` or `es-419`)
-- `content_version`: `text` (Fixed to
-  `private-alpha-access-welcome/v1`)
-- `subject`: `text` (1 to 200 characters)
-- `provider_receipt`: `text` (1 to 256 characters)
-- `sent_at`: `timestamptz` (Provider acceptance time, default database time)
-- `created_at`: `timestamptz`
+A nullable `invitation_id` is credited only when the underlying access request
+is new; deleting the invitation clears that reference without changing approved
+access. `recipient_user_id` binds the mailbox at request creation or new Auth
+account insertion, once, for original-address erasure. Joined is a read of the
+credited request and later confirmed Auth account, not another stored status.
+No login writes either column.
 
-### Invariants and access
-- `recipient_email` permits at most one access-welcome delivery record. It
-  records the latest grant: a fresh approval of a re-requested email replaces
-  the stored language, subject, provider receipt, and `sent_at` in the same
-  completion that sends the new welcome.
-- Writes belong to the RPCs. RLS is enabled with no policies. `PUBLIC`,
-  `anon`, and `authenticated` have no table privileges; `service_role`
-  receives only `SELECT` plus execute on the security-definer RPCs below.
-- `complete_private_alpha_access_welcome(email, language, content_version,
-  subject, provider_receipt, claim_token)` is the service-role-only,
-  security-definer completion boundary with an empty search path. A completion
-  with a claim token validates the matching claim, upserts the delivery,
-  deletes the claim, and promotes only an active `requested` row in the same
-  transaction. A replay with a null token returns success only for an active
-  `user` with no open claim and a matching delivery row; conflicting language,
-  content version, or subject is rejected.
-- The `require_private_alpha_access_welcome_delivery` trigger on
-  `private_alpha_allowlist` and its function were dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815). Approving a request
-  no longer needs a delivery record.
-- `delete_private_alpha_access_welcome_artifacts(email)` was dropped by
-  `20261110160100_drop_unowned_objects.sql` (#1890); no code called it.
+Both support notices and approval mail have a stable send key
+(`notice_key` or `approval_key`) and its corresponding timestamp; the
+fenced claim id and claim expiry reserve a send. The outcome is null before
+a result, or accepted, failed (certain refusal), or uncertain. A repeat
+request can reserve another notice while waiting, unless one was accepted. An expired/uncertain claim reuses its key, bounded
+by the 24-hour idempotency window minus its two-minute lease. No retry with
+an uncertain outcome uses a new key; after that window an operator must
+settle it without blindly sending again. A definitive refusal without any
+unsettled earlier attempt permits another reservation. A successful
+completion is fenced to the current claim. No lock is held during mail.
 
-## 6.2 private_alpha_access_welcome_claims
+`request_private_alpha_access` owns the insert and optional opaque row;
+`reserve_access_request_notice`, `complete_access_request_notice`,
+`read_access_approval`, `reserve_access_approval`, and `complete_access_approval` are the only
+service-role RPCs. RLS is on, no policies and no table grants to client or
+service API roles.
 
-Private pre-send state for the single access-welcome operation. It closes the
-crash window between SMTP acceptance and immutable delivery evidence without a
-queue, scheduler, or general mail system.
+## 6.2 argus_private.access_request_notice_days
 
-### Fields
-- `recipient_email`: `text` (Primary Key, normalized)
-- `language`: `text` (`en` or `es-419`)
-- `content_version`: `text` (Fixed to
-  `private-alpha-access-welcome/v1`)
-- `subject`: `text` (1 to 200 characters)
-- `claim_token`: `uuid` (Unique opaque send identity)
-- `claimed_at`: `timestamptz`
+One anonymous row per UTC day: `day` primary key and positive
+`reservations`. Its conditional upsert alone owns the total notice limit,
+in the same transaction as the address reservation. Erasing an address
+does not restore a daily slot. RLS is on with no policies or client/service
+table grants. No scheduled process is needed.
 
-### Invariants and access
-- A claim exists only between claim and completion; completion deletes it, so
-  the email's primary key is free for a later grant.
-- The claim RPC row-locks the allowlist row and accepts only the exact active
-  `requested` language and fixed content contract. A compatible retry before
-  24 hours reuses the same token. At or after 24 hours, an open claim cannot
-  authorize SMTP again; the approval returns 409 until the claim is released.
-- `release_expired_private_alpha_access_welcome_claims()` is the
-  service-role-executable release: it deletes claims older than 48 hours (a
-  full provider idempotency window plus one scheduled-maintenance day of
-  margin). Nothing runs it on a schedule; an operator calls it directly to
-  unstick an approval. A release
-  can produce one duplicate welcome if the original send succeeded and only
-  its completion was lost; that trade replaces a permanent lockout.
-- Completion revalidates role, language, and disabled state under the row
-  lock, so an allowlist row edited while a claim is open makes that claim fail
-  closed at completion instead of freezing the row.
-- RLS is enabled with no policies. All table privileges are revoked from
-  browser and service API roles. `service_role` can reach claim state only
-  through the tightly granted security-definer RPCs.
+The retired welcome claim and delivery tables and their three functions
+were dropped in the access-approval migration; it refuses to discard
+nonempty legacy tables.
 
 ---
 
@@ -974,9 +937,10 @@ These stay, because account deletion, Business custody or a live trigger still
 reads them: `conversations`, `messages`, `chat_turn_lifecycles`,
 `conversation_read_states`, the `checkpoint*` tables, `argus_memory_vectors`,
 `guest_workspaces`, `guest_workspace_handoffs`, `visitor_usage_counters`,
-`guest_funnel_milestones`, and the two `private_alpha_access_welcome_*` tables
-with their three functions. `argus_search_symbol_casefold(text)` also stays:
-Business search uses it. `usage_counters_resource_check` still lists
+`guest_funnel_milestones`. The old access-welcome tables and three functions
+are gone; the access-request mail row cascades from the allowlist.
+`argus_search_symbol_casefold(text)` also stays, with no caller left. No client
+role may run it or `set_updated_at()`. `usage_counters_resource_check` still lists
 `backtest_runs` and `backtest_jobs` as resource names.
 
 ---
@@ -1522,8 +1486,8 @@ them. Their row security stays in force until their drop migration.
   revocation, and fails when a new client-readable table has no classification.
 
 ### Tables Requiring RLS
-- `private_alpha_allowlist`, `private_alpha_access_welcome_claims`,
-  `private_alpha_access_welcome_deliveries`,
+- `private_alpha_allowlist`, `argus_private.access_request_mail`,
+  `argus_private.access_request_notice_days`,
   `profiles`, `conversations`, `messages`,
   `chat_turn_lifecycles`, `conversation_read_states`, `feedback`,
   `usage_counters`, `guest_workspaces`,
@@ -1578,7 +1542,7 @@ These are "fair use" guardrails, not monetization tiers. The engine, chat and ba
 
 ### Layer 2: Rate Limits
 Short-window protection against abuse or runaway UI loops.
-- **Feedback**: Max 5 submissions per hour (`FEEDBACK_ALLOWANCE` in `src/argus/api/routers/feedback.py`).
+- **Feedback**: Max 5 submissions per hour (`FEEDBACK_ALLOWANCE` in `src/argus/api/routers/feedback.py`). One minute carries at most that number, checked in the API process before `usage_counters` is read.
 - **Unauthenticated auth attempts**: Login max 8 attempts and signup max 5 attempts per 10 minutes, keyed by endpoint plus client IP/email. This is an alpha abuse guard before provider calls, not a replacement for Supabase Auth protections.
 - **Mechanism**: Enforced via standard `Retry-After` headers.
 
@@ -1877,6 +1841,11 @@ Personal uploads with `financial_source_connections.owner_space_id` null:
   state, so no second mark exists. No time limit ends it: the worker tries an
   owed landing again on each pass until it commits. The worker finds staged
   files through `financial_document_extractions_pending_idx`.
+  The staged row names the owner's object paths before the bytes are there.
+  The landing copies the bytes to those paths before its transaction and
+  marks them available inside it. When the staged file went meanwhile, the
+  landing erases each copied object that no row names
+  (`PostgresDocumentStore.drop_unnamed`).
   Every read of this table names its columns (`_COLUMNS` in `held.py`). A
   migration can add a column before the code that uses it is deployed.
 - `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative
@@ -1894,7 +1863,7 @@ The existing account-deletion source step erases the owner's objects before
 auth deletion; the new rows then cascade. No new deletion step is introduced.
 
 The partial `(held_at, id)` index selects live rows for the daily expiry inside
-the worker's purge pass. `PURGE_AFTER` remains the only retention age.
+the worker's purge pass. `HELD_FILE_WAIT` is the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
@@ -2130,7 +2099,8 @@ relations. `argus_private.business_saved_report_views` stores UUID `id`,
 ordered columns and sort; no period since #2918, and a stored one is read as
 absent), monotonic `version`, and
 created/updated timestamps. It stores no financial rows or cached report result.
-The `(actor_id, space_id, id)` index serves the private list.
+The `(actor_id, space_id, id)` index serves the private list. The insert keeps
+one person to 50 views in one Business; it deletes none stored before.
 
 `argus_private.business_report_view_commands` stores the exact mutation and its
 response under `(space_id, actor_id, command_key)` for atomic retries. Expected
@@ -2491,7 +2461,7 @@ change to the photo row and profile choice shares one database transaction.
 
 ### Business receipt reading consent and attention
 
-`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
+`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. The disable that turns reading off stores the consent's `revoked_at` as its own `created_at`; Actividad names that person by the shared time. Every other command keeps its own time. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
 
 This table is the only Business reading consent. Two earlier migrations stay in the repo because staging already applied them, so a fresh database and staging run the same files in order and end identical. `20261014090000_business_email_receipt_reading_consent.sql` created a per-address `business_email_ai_consents` table and a unique index `business_email_routes_consent_key` on `business_email_routes(id, space_id, principal_id)`. `20261014120000_business_ai_consents.sql` drops that table, its trigger function and that index, and adds `business_ai_consents`, a per-Business owner setting (service role only, RLS with no policies). No code reads or writes `business_ai_consents`. It is empty, superseded by `business_receipt_reading_consents`, and must not gain a reader.
 
@@ -2721,7 +2691,7 @@ open items read the date from the resolution, not from the revision.
 | `business_bank_suggestions` | One offer per line and target. `target_id` is the recorded activity id of the receipt (expense) or venta (income). Status is `pending` or `declined`; a suggestion reads `confirmed` while its line holds a live match to its target. A declined row is how that pair stays out of later offers. Score parts are the historical offer. Confidence is derived, not stored. Import and the movements read store new pending offers. The movement state (`igualada`, `sugerencia`, `falta_comprobante`, `no_lleva_comprobante`) and the bank coverage date (the newest line date per account) are derived on read, not stored. Keep 10 years. |
 | `business_client_grants` | Canonical accepted membership: stable ID, Business, grantee, issuer, `business_role` (`owner`, `admin`, `editor`, `viewer`), creation/expiry/revocation and `membership_version`. `capabilities` is a trigger-derived legacy projection, never a second authority. The member role-change command writes `business_role` directly on the existing grant. Multiple Owners are allowed; active Owner grants cannot expire. Revocation is terminal. Membership mutations write the Business serialization version and a deferred constraint preserves at least one Owner for an open Business, including concurrent direct SQL under read committed and repeatable read. |
 | `business_access_invites` | New invitations require a recipient without a live grant in the Business: Business, actual issuer, lowercased email, optional known `recipient_id`, `requested_role`, seven-day expiry, acceptance/grant and revocation. `target_grant_id`/`target_version` bind historical promotion invitations to the membership version they were issued for. `supersedes_id` binds an expired resend to one new generation. Accepted/revoked rows and expired generations cannot revive. `delivery_state` preserves pending/sending/accepted/failed/not_configured/uncertain independently of membership acceptance. While public account access is closed and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true (default false), a pending row on an open Business admits exactly its `email` to sign-up and sign-in, and the accepted grant admits it until revoked or the Business closes (section 6). Existing server-only RLS remains. |
-| `business_consent_acceptances` | One row per person (`user_id`) and wording (`copy_version`, 16 hex characters the web derives from the words a person accepts: title, body, opt-in and Continuar, in Spanish and English) with the Business they worked in (`space_id`) and the database's `accepted_at`. Never edited. Row security: a signed-in person reads only their own rows; the API writes through the server pool, naming a Business they hold a live grant on, without choosing the time. Deleting the person or the space cascades the row. Migrations `20261019050000_business_consent_acceptances.sql` and `20261222162553_business_guide_consent_api_writes.sql`. |
+| `business_consent_acceptances` | One row per person (`user_id`) and wording (`copy_version`, 16 hex characters the web derives from the words a person accepts: title, body, opt-in and Continuar, in Spanish and English; the API accepts only those in `shared/cuadrao_shared/business_consent_versions.json`) with the Business they worked in (`space_id`) and the database's `accepted_at`. Never edited. Row security: a signed-in person reads only their own rows; the API writes through the server pool, naming a Business they hold a live grant on, without choosing the time. Deleting the person or the space cascades the row. Migrations `20261019050000_business_consent_acceptances.sql` and `20261222162553_business_guide_consent_api_writes.sql`. |
 | `business_guide_dismissals` | One row per registered person (`user_id`) and guide (`card_id`, 1 to 64 lowercase letters, digits or hyphens). The database sets `dismissed_at` on the first dismissal. The row follows the person across Businesses and is deleted with the person. Row-level security allows a registered person to read only their own rows; the API writes through the server pool and keys both operations to the signed-in person. The API reads only known guide cards. Migrations `20261108204256_business_guide_dismissals.sql` and `20261222162553_business_guide_consent_api_writes.sql`. |
 | `business_sources` | Stable source identity and idempotent `(space_id, source_key)` for one original message, attachment, agent proposal or human `web_action`. Web actions require channel `web` and retain immutable canonical submitted command text, with server-derived source key and actual `member_set` provenance. Direct source updates/deletes fail; owning connection/client deletion cascades through source links and answered questions under the existing deletion policy. Message/proposal/web-action text is immutable; attachment references the existing source connection rather than copying bytes or extraction. A composite FK prevents another space's connection. |
 | `business_draft_sources` | Many-to-many source relationships pinned by composite FKs to the same client as the canonical candidate. No facts. |
@@ -2730,11 +2700,17 @@ open items read the date from the resolution, not from the revision.
 | `business_notifications` | Migration `20261104074419`. UUID `id`, `business_id` referencing `spaces`, `recipient_user_id` referencing `auth.users`, `kind` (`invitation_received` or `new_sender_waiting`), UUID `subject_id`, and `created_at`, nullable `read_at` and `resolved_at`. Both foreign keys cascade on deletion; notifications are personal state and never move to custody aliases. The unresolved `(business_id, recipient_user_id, kind, subject_id)` tuple is unique. Server-only table: all privileges revoked from `anon` and `authenticated`, with RLS enabled. The bell reads only `read_at`: a person has read an invitation when a row of theirs for it carries `read_at`, and marking one read creates the row or sets `read_at` once. Which invitations the bell lists comes from `business_access_invites` and its one liveness rule, never from `resolved_at`. Server writers create and resolve rows for pending senders. No notification text or delivery credentials. |
 | `business_search_recents` | A member's recent Business searches: `space_id`, `user_id` (the member, owner or grantee), the query as typed (1 to 512 characters), `query_key` (the query folded as search folds it) and `searched_at`. Unique `(space_id, user_id, query_key)`: searching again replaces the text and moves it to the top. The API keeps the 10 newest per member and Business. Row security on, no client grants; only the service-role API reads and writes, for the signed-in member in the Business their live grant names. Deleting the member or the space cascades the row. Migration `20261020200000_business_search_memory.sql`. |
 | `business_search_opens` | Records a member opened from a Business search result: `space_id`, `user_id`, `kind` (one of the search lists), `record_id`, `opened_count` and `last_opened_at`, primary key `(space_id, user_id, kind, record_id)`. `record_id` is not a foreign key: a record gone from search simply ranks nothing. Search ranks that member's opened records first. The API keeps the 200 most recently opened per member and Business. Row security on, no client grants; same owner, cascade and migration as `business_search_recents`. |
-| `business_search_index` | One row per findable record of a Business, primary key `(kind, record_id)`, with `space_id` (cascades with the space). `kind` is `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries` or `email_senders`. A row holds stored facts only: `draft_id`, `receipt_id`, `expense_id`; `amount` (a document's, as its draft states it) or `amount_minor` (a saved record's money row), `currency`, `occurred_on`; `rnc`, `ncf`, `ecf` and their digits in `fiscal_digits`; `folded` (the text a word query matches, without case or accents); `note` and `note_folded` (the current note on the record's draft); `sender` and `received_at`. The title, the Bandeja label and the 606 answers are not stored: each can change with no write, so a search reads them from their owners for the rows it shows. A typed note is no document and has no row; its text is never copied here. The view `argus_private.business_search_projection` is the one definition of a row. Row triggers named `business_search_*` on `financial_source_connections`, `financial_document_extractions`, `business_sources`, `business_draft_sources`, `financial_import_events`, `financial_import_observations`, `business_email_deliveries`, `business_email_parts`, `business_email_senders`, `financial_accounts`, `financial_records`, `financial_record_revisions`, `financial_activity_groups` and `financial_activity_memberships` make the changed record's row equal to the view in the writer's own transaction, cascades and other triggers included. A refresh first takes a transaction advisory lock on its record, so two writers of one record take turns and the second reads what the first committed. A table the view starts to read needs a trigger in the same migration, and each trigger fires on every column the view reads from its table except the primary key; a test reads that from the catalog. A refresh that fails warns and never refuses the write; the Render `rebuild-business-search-index` job checks by default and rebuilds one Business or all only with `--apply`. `argus_private.business_search_fold` is the one owner of how text is folded for matching (no case, no accents, one space between words): the view folds stored text with it, and `search_index.find` folds each term of a query with it inside the statement. Fiscal digits follow the same rule through `argus_private.business_search_digits`. `tests/test_business_search_index_fold_postgres.py` proves that a stored text is found by its own text. Indexes: GIN trigram on `(space_id, folded)` and on `(space_id, note_folded)`, GIN on `(space_id, fiscal_digits)`, B-tree on `(space_id, amount)`, `(space_id, amount_minor)` and `(space_id, kind)`; `btree_gin` lets a GIN index lead with `space_id`. Row security on, no policy and no client grants: only the service-role API reads it, for the Business its request is bound to. No endpoint reads it yet. Migration `20261206141903_business_search_index.sql`. |
+| `business_search_index` | One row per findable record of a Business, primary key `(kind, record_id)`, with `space_id` (cascades with the space). `kind` is `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries` or `email_senders`. A row holds stored facts only: `draft_id`, `receipt_id`, `expense_id`; `amount` (a document's, as its draft states it) or `amount_minor` (a saved record's money row), `currency`, `occurred_on`; `rnc`, `ncf`, `ecf` and their digits in `fiscal_digits`; `folded` (the text a word query matches, without case or accents); `note` and `note_folded` (the current note on the record's draft); `sender` and `received_at`. The title, the Bandeja label and the 606 answers are not stored: each can change with no write, so a search reads them from their owners for the rows it shows. A typed note is no document and has no row; its text is never copied here. The view `argus_private.business_search_projection` is the one definition of a row. Row triggers named `business_search_*` on `financial_source_connections`, `financial_document_extractions`, `business_sources`, `business_draft_sources`, `financial_import_events`, `financial_import_observations`, `business_email_deliveries`, `business_email_parts`, `business_email_senders`, `financial_accounts`, `financial_records`, `financial_record_revisions`, `financial_activity_groups` and `financial_activity_memberships` make the changed record's row equal to the view in the writer's own transaction, cascades and other triggers included. A refresh first takes a transaction advisory lock on its record, so two writers of one record take turns and the second reads what the first committed. Inside a whole-Business purge or custody move the row triggers refresh nothing, so the locks held do not grow with the records: a purge takes the rows with the space, and a move refreshes the whole Business once, when `business_custody_reservations.moved_at` is set (`business_search_on_custody_move`). A table the view starts to read needs a trigger in the same migration, and each trigger fires on every column the view reads from its table except the primary key; a test reads that from the catalog. A refresh that fails warns and never refuses the write; the Render `rebuild-business-search-index` job checks by default and rebuilds one Business or all only with `--apply`. `argus_private.business_search_fold` is the one owner of how text is folded for matching (no case, no accents, one space between words): the view folds stored text with it, and `search_index.find` folds each term of a query with it inside the statement. Fiscal digits follow the same rule through `argus_private.business_search_digits`. `tests/test_business_search_index_fold_postgres.py` proves that a stored text is found by its own text. Indexes: GIN trigram on `(space_id, folded)` and on `(space_id, note_folded)`, GIN on `(space_id, fiscal_digits)`, B-tree on `(space_id, amount)`, `(space_id, amount_minor)` and `(space_id, kind)`; `btree_gin` lets a GIN index lead with `space_id`. Row security on, no policy and no client grants: only the service-role API reads it, for the Business its request is bound to. No endpoint reads it yet. Migrations `20261206141903_business_search_index.sql` and `20261224182500_search_refresh_per_business.sql`. |
 | `business_fiscal_observations` | Server-only immutable semantic evidence from response, authenticated callback, exact-ID poll, artifact read or unknown contact. Ordered identity key, source and digest dedupe, sanitized code/body hash, private artifact locators, applied/quarantined disposition and optional composite `(operation_id,space_id)` foreign key. At most 256 observations per operation and 1000 unmatched quarantine rows through the service. No raw body, free-text diagnostic, bearer, actor or callback-selected Business. Business/operation purge cascades; unmatched callbacks remain bounded quarantine. One pure projector derives statuses; no mutable provider-status copy. |
+| `argus_private.business_invoice_ranges` | One authorized number range of a Business: document type (`E31` or `E32`), authorization number, first and last number and the expiry date, required for `E31`. Ranges of one issuer and type never overlap, in any Business. Server-only RLS; cascades with the space. Migration `20261224115800_business_invoice_number_ranges.sql`. |
+| `argus_private.business_invoice_series` | The last number reserved per issuer and document type, keyed by a SHA-256 of the issuer's tax ID. It only moves forward and outlives the Business, so no number is given twice. It holds no Business, person or readable tax ID. Same migration. |
+| `business_invoice_archive` | The signed XML and the PDF of an accepted invoice, byte for byte, each with its SHA-256. Saved once and never updated; a download reads only this row. Server-only RLS; cascades with its send. Migration `20261224115900_business_invoice_issuance.sql`. |
 | `business_invoice_commands` | Business plus command key uniquely binds the canonical request digest and immutable result. Transaction advisory lock serializes retries independently from optimistic version checks. Server-only RLS with no client access. |
-| `business_invoice_revisions` | Immutable UUID revision with invoice/Business/version, optional same-Business customer FK, full partial editor input and exact server amounts or null. Unique invoice/version. Updates are refused. Customer edits never rewrite revisions. |
-| `business_invoices` | Stable Business-owned UUID and current version. One optional unique same-Business fiscal operation binds immutable issuer/customer/revision/payload snapshots. Preparation and operation insertion commit together. Once prepared, the aggregate cannot be updated. Draft save adds a revision with compare-and-set under lock. No payment, delivery-send or schedule state is fabricated. |
+| `business_invoice_issue_observations` | What the fiscal service said about one send, once per distinct answer: document id, legal and processing state, whether the number was used, reason codes, and the first reason of the tax authority: its code and its sentence, at most 200 characters. No raw answer, file URL or credential. Append-only. Server-only RLS; cascades with its send. Migration `20261224115900_business_invoice_issuance.sql`. |
+| `business_invoice_issues` | One row per attempt to send an invoice, with the revision, issuer, number, reviewed digest, outgoing payload, printed copy and the person who sent it. `state` is `sending`, `waiting`, `unknown`, `accepted`, `accepted_conditional`, `rejected` or `not_sent`. An invoice has one attempt that is not `rejected` or `not_sent`. A number belongs to one attempt until that attempt closes as `not_sent` with `sequence_consumed` false. A `rejected` attempt keeps its number, and `sequence_consumed` only records what the service said about it after the authority decided. `ever_unknown` says that the answer to the send was lost or unsure, or that its document came late, and a check then refuses `rejected` and `not_sent`. A read that finds no document only sets `state` to `unknown`. A trigger lets only the outcome move, and only forward; a departure or a custody move rewrites `actor` under its saved proof. Server-only RLS; cascades with the invoice. Migration `20261224115900_business_invoice_issuance.sql`. |
+| `business_invoice_revisions` | Immutable UUID revision with invoice/Business/version, optional same-Business customer FK, full partial editor input and exact server amounts or null. A line of the input has a `unit` code, or no such key. Unique invoice/version. Updates are refused. Customer edits never rewrite revisions. `business_invoice_revisions_customer_issued_idx` orders them by customer and newest `issued_on`, so the customer list finds each last issued invoice in one short lookup. |
+| `business_invoice_setup` | One row per Business: the branch printed on its invoices, the fiscal service's company id, the tax ID and expiry date of its certificate, and the upload in progress: `certificate_claim` names it and `certificate_busy_until` is the time until which it can still be running. `certificate_create_rnc` is the tax ID of a company create that went out and has no clear answer; only that fact lets a later upload take the company that it made. One company belongs to one Business, and a company whose `certificate_rnc` is not the current tax ID of the Business never sends. It never holds the certificate or its password. Server-only RLS; cascades with the space. Migration `20261224115900_business_invoice_issuance.sql`. |
+| `business_invoices` | Stable Business-owned UUID and current version. One optional unique same-Business fiscal operation binds immutable issuer/customer/revision/payload snapshots. Preparation and operation insertion commit together. Once prepared, the aggregate cannot be updated, and neither can an invoice with a live row in `business_invoice_issues`. Draft save adds a revision with compare-and-set under lock. No payment, delivery-send or schedule state is fabricated. |
 | `business_customers` | Business-scoped UUID customer, versioned complete contact data, archive flag and timestamps. Archive preserves every invoice snapshot. Server-only RLS; live membership is checked in every API transaction. |
 | `business_fiscal_operations` | Synthetic sandbox operational intent with stable `(space_id,document_key)`, pinned manifest case/payload/fixture hashes, immutable account/company/issuer/type/number, preparation/approval provenance, first-contact token/time, first validated external ID and bounded read-only reconciliation attempts/lease. Unique issuer/type/number and company/type/number identities cross actors and Businesses. Contact cannot reset and external ID cannot be replaced. Server-only RLS and no browser-role privileges. `spaces` cascade handles Business purge; nested actor provenance is included in the existing audited custody/departure inventory, with Auth deletion blocked until detached. No balances, financial acceptance or invoice-number allocation. Migration `20261024095154_business_fiscal_sandbox_operations.sql`. |
 | `business_sender_leases` | One durable holder, monotonic fence and expiry per `(space_id, sender_hash)`. Runtime acquisition/renewal/release must lock this row and check the fence before committing. |
@@ -3012,8 +2988,22 @@ reader older than the field rejects a row that carries it (the model forbids
 unknown keys), so a rollback leaves a receipt mid-rerun to "Leer de nuevo".
 The dispatch time stays null until a puller (the worker command, the only
 reader) takes the attempt, so a null means it waits in the queue; the take is
-one row update under a database lock, which is how `CUADRAO_DOCUMENT_JOBS_MAX_READS`
-holds across every puller.
+a row update under a database lock, which is how `CUADRAO_DOCUMENT_JOBS_MAX_READS`
+holds across every puller. The nullable `read_person_id` on this row (migration
+`20261224113404_document_read_turns.sql`) is the person whose turn this read uses,
+not its authority or storage owner. It is set at capture, even when reading is
+off, or on a new explicit read; replays and automatic retries keep it. A null
+counts under the account holding the file. The pull counts live leases and
+fresh dispatches together, takes the oldest available receipt of the person
+with the fewest active reads, and breaks a tie by the earliest of the
+persons' waiting times: each is the latest of the head's request time,
+its retry due time and that person's last turn. It commits the dispatch
+and `argus_private.document_read_turns` (one last-granted timestamp per person)
+in the same transaction. The latter has RLS, no client grants or policy, and
+no count of active reads. Auth deletion clears the queue's person FK and
+cascades their turn row; retained files and their authority remain unchanged.
+The added column is outside the strict preparation JSON so an older reader
+can ignore it.
 Only that attempt may claim the draft. The provider-call time is committed
 under the attempt's live lease before the provider can be reached. The job is
 replaced together with the draft only while no lease is live. Legacy rows can have a batch without retained source; a duplicate
@@ -3210,12 +3200,40 @@ Owner-specific AI consent ends on loss of the Owner role. New membership never c
 `20261127074336_business_invite_sends.sql`) owns "which invitation emails a
 Business sent": one row per send with `invite_id`, `space_id`, `resend` (true for
 Reenviar, false for the first send) and `sent_at`. The Reenviar cooldown, the
-per-invitation send total and the per-Business daily resend total are counted
-from it and from nowhere else. A reservation and the invite's sending state
+per-invitation send total, the daily sends to one address (read from the
+invitation, so removing it keeps the count) and the per-Business daily sends and
+resends are counted from it and from nowhere else. A send that a limit held back
+has no row. A reservation and the invite's sending state
 commit together before transport. Only the latest reservation of a nonterminal
 invitation can settle the delivery state. RLS is enabled with no policy and
 browser roles have no table access; the service role selects and inserts.
 Deleting the invitation or the Business cascades its rows.
+
+The same ledger also reserves personal invitation mail. Business rows retain
+their original keys and behavior; personal rows have null Business keys, a
+`personal_sender_id` and normalized `personal_recipient_email` until erasure.
+`PersonalInviteSendLimits` holds the rolling daily limits: per sender, per
+address across senders, and in total. They are apart from the Business limits.
+One lock fences the personal counts and reservation before delivery. Erasure
+clears a deleted account's sender id and matching recipient address during the
+data step and again at Auth deletion; anonymous reservations preserve the total
+daily count.
+The existing private grants and row security are unchanged. A personal
+reservation clears the sender and address of older personal rows without
+restoring their command identity. `personal_command_key` is unique and opaque,
+preventing a replay from sending twice.
+
+`argus_private.personal_invitations` holds one row per sender and address and
+one null-address row for the person's own link. The primary key is an opaque
+random UUID used as the landing code. An email row owns delivery state and its
+latest reservation reference; the ledger owns the attempt time and all limits.
+The reservation and sending state commit together, transport runs outside the
+connection, and only that reservation can settle its row. The accepted count
+and history are derived from accepted rows; credited joins are derived from
+access request and Auth identity records. The table has RLS and no client or
+service API table grants. Sender deletion cascades the person's invitations;
+account erasure deletes invitations to the current or originally requested
+address. It leaves approved access belonging to others untouched.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and
@@ -3286,6 +3304,10 @@ model checklist covers every new column. `id`, `transfer_id`, `variant`,
 `first_attempt_at` and `payload` reserve the first send before provider work.
 `sent_at`, `provider_receipt`, `suppressed_at` and `uncertain_at` record its
 outcome. A unique transfer/variant/recipient key prevents duplicate journal rows.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same variant in the last 24 hours: 5 times for `requested`, once for
+the others. Deliveries for one Business count and send one at a time, under an
+advisory lock that nothing else takes.
 The transfer FK cascades deletion. Independent actor columns allow dependency
 checks even after canonical transfer history becomes anonymous.
 
@@ -3347,6 +3369,61 @@ survives until its Business is purged. The existing custody graph guard and
 transfer-outbox Auth deletion guard stay composed. No service or client role
 can write the alias table or invoke the privileged identity writer.
 
+`PERSON_COLUMNS` and `PERSON_KEYS` in `argus.domain.business.custody_graph` are
+the one list of places where a Business row names a person, and each entry says
+what takes the name's place. A member's departure, the custody move of a creator,
+the search for the Businesses to visit and the final check before the Auth delete
+all read it, so the check cannot name a place that the rewrite does not know. The
+one place outside the list is a stored file's path, which holds the creator's id and
+which only the custody move replaces. A member's departure leaves these values:
+
+| Place | Value once the member is gone |
+|---|---|
+| `financial_import_events.resolution`: `approval_receipt.actor_id`, `deleted.actor.actor_id` | alias |
+| `financial_document_extractions.preparation_binding`: `actor.actor_id`, `actor.issuer_id` | alias |
+| `financial_document_extractions.draft`: `resolution.deleted.actor.actor_id` | alias |
+| `financial_record_revisions.recorded_by` | null, because it references an Auth account |
+| `business_sources.source_key` as `web:<person>:<key>` or `capture:<person>:<key>` | the same key with the alias |
+| Actor columns and documents of the other `business_*` rows | alias |
+| `business_client_grants.issuer_id`, `business_access_invites.issuer_id` | the current owner or the creator, with the alias in `historical_issuer_id` |
+| The member's own grant, mail notices and read marks | the row is removed |
+
+An attempt that follows a stopped one reuses the alias saved for that Business and
+run, so a record's approval pointer and its action receipt keep the same name.
+
+Forward migration `20261223205500_business_departure_document_names.sql` lets that
+rewrite pass the two guards that refused it. `business_document_binding_guard`
+accepts an upload whose only change is the member's id replaced by the alias, inside
+the member's own live claimed run and in the alias's own Business. The guard of
+`business_sources` accepts the `capture:` key as it accepted `web:`.
+`argus_private.business_source_author(text)` reads the author out of a source key and
+is closed to every client and service role.
+
+A departure and a custody move read and lock the rows to rewrite first, then write them
+in statements of at most `ROWS_PER_STATEMENT` rows. A row that moved in between stops
+the move, except in the `CASCADED` tables, which a foreign key rewrites. All of it is
+one transaction that holds the Business, and requests to that Business wait until it
+commits. The same migration keeps that time in step with the number of rows:
+
+- `business_custody_changes_old_row_idx` serves one query, the guards' search for the
+  proof of the row they check, and `argus_private.business_custody_identity_change`,
+  which every guard asks, never plans a scan. Only these two moves write
+  `argus_private.business_custody_changes`, and each clears its proofs before it commits.
+- `argus_private.business_custody_identity_json` returns a part of a document unchanged
+  when the person's id is not in it.
+- `argus_private.business_search_on_source` skips an update that changes nothing the
+  search projection reads from a source: its Business, its upload, its kind, and whether
+  its key marks the upload as a supporting file or as an attached document.
+
+The migration adds no table, column, policy or grant, and changes no row.
+
+Forward migration `20261224182500_search_refresh_per_business.sql` makes a purge and a
+custody move refresh search once per Business (`business_search_index`). It also adds
+three indexes on columns that name a person, so an account deletion does not scan those
+tables: `financial_record_revisions_recorded_by_idx`,
+`financial_record_revisions_reversal_owner_idx` and
+`business_receipt_read_states_person_idx`.
+
 Forward migration `20261021150000_business_closed_purge.sql` adds private
 `business_purge_runs` and `business_purge_objects`. `id,space_id,closed_at`
 identify one purge and its original deadline. `status,claim_id,claimed_until`
@@ -3396,7 +3473,7 @@ cascade, so the same migration redefines
 `argus_private.business_settlement_delete_guard` to also accept a delete when
 `argus_private.business_purge_marked(space_id)` holds: the connection is
 `postgres` and the transaction-local setting `argus.business_purge_space`
-names that space, which `delete_money_rows` sets first. Synthetic teardown in
+names that space, which `mark_purge` sets before the first delete. Synthetic teardown in
 tests goes through the same deleter (`tests/business_cleanup.py`).
 
 A person who leaves never reaches these rows: every Business money row's
@@ -3416,6 +3493,8 @@ It is separate from retained Business history.
 Model checklist for the new table and all columns. `id` is the provider
 idempotency identity. `space_id` cascades on Business purge. `closed_at` identifies
 the closure generation and combines with `recipient_id` in the unique event key.
+A row is suppressed when `sent_at` shows that this Business already sent that
+person the same kind in the last 24 hours.
 `owner_id`, `recipient_id`, `recipient_email` and `context` contain personal
 notification data and are removed during departure or scoped custody detachment.
 The recipient Auth FK cascades as a final privacy safeguard. `created_at` orders

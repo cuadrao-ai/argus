@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
+from importlib.resources import files
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -119,8 +121,27 @@ class RenameBusinessSpace(_Wire):
     name: BusinessName
 
 
+#: Every wording the Business consent screen has had, oldest first. None ever leaves:
+#: people accepted it, and a tab opened before a change still sends it.
+CONSENT_VERSIONS: tuple[str, ...] = tuple(
+    json.loads(
+        files("cuadrao_shared")
+        .joinpath("business_consent_versions.json")
+        .read_text("utf-8")
+    )
+)
+
+
+def _known_wording(version: str) -> str:
+    if version not in CONSENT_VERSIONS:
+        raise ValueError("the consent screen never had this wording")
+    return version
+
+
 #: Names one wording of the Business consent screen; the web derives it from the copy.
-ConsentVersion = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")]
+ConsentVersion = Annotated[
+    str, StringConstraints(pattern=r"^[0-9a-f]{16}$"), AfterValidator(_known_wording)
+]
 
 
 class AcceptBusinessConsent(_Wire):

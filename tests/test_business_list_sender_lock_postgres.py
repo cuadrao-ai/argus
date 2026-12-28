@@ -1,4 +1,4 @@
-"""Over HTTP, on the real app, Auth and Postgres: a Bandeja list shares the
+"""Over HTTP, on the real app, Auth and Postgres: a Bandeja list takes no
 Business owner lock and locks no sender rule, so it holds up neither another
 list nor a sender change. An approval still keeps the sender rule it read
 until it commits, so the sender cannot change under it."""

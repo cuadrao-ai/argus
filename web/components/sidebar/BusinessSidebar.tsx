@@ -9,6 +9,7 @@ import { useChatWorkspace } from "@/components/chat/ChatWorkspace";
 import type { ApiUser } from "@/lib/argus-api";
 import { isKeyboardShortcutHintModifierActive, keyboardShortcutHintDisplay } from "@/lib/keyboard-shortcuts";
 import { sidebarShortcutHintsVisible } from "@/lib/sidebar-shortcuts";
+import type { PersonalInvitationSource } from "@/lib/personal-invitations";
 import ProfileMenu, { type InvitationOpenRequest } from "./ProfileMenu";
 import type { SidebarPreference } from "./ProfileSettingsPanels";
 export type SidebarMode = "expanded" | "collapsed" | "hover";
@@ -38,6 +39,7 @@ export type BusinessSidebarProps = {
   onOpenKeyboardShortcuts?: () => void;
   settingsOpenRequest?: number;
   invitationOpenRequest?: InvitationOpenRequest | null;
+  invitationSource?: PersonalInvitationSource | null;
   /** Each change opens Ajustes on WhatsApp's Archivos sin negocio. */
   heldFilesRequest?: number;
   showSearch?: boolean;
@@ -78,6 +80,7 @@ export default function BusinessSidebar({
   onOpenKeyboardShortcuts,
   settingsOpenRequest = 0,
   invitationOpenRequest,
+  invitationSource,
   heldFilesRequest = 0,
   showSearch = false,
   shortcutHintsSuppressed = false,
@@ -268,6 +271,7 @@ export default function BusinessSidebar({
                 anchorRef={profileButtonRef}
                 sidebarCollapsed={!isOpen}
                 invitationOpenRequest={invitationOpenRequest}
+                invitationSource={invitationSource}
                 heldFilesRequest={heldFilesRequest}
                 placement="header"
               />
@@ -304,6 +308,7 @@ export default function BusinessSidebar({
             anchorRef={profileButtonRef}
             sidebarCollapsed={!isOpen}
             heldFilesRequest={heldFilesRequest}
+            invitationSource={invitationSource}
             placement={variant}
           />
           <div ref={profileButtonRef as React.RefObject<HTMLDivElement>}>

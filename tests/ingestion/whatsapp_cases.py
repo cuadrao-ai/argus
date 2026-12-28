@@ -40,6 +40,7 @@ from tests.ingestion.whatsapp_link_support import (
     ENGLISH_NOTICE,
     NOTICE,
     prepare_phone_business,
+    rename,
 )
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
@@ -152,6 +153,8 @@ def build_world(
         access.ensure_owner_grant(space.id, owner)
         if isinstance(access, PostgresAccessStore):
             prepare_phone_business(access.pool, space.id, owner)
+    if not isinstance(store, PostgresWhatsAppStore):
+        store.account_name = lambda person: f"{person}@example.test"
     graph, transport = FakeGraph(), RecordingTransport()
     # A key per world keeps message digests unique across runs on a shared database.
     keys = WhatsAppKeys(f"{SENDER_KEY}-{uuid4()}")
@@ -437,6 +440,7 @@ async def revoke_and_relink(world: World) -> None:
 
 
 async def english_owner_gets_english_only(world: World) -> None:
+    rename(world.store, world.alice, "Ana Pérez")
     await world.link(world.alice, ALICE_PHONE, "en")
     world.graph.media["700000000000115"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(image("700000000000115", "wamid.CASE-ENGLISH"))
@@ -444,7 +448,8 @@ async def english_owner_gets_english_only(world: World) -> None:
     assert len(world.captures(world.alice)) == 1
     assert world.transport.read_ids() == ["wamid.CASE-ENGLISH"]
     assert world.transport.bodies() == [
-        "Done, this WhatsApp is connected. Send a photo or PDF of your invoices here."
+        "Done, this WhatsApp is connected to Ana Pérez's account. "
+        "Send a photo or PDF of your invoices here."
     ]
 
 

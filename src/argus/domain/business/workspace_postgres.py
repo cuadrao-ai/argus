@@ -232,9 +232,9 @@ def upload_workspace_image(
     key: str,
     objects: ProfileImageObjects,
 ) -> WorkspaceAsset:
-    """Refuse a non-manager, convert with no connection held, then store.
+    """Refuse a non-manager, convert and store with no connection held.
 
-    Access is checked again where the picture is stored: a conversion can
+    Access is checked again where a row names the picture: a conversion can
     outlast the person's role.
     """
     with pool.connection() as db, db.transaction():
@@ -243,6 +243,10 @@ def upload_workspace_image(
     stored, width, height = normalized_source(content, media_type)
     digest = hashlib.sha256(stored).hexdigest()
     payload = {"space_id": space_id, "sha256": digest}
+    checked_key(key)
+    objects.put(
+        f"business/{space_id}/identity/{digest}-source.webp", stored, "image/webp"
+    )
     with pool.connection() as db, db.transaction():
         _actor(db, actor_id)
         require_manager(db, space_id, actor_id)
@@ -255,9 +259,6 @@ def upload_workspace_image(
             if row is None:
                 raise WorkspaceError("business_image_not_found")
             return _asset(db, space_id, row[0])
-        objects.put(
-            f"business/{space_id}/identity/{digest}-source.webp", stored, "image/webp"
-        )
         if row is None:
             row = db.execute(
                 "insert into argus_private.business_workspace_assets(space_id,sha256,width,height) values(%s,%s,%s,%s) returning id::text",

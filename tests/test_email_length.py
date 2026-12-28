@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -104,6 +105,48 @@ def test_an_invited_address_uses_the_shared_length() -> None:
     assert normalize_email(_address(MAX_EMAIL_LENGTH))
     with pytest.raises(InvalidEmail):
         normalize_email(_address(MAX_EMAIL_LENGTH + 1))
+
+
+@pytest.mark.parametrize(
+    "typed,stored",
+    [
+        (" Rosa.Perez+cuadrao@Example.COM ", "rosa.perez+cuadrao@example.com"),
+        ("o'neil_99@sub.example.com.do", "o'neil_99@sub.example.com.do"),
+        ("josé@example.com", "josé@example.com"),
+        ("rosa@localhost", "rosa@localhost"),
+    ],
+)
+def test_an_invited_address_is_one_plain_mailbox(typed: str, stored: str) -> None:
+    assert normalize_email(typed) == stored
+    assert parseaddr(stored) == ("", stored)
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "rosa<rosa@example.com>",
+        "<rosa@example.com>",
+        "rosa@example.com(casa)",
+        "(casa)rosa@example.com",
+        '"rosa"@example.com',
+        "rosa@example.com,ana@example.com",
+        "rosa@example.com;ana@example.com",
+        "rosa@ana@example.com",
+        "grupo:rosa@example.com;",
+        "rosa@example.com.",
+        "rosa@[192.0.2.1]",
+        "rosa\\@example.com",
+        "rosa\u200b@example.com",
+        "rosa\x07@example.com",
+        "rosa @example.com",
+        "rosa",
+        "@example.com",
+        "rosa@",
+    ],
+)
+def test_another_way_to_write_a_mailbox_is_refused(typed: str) -> None:
+    with pytest.raises(InvalidEmail):
+        normalize_email(typed)
 
 
 @pytest.fixture

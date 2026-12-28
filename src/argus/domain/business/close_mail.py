@@ -22,9 +22,9 @@ from psycopg.types.json import Jsonb
 
 from argus.domain import resend_email
 from argus.domain.business.lifecycle import REOPEN_WINDOW
-from argus.domain.business.people import mail_name
+from argus.domain.business.people import account_name
 from argus.domain.business.space_name import spanish_name
-from argus.domain.business.transfer_mail import _origin
+from argus.domain.business.transfer_mail import _origin, told_enough
 from argus.settings_names import setting_value
 
 MailKind = Literal["member_closed", "owner_closed", "purge_reminder", "member_reopened"]
@@ -51,13 +51,18 @@ _MEMBERS = (
 _OWNER = " from auth.users u where u.id=%(owner)s and" + _REACHABLE
 # A queued event still holds while the Business is at that close instant (or
 # open again, for a reopen notice), an owner notice still reaches the current
-# owner, and the recipient can still receive personal mail.
+# owner, the recipient can still receive personal mail, and this Business has not
+# told them the same today.
 _STILL_DUE = (
     " case when o.kind='member_reopened' then s.closed_at is null else s.closed_at=o.closed_at end"
     " and (o.kind not in ('owner_closed','purge_reminder') or s.current_owner_id=o.recipient_id)"
     " and exists(select 1 from auth.users u where u.id=o.recipient_id and u.email=o.recipient_email and"
     + _REACHABLE
-    + ")"
+    + ") and not "
+    + told_enough(
+        "from public.business_close_mail_outbox told where told.space_id=o.space_id"
+        " and told.recipient_id=o.recipient_id and told.kind=o.kind"
+    )
 )
 
 
@@ -165,14 +170,9 @@ def render_close_mail(
 
 
 def _context(db, space_id: str, owner_id: str, name: str, closed_at: datetime) -> dict:
-    display_name, email = db.execute(
-        "select p.display_name,u.email from auth.users u"
-        " left join public.profiles p on p.id=u.id where u.id=%s",
-        (owner_id,),
-    ).fetchone()
     return {
         "businessName": spanish_name(name),
-        "ownerName": mail_name(display_name, email),
+        "ownerName": account_name(db, owner_id),
         "closedAt": closed_at.isoformat(),
         "purgeAt": (closed_at + REOPEN_WINDOW).isoformat(),
         "reopenPath": reopen_path(space_id),

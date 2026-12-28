@@ -9,7 +9,7 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceItem,
 )
 from argus.domain.business.dgii_606_rules import itbis_limit
-from argus.domain.business.invoicing.validation import amounts
+from argus.domain.business.invoicing.calculation import invoice_amounts
 
 BUSINESS = Path(__file__).resolve().parents[2] / "src/argus/domain/business"
 
@@ -29,7 +29,7 @@ def test_half_cent_itbis_rounds_even_for_the_606_ceiling_and_up_on_invoices(
     with localcontext() as context:
         context.rounding = ROUND_DOWN
         assert itbis_limit(Decimal(base)) == Decimal(ceiling)
-        assert amounts(draft) == InvoiceAmounts(
+        assert invoice_amounts(draft) == InvoiceAmounts(
             subtotal=base, discount="0.00", tax=tax, total=total
         )
 

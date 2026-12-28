@@ -9,17 +9,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Request, Response
 
 from argus.api.business import require_business_surface
-from argus.api.business_drafts import with_review_note
+from argus.api.business_drafts import DraftContext, with_review_note
 from argus.api.business_reports import Context, ReportingRoute, _run
 from argus.api.dependencies import problem
 from argus.api.documents import (
     DOCUMENT_BODY_BYTES,
     SOURCE_MEDIA_TYPES,
     document_filename,
+    document_limits,
     read_document_upload,
     require_saved_documents,
 )
 from argus.domain.business.annotations import EditCurrentNote, NoteResult, edit_note
+from argus.domain.business.authority import ActionContext, ActionError
 from argus.domain.business.contracts.dossier import BusinessDossier
 from argus.domain.business.reporting_query import Contract
 from argus.domain.business.supporting_files import (
@@ -83,9 +85,22 @@ def update_current_note(
     return _run(request, response, command)
 
 
+def _preparer(context: DraftContext, draft_id: UUID) -> ActionContext:
+    actor = context.for_draft(draft_id)
+    if "prepare" not in actor.permissions:
+        raise ActionError("permission_denied", "business_permission_denied")
+    return actor
+
+
 @router.post(
     "/drafts/{draft_id}/supporting-files",
     response_model=SupportingResponse,
+    responses={
+        429: {
+            "description": "`document_rate_limited`: this person's upload limits, shared with receipts.",
+            "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+        }
+    },
     max_body_size=DOCUMENT_BODY_BYTES,
     openapi_extra={
         "requestBody": {
@@ -107,36 +122,40 @@ async def upload_supporting_file(
     documents: Annotated[DocumentsService, Depends(require_saved_documents)],
     filename: Annotated[str | None, Header(alias="X-Document-Filename")] = None,
 ) -> SupportingResponse:
-    media_type, content = await read_document_upload(request)
-
-    def command() -> SupportingResponse:
-        actor = context.for_draft(draft_id)
-        result = append_file(
-            context.service.authority,
-            documents,
-            actor,
-            draft_id,
-            version,
-            document_filename(filename),
-            media_type,
-            content,
-            key,
+    with document_limits(request, str(context.actor_id)):
+        actor = await asyncio.to_thread(
+            _run, request, response, lambda: _preparer(context, draft_id)
         )
-        return SupportingResponse(
-            result=result, dossier=_dossier(context, actor, draft_id)
-        )
+        media_type, content = await read_document_upload(request)
 
-    try:
-        return await asyncio.to_thread(_run, request, response, command)
-    except (DocumentServiceError, DocumentExtractionError) as error:
-        raise problem(
-            request,
-            status_code=503 if getattr(error, "retryable", False) else 422,
-            code=error.code,
-            title="Supporting file unavailable",
-            detail=error.code,
-            headers={"Cache-Control": "no-store"},
-        ) from None
+        def append() -> SupportingResult:
+            return append_file(
+                context.service.authority,
+                documents,
+                actor,
+                draft_id,
+                version,
+                document_filename(filename),
+                media_type,
+                content,
+                key,
+            )
+
+        try:
+            result = await documents.capture(lambda: _run(request, response, append))
+        except (DocumentServiceError, DocumentExtractionError) as error:
+            raise problem(
+                request,
+                status_code=503 if getattr(error, "retryable", False) else 422,
+                code=error.code,
+                title="Supporting file unavailable",
+                detail=error.code,
+                headers={"Cache-Control": "no-store"},
+            ) from None
+        dossier = await asyncio.to_thread(
+            _run, request, response, lambda: _dossier(context, actor, draft_id)
+        )
+    return SupportingResponse(result=result, dossier=dossier)
 
 
 def _change_link(

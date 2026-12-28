@@ -272,7 +272,7 @@ def lookup_registry(authority, context, query: RegistryQuery) -> dict:
     """Checks a tax id against the registry: the Business's own before it is
     saved, or a supplier's on a receipt. Anyone who can read the Business asks."""
 
-    with transaction(authority, context, "read") as tx:
+    with reading(authority, context) as tx:
         _require_manager(context)
         return {
             **_registry_answer(tx, query.tax_id),

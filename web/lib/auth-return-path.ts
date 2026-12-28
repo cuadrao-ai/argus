@@ -9,7 +9,10 @@ const RETURNABLE: Readonly<Record<string, readonly string[]>> = {
 
 const VALUE = /^[A-Za-z0-9_-]{1,128}$/;
 
+const ACCESS_APPROVAL = /^\/auth\/access-requests\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
 function allowedPath(path: string, params: URLSearchParams): string | undefined {
+  if (ACCESS_APPROVAL.test(path)) return path;
   const keys = RETURNABLE[path];
   if (!keys) return undefined;
   const kept = new URLSearchParams();

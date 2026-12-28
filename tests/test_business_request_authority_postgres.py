@@ -1,6 +1,7 @@
 """On real Postgres: a request proves the caller's Business authority once and
-its reads trust that proof, while a write proves it again under row locks; a
-grant with an end time is proved again before its transaction commits."""
+its reads trust that proof, the record's dossier among them, while a write
+proves it again under row locks; a grant with an end time is proved again
+before its transaction commits."""
 
 from __future__ import annotations
 
@@ -55,10 +56,11 @@ def test_a_read_trusts_the_request_proof_and_a_write_proves_again(actions) -> No
         _set_grant(service, grant, "revoked_at=now()")
         assert service.record_context(context).space_name == named
         assert _review(service, context, draft, version).outcome == "not_found"
-        with pytest.raises(ActionError, match="business_record_not_found"):
-            service.dossier(context, draft)
+        assert service.dossier(context, draft).space_name == named
     with pytest.raises(ActionError, match="business_record_not_found"):
         service.record_context(context)
+    with pytest.raises(ActionError, match="business_record_not_found"):
+        service.dossier(context, draft)
 
 
 def test_a_new_request_proves_again(actions) -> None:  # noqa: ANN001
@@ -122,11 +124,13 @@ def test_a_read_proves_a_grant_with_an_end_time_again(actions) -> None:  # noqa:
 
 
 def test_a_trusted_read_leaves_no_read_only_state_on_its_connection(actions) -> None:  # noqa: ANN001
-    """The database transaction is read only, never the pooled connection, so
-    the next transaction on that same connection writes."""
+    """The database transaction is a read-only snapshot, never the pooled
+    connection, so the next transaction on that same connection writes at the
+    default isolation."""
 
     _, context, _ = actions
     update = "update public.spaces set name=name where id=%s"
+    isolation = "show transaction_isolation"
     with ConnectionPool(shared.DSN, min_size=1, max_size=1) as pool:
         authority = BusinessAuthority(pool)
         with request_authority():
@@ -136,7 +140,9 @@ def test_a_trusted_read_leaves_no_read_only_state_on_its_connection(actions) -> 
                 assert tx.rows("show transaction_read_only") == [
                     {"transaction_read_only": "on"}
                 ]
+                assert tx.rows(isolation) == [{"transaction_isolation": "repeatable read"}]
                 assert tx.connection.read_only is None
+                assert tx.connection.isolation_level is None
             with pytest.raises(ReadOnlySqlTransaction), reading(
                 authority, context
             ) as tx:
@@ -145,7 +151,10 @@ def test_a_trusted_read_leaves_no_read_only_state_on_its_connection(actions) -> 
                 assert tx.rows("show transaction_read_only") == [
                     {"transaction_read_only": "off"}
                 ]
+                assert tx.rows(isolation) == [{"transaction_isolation": "read committed"}]
                 tx.rows(update, (context.actor.space_id,))
         with pool.connection() as connection:
             assert connection.read_only is None
+            assert connection.isolation_level is None
             assert connection.execute("show transaction_read_only").fetchone() == ("off",)
+            assert connection.execute(isolation).fetchone() == ("read committed",)

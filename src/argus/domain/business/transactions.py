@@ -28,6 +28,7 @@ from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx, rows_on
 from argus.domain.owner_scope import OwnerScope
+from argus.domain.postgres_connection import BorrowedConnection
 from argus.domain.request_reads import writing
 
 
@@ -36,7 +37,7 @@ class ActionTransaction:
     connection: Connection
     authorization: Authorization
     imports: _PostgresTx
-    #: The database refuses writes and row locks in it: it shares the owner lock.
+    #: One snapshot, in which the database refuses writes and row locks.
     read_only: bool = False
     #: Set when its statements travel together (``transaction_as``).
     pipeline: Pipeline | None = None
@@ -81,23 +82,20 @@ def check_lease(
         raise ActionError("permission_denied", "business_sender_lease_lost")
 
 
-def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False) -> None:
-    """Hold the Business's one owner lock until the transaction ends. Every
-    write of the owner's records takes it alone, and so does the export that
-    freezes them, so no two writes and no write and a freeze interleave.
-    ``read_only`` shares it with other reads and makes the transaction read
-    only in the same statement, so a holder of the shared lock cannot write.
-    A write waits for the reads in flight, and Postgres queues a read asked
-    after a waiting write behind it, so writes do not starve. The setting
-    ends with the transaction, never on the connection."""
+def lock_owner(connection: Connection, owner_id: str) -> None:
+    """Hold the Business's one owner lock, alone, until the transaction ends.
+    Only a save takes it: every write of the owner's records, and the export
+    that freezes them, so no two of them interleave. A read never takes it
+    and never waits for it (``reading``)."""
 
     connection.execute(
-        "select pg_advisory_xact_lock_shared(hashtextextended(%s, 0)),"
-        " set_config('transaction_read_only', 'on', true)"
-        if read_only
-        else "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
         (f"financial_import:{owner_id}",),
     )
+
+
+#: A read's first statement. Its next one takes the snapshot.
+SNAPSHOT = "set transaction isolation level repeatable read, read only"
 
 
 @dataclass(frozen=True)
@@ -141,7 +139,8 @@ def transaction_as(
     and their order stay the same."""
 
     if _shared.get() is not None:
-        # It would wait for the lock its own request shares, forever.
+        # It would borrow a second connection, and the open snapshot would
+        # never show what it saved.
         raise RuntimeError("a Business write inside shared_reading")
     with ExitStack() as stack:
         stack.enter_context(writing())
@@ -234,29 +233,43 @@ def trusted(context: ActionContext) -> Authorization | None:
 def reading(
     authority: BusinessAuthority, context: ActionContext
 ) -> Iterator[ActionTransaction]:
-    """A read. In a request that already proved the caller's authority it
-    trusts that proof, as the request's answer already does, shares the
-    owner lock with other reads, and the database refuses any write in it.
-    Elsewhere, and for a grant with an end time, it is a ``transaction``.
-    Inside ``shared_reading`` of the same Business it is that transaction."""
+    """A read: one snapshot of committed data that refuses writes and row
+    locks, with no owner lock. It trusts the request's proof of authority, or
+    proves it inside the snapshot, and a grant's end time again when it ends.
+    Inside ``shared_reading`` of the same Business, or on a lent transaction,
+    it is that transaction."""
 
     shared = _shared.get()
     if shared is not None and _same_business(shared.context, context):
         yield shared
         return
-    live = trusted(context)
-    if live is None:
+    if isinstance(authority.pool, BorrowedConnection):
         with transaction(authority, context) as tx:
             yield tx
         return
+    live = trusted(context)
     with authority.pool.connection() as connection, connection.transaction():
-        lock_owner(connection, context.owner_id, read_only=True)
+        connection.execute(SNAPSHOT)
+        if live is None:
+            live = _prove(connection, context)
         yield ActionTransaction(
             connection,
             live,
             _PostgresTx(connection, context.owner_id, context.scope),
             read_only=True,
         )
+        if live.expires:
+            _prove(connection, context)
+
+
+def _prove(connection: Connection, context: ActionContext) -> Authorization:
+    """The read's authority, proved in its own snapshot."""
+
+    live = authorize(connection, context.actor, context.grant_id, held=False)
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    live.require("read")
+    return live
 
 
 def _same_business(held: ActionContext, asked: ActionContext) -> bool:
@@ -276,7 +289,7 @@ def shared_reading(
     authority: BusinessAuthority, context: ActionContext
 ) -> Iterator[ActionTransaction]:
     """One ``reading`` that every ``reading`` of the same Business inside it
-    joins: one transaction, one owner lock, one commit. Nothing inside may
+    joins: one transaction, one snapshot, one commit. Nothing inside may
     borrow another connection from the pool, or start a ``transaction``."""
 
     with reading(authority, context) as tx:

@@ -266,6 +266,7 @@ class BusinessService:
             scope=scope.owner,
             on_capture=on_capture,
             document_type=document_type,
+            read_person_id=scope.acting_person_id,
         )
         if not outcome.replayed:
             business_analytics.document_received(
@@ -281,7 +282,7 @@ class BusinessService:
             replayed=outcome.replayed,
         )
 
-    def queue(self, scope: BusinessScope, receipt_id: str) -> None:
+    def queue(self, scope: BusinessScope, receipt_id: str, *, manual: bool = True) -> None:
         """The owner chose AI preparation for a saved receipt."""
 
         self._require_receipt(receipt_id)
@@ -290,6 +291,7 @@ class BusinessService:
             connection_id=receipt_id,
             consent=True,
             scope=scope.owner,
+            read_person_id=scope.acting_person_id if manual else None,
         )
 
     def source(
@@ -315,14 +317,11 @@ class BusinessService:
         from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 
         try:
-            ensure_rebuilt_image(
-                store=self.documents.store,
-                user_id=scope.person_id,
-                connection_id=receipt_id,
-            )
-            download = self.documents.store.download_source(
-                user_id=scope.person_id, connection_id=receipt_id
-            )
+            store = self.documents.store
+            key = {"user_id": scope.person_id, "connection_id": receipt_id}
+            download = ensure_rebuilt_image(store=store, **key)
+            if download is None:
+                download = store.download_source(**key)
         except SourceStorageUnavailable:
             raise DocumentServiceError(
                 "document_storage_unavailable", retryable=True
@@ -506,7 +505,7 @@ class BusinessService:
         kind: str = "expense",
     ) -> list[dict[str, Any]]:
         ids = [item["activity_id"] for item in ledger.kind_activities(activities, kind)]
-        with self.imports.store.transaction(scope.person_id, scope=scope.owner) as tx:
+        with self.imports.store.reading(scope.person_id, scope=scope.owner) as tx:
             from argus.domain.ingestion.documents.store_postgres import (
                 PostgresDocumentStore,
             )

@@ -27,8 +27,10 @@ async function mount(width = 1440) {
   const root = createRoot(host);
   const original = crypto.randomUUID();
   const render = async (scope = original, fixture = "") => {
+    // A closed layer pops its own history entry a moment later; the address changes after that.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     window.history.replaceState({}, "", `/biz?view=invoicing${fixture ? `&invoicePreview=${fixture}` : ""}`);
-    await act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={{ chosen: { space_id: scope, name: "Sample business" }, openPanel: () => undefined } as unknown as BusinessContextValue}><InvoicingPreview currency="DOP" /></BusinessContext.Provider></I18nextProvider>); });
+    await act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={{ chosen: { space_id: scope, name: "Sample business" }, openPanel: () => undefined, guardPanel: () => () => undefined } as unknown as BusinessContextValue}><InvoicingPreview currency="DOP" /></BusinessContext.Provider></I18nextProvider>); });
   };
   await render();
   const button = (text: string) => {
