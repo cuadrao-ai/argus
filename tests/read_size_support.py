@@ -1,10 +1,11 @@
 """What the database sends back while one piece of work runs, counted on the
 wire by a hop in front of Postgres, so no connection escapes: statements,
-rows, the bytes of the values in those rows and every byte of every message.
-Files fetched from the source bucket are counted beside them."""
+rows, the bytes of the values in those rows by column, and every byte of
+every message. Files fetched from the source bucket are counted beside them."""
 
 from __future__ import annotations
 
+import inspect
 import re
 import sys
 from collections import deque
@@ -13,6 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import FrameType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,8 +29,6 @@ ROOT = str(Path(__file__).resolve().parents[1]) + "/"
 PRODUCT = ("src/argus/", "workflows/")
 #: A statement a test sends for itself is not the product's.
 TESTS = ("tests/", "scripts/")
-#: Frames that carry a statement for its caller.
-CARRIERS = ("src/argus/domain/db_timing.py",)
 #: Requests that come before the startup message. The database answers each
 #: request to encrypt with one byte.
 _ENCRYPTION = (80877103, 80877104)
@@ -36,6 +36,7 @@ _CANCEL = 80877102
 _PROTOCOL_3 = 3
 #: The type byte of every message a database sends.
 _ANSWERS = frozenset(b"RKSZTDCEINAt123nsGHWdcVv")
+LOST = "the hop lost its place in what the database answers"
 _PLACEHOLDER = re.compile(r"\$\d+|%\(\w+\)[sbt]|%[sbt]")
 
 
@@ -55,6 +56,8 @@ class Counted:
     values: int = 0
     #: Bytes of every message the database sent once the connection was open.
     wire: int = 0
+    #: A statement's value bytes, by the column they came in.
+    columns: dict[str, int] = field(default_factory=dict)
 
     @property
     def counts(self) -> tuple[int, int, int]:
@@ -97,8 +100,16 @@ class Talk:
         #: Answers owed, oldest first: a statement to execute, or with ``True``
         #: the point where the database says it is ready again.
         self._owed: deque[tuple[str | None, bool]] = deque()
-        self._head = b""
+        #: The piece of an answer in hand: its bytes so far, how many it has
+        #: and what reads it. The ``_skip`` bytes after it are not kept.
+        self._held, self._want, self._then = b"", 5, self._message
         self._skip = 0
+        #: The columns of the rows that follow.
+        self._fields: tuple[str, ...] = ()
+        #: Who counts the message in hand: the read and its statement's share.
+        self._into: tuple[Read, Counted] | None = None
+        #: The row in hand: values to come, its bytes to come, the next column.
+        self._cells = self._left = self._column = 0
 
     def asked(self, data: bytes) -> None:
         unsent, at = self._unsent + data, 0
@@ -153,30 +164,35 @@ class Talk:
                 self._skip -= passed
                 at += passed
             else:
-                # A row's header also holds how many values it has.
-                want = 7 if self._head[:1] == b"D" else 5
-                taken = data[at : at + want - len(self._head)]
-                self._head += taken
+                taken = data[at : at + self._want - len(self._held)]
+                self._held += taken
                 at += len(taken)
-                if len(self._head) == (7 if self._head[:1] == b"D" else 5):
-                    head, self._head = self._head, b""
-                    self._answer(head)
+                if len(self._held) == self._want:
+                    piece, self._held = self._held, b""
+                    self._then(piece)
 
-    def _answer(self, head: bytes) -> None:
-        kind, size = head[:1], int.from_bytes(head[1:5], "big")
-        if head[0] not in _ANSWERS or size + 1 < len(head):
-            raise ValueError("the hop lost its place in what the database answers")
-        self._skip = size + 1 - len(head)
+    def _message(self, head: bytes) -> None:
+        kind, size = head[:1], int.from_bytes(head[1:], "big")
+        # A row and a description of rows start with a count of two bytes.
+        if head[0] not in _ANSWERS or size < (6 if kind in (b"D", b"T") else 4):
+            raise ValueError(LOST)
         statement, ready_point = self._owed[0] if self._owed else (None, True)
         ended = kind in (b"C", b"I", b"s", b"E")
+        self._into = None
         if self._ready:
             read: Read = self.hop.read
-            for counted in (read, read.of(statement)):
+            self._into = read, read.of(statement)
+            for counted in self._into:
                 counted.wire += size + 1
                 counted.statements += int(ended)
-                if kind == b"D":
-                    counted.rows += 1
-                    counted.values += size - 6 - 4 * int.from_bytes(head[5:7], "big")
+        if kind == b"D":
+            self._left, self._want, self._then = size - 4, 2, self._row
+        elif kind == b"T":
+            self._want, self._then = size - 4, self._described
+        else:
+            self._skip = size - 4
+        if kind in (b"C", b"I", b"E"):
+            self._fields = ()
         if kind == b"E":
             # The database skips what follows a failure up to the next sync.
             while self._owed and not self._owed[0][1]:
@@ -189,6 +205,44 @@ class Talk:
             if not self._ready:
                 self._ready = True
                 self.hop.read.opened += 1
+
+    def _described(self, body: bytes) -> None:
+        names, at = [], 2
+        for _ in range(int.from_bytes(body[:2], "big")):
+            end = body.index(b"\0", at)
+            names.append(body[at:end].decode("utf-8", "replace"))
+            # After a name come its table, column, type, size, modifier and format.
+            at = end + 19
+        self._fields = tuple(names)
+        self._want, self._then = 5, self._message
+
+    def _row(self, count: bytes) -> None:
+        self._cells, self._left, self._column = int.from_bytes(count, "big"), self._left - 2, 0
+        for counted in self._into or ():
+            counted.rows += 1
+        self._cell()
+
+    def _cell(self) -> None:
+        if self._left < 0 or (self._left and not self._cells):
+            raise ValueError(LOST)
+        if self._cells:
+            self._want, self._then = 4, self._value
+        else:
+            self._want, self._then = 5, self._message
+
+    def _value(self, length: bytes) -> None:
+        # A null has the length -1 and no bytes.
+        size = max(int.from_bytes(length, "big", signed=True), 0)
+        self._cells, self._left, self._skip = self._cells - 1, self._left - 4 - size, size
+        if self._into is not None and size:
+            read, share = self._into
+            named = self._column < len(self._fields)
+            name = self._fields[self._column] if named else f"#{self._column}"
+            read.values += size
+            share.values += size
+            share.columns[name] = share.columns.get(name, 0) + size
+        self._column += 1
+        self._cell()
 
 
 _talk: ContextVar[Talk] = ContextVar("talk")
@@ -249,13 +303,29 @@ class MeteredDatabase(DistantDatabase):
             self.read = Read()
 
 
-def _nearest(folders: tuple[str, ...], carriers: tuple[str, ...]) -> str:
-    """The innermost line under ``folders`` that led to the caller."""
+def _handed(frame: FrameType, query: Any) -> bool:
+    code = frame.f_code
+    count = code.co_argcount + code.co_kwonlyargcount
+    count += bool(code.co_flags & inspect.CO_VARARGS) + bool(code.co_flags & inspect.CO_VARKEYWORDS)
+    for name in code.co_varnames[:count]:
+        value = frame.f_locals.get(name)
+        if isinstance(value, tuple):
+            value = next((item for item in value if item is query), None)
+        elif isinstance(value, dict):
+            value = next((item for item in value.values() if item is query), None)
+        if value is query:
+            return True
+    return False
 
-    frame = sys._getframe(2)
+
+def sender(query: Any, folders: tuple[str, ...]) -> str:
+    """The innermost line under ``folders`` that wrote ``query``. A function
+    that was handed the statement only carries it for its caller."""
+
+    frame = sys._getframe(1)
     while frame is not None:
         local = frame.f_code.co_filename.removeprefix(ROOT)
-        if local.startswith(folders) and local not in carriers:
+        if local.startswith(folders) and not _handed(frame, query):
             return f"{local}:{frame.f_lineno}"
         frame = frame.f_back
     return ""
@@ -276,11 +346,11 @@ def meter(monkeypatch: pytest.MonkeyPatch) -> Iterator[MeteredDatabase]:
             text = query.decode("utf-8", "replace")
         else:
             text = query if isinstance(query, str) else query.as_string(self.connection)
-        sender = _nearest((*PRODUCT, *TESTS), CARRIERS)
-        if sender.startswith(PRODUCT):
-            hop.sites.setdefault(shape(text), sender)
+        site = sender(query, (*PRODUCT, *TESTS))
+        if site.startswith(PRODUCT):
+            hop.sites.setdefault(shape(text), site)
             if not hop.carries(self.connection):
-                hop.strays.add(sender)
+                hop.strays.add(site)
         return execute(self, query, *args, **kwargs)
 
     def fetched(get: Callable[[Any, str], bytes | None]) -> Callable[[Any, str], bytes | None]:
@@ -312,6 +382,8 @@ class Row:
     note: str = ""
 
 
+#: Columns named under each statement, widest first.
+COLUMNS = 5
 HEADER = (
     f"{'call':60} {'stmts':>5} {'rows':>6} {'values B':>10} {'wire B':>10}"
     f" {'conns':>5} {'files':>5} {'file B':>8} {'answer B':>9} {'app':>4}"
@@ -322,9 +394,10 @@ def _or_dash(value: int | None, width: int) -> str:
     return f"{'-' if value is None else value:>{width}}"
 
 
-def table(rows: list[Row], sites: dict[str, str], heaviest: int = 3) -> list[str]:
+def table(rows: list[Row], sites: dict[str, str], heaviest: int = 5) -> list[str]:
     """One line a call, then the statements that sent it the most bytes: how
-    often each ran, its rows, value bytes and wire bytes, and where it is sent."""
+    often each ran, its rows, value bytes and wire bytes, where it is sent,
+    and its widest columns."""
 
     lines = [HEADER]
     for row in rows:
@@ -334,11 +407,14 @@ def table(rows: list[Row], sites: dict[str, str], heaviest: int = 3) -> list[str
             f" {read.wire:10d} {read.opened:5d} {read.files:5d} {read.file_bytes:8d}"
             f" {_or_dash(row.answer, 9)} {_or_dash(row.app, 4)} {row.note}".rstrip()
         )
-        lines += [
-            f"  > {counted.statements:4d}x {counted.rows:6d} rows {counted.values:10d} B"
-            f" {counted.wire:10d} wire  {sites.get(statement) or '?'}  {statement[:150]}"
-            for statement, counted in read.heaviest(heaviest)
-        ]
+        for statement, counted in read.heaviest(heaviest):
+            lines.append(
+                f"  > {counted.statements:4d}x {counted.rows:6d} rows {counted.values:10d} B"
+                f" {counted.wire:10d} wire  {sites.get(statement) or '?'}  {statement[:150]}"
+            )
+            widest = sorted(counted.columns.items(), key=lambda column: -column[1])[:COLUMNS]
+            if widest:
+                lines.append("      " + ", ".join(f"{name} {size} B" for name, size in widest))
     return lines
 
 

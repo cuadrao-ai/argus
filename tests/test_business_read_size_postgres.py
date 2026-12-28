@@ -6,8 +6,12 @@ it (``read_size_support``) and each run prints its table."""
 from __future__ import annotations
 
 import asyncio
+import faulthandler
+import json
+import os
 import signal
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal
@@ -89,10 +93,14 @@ RECEIPT_TABLES = (
     "financial_import_events",
     "financial_import_observations",
 )
+#: A key of a JSON column is named when it holds this share of the column.
+NAMED_SHARE = 0.05
 #: The first receipt uploaded after the seed. Its amount stays in the seed's range.
 FRESH = 201
 #: An hour of the idle worker is measured after this long, in seconds.
 WARM = 300
+#: A test here that runs this long, in seconds, is stuck.
+STUCK_AFTER = 900
 READS = (
     *(read for read in SCREEN_READS if "/business/email" not in read[2]),
     ("GET /business/activity", "GET", "/business/activity", {}),
@@ -162,6 +170,25 @@ def worker_settings() -> dict[str, str]:
     }
 
 
+@pytest.fixture(autouse=True)
+def stopped_when_stuck(capsys: pytest.CaptureFixture[str]) -> Iterator[None]:
+    """A test that hangs ends the run with every thread's stack. The job has
+    no time limit of its own."""
+
+    def stop() -> None:
+        with capsys.disabled():
+            faulthandler.dump_traceback(all_threads=True)
+            os._exit(1)
+
+    watch = threading.Timer(STUCK_AFTER, stop)
+    watch.daemon = True
+    watch.start()
+    try:
+        yield
+    finally:
+        watch.cancel()
+
+
 @pytest.fixture
 def web(people):  # noqa: ANN001, ANN201
     """The phone sends to the Business the rig seeded."""
@@ -198,6 +225,64 @@ def sized(owner: str) -> str:
             for name in RECEIPT_TABLES
         ]
     return ", ".join(f"{name} {rows} rows of {size} B" for name, rows, size in found)
+
+
+def listed(rig) -> str:  # noqa: ANN001
+    """How many receipts each view of the list holds."""
+
+    held = {
+        view: len(
+            rig.client.get(
+                f"{API}/business/receipts", params={"view": view}, headers=rig.alice.headers
+            ).json()["items"]
+        )
+        for view in ("inbox", "all")
+    }
+    return f"{held['inbox']} open of {held['all']} listed"
+
+
+def _weight(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
+def anatomy(owner: str) -> list[str]:
+    """Each JSON column of the receipt tables: about how many bytes a row of
+    this owner holds in it, and the keys that hold the most, two levels deep."""
+
+    lines = []
+    with psycopg.connect(shared.DSN) as db:
+        for name in RECEIPT_TABLES:
+            columns = db.execute(
+                "select column_name from information_schema.columns"
+                " where table_schema = 'public' and table_name = %s and data_type = 'jsonb'"
+                " order by ordinal_position",
+                (name,),
+            ).fetchall()
+            for (column,) in columns:
+                held = db.execute(
+                    f"select {column} from public.{name}"
+                    f" where user_id = %s and {column} is not null",
+                    (owner,),
+                ).fetchall()
+                if not held:
+                    continue
+                keys: dict[str, int] = {}
+                for (value,) in held:
+                    for key, part in value.items() if isinstance(value, dict) else ():
+                        keys[key] = keys.get(key, 0) + _weight(part)
+                        for inner, piece in part.items() if isinstance(part, dict) else ():
+                            path = f"{key}.{inner}"
+                            keys[path] = keys.get(path, 0) + _weight(piece)
+                total = sum(_weight(value) for (value,) in held)
+                named = ", ".join(
+                    f"{key} {size // len(held)}"
+                    for key, size in sorted(keys.items(), key=lambda item: -item[1])
+                    if size >= NAMED_SHARE * total
+                )
+                lines.append(
+                    f"{name}.{column}: {len(held)} rows of {total // len(held)} B. {named}"
+                )
+    return lines
 
 
 class Walk:
@@ -452,9 +537,11 @@ def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
 
 def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> None:  # noqa: F811
     with psycopg.connect(shared.DSN, autocommit=True) as db:
+        wide = "select repeat('x', 1000) as wide, null::text as empty from generate_series(1, 3)"
         with meter.window() as read:
-            db.execute("select repeat('x', 1000), null::text from generate_series(1, 3)")
+            db.execute(wide)
         assert (read.counts, read.opened) == ((1, 3, 3000), 0)
+        assert read.by_statement[shape(wide)].columns == {"wide": 3000}
         # A row is its type, its length, a count of two values, their two
         # lengths and the one value that is not null.
         assert 3 * 1015 < read.wire < 3 * 1015 + 400
@@ -482,7 +569,7 @@ def test_what_each_screen_action_and_job_is_sent(
     walk, seeded = Walk(production_rig, meter), "the seed failed"
     try:
         kinds = seed(walk.rig, walk.rig.alice, size, workers=3, kinds=PRINTED)
-        seeded = sized(walk.rig.alice.id)
+        seeded = f"{listed(walk.rig)}; {sized(walk.rig.alice.id)}"
         with walk.step("screens"):
             screens(walk, first_of_each_kind(kinds))
         with walk.step("changes"):
@@ -501,6 +588,7 @@ def test_what_each_screen_action_and_job_is_sent(
                 f"from {SIZES[0]} to {SIZES[-1]} receipts",
                 growth(measured[SIZES[0]], walk.rows, SIZES[-1] - SIZES[0]),
             )
+            show(capsys, "the JSON columns of a receipt", anatomy(walk.rig.alice.id))
     assert meter.lost is None, meter.lost
     assert not meter.strays, meter.strays
     assert not walk.failures, walk.failures
