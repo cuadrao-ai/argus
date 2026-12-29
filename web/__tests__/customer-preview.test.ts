@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { customerActivity, customerReducer, customerSnapshot, matchesCustomer, seedCustomers, type BusinessCustomer } from "../components/business-app/invoicing/customer-preview-model";
-import { customerErrors } from "../components/business-app/invoicing/customer-validation";
+import { customerErrors, domesticTaxIdKind } from "../components/business-app/invoicing/customer-validation";
+import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
 import { customerInputLimits } from "../lib/business-invoices-api";
 import { invoiceDraftErrors, invoicePreviewSeed, invoiceReducer } from "../components/business-app/invoicing/invoice-preview-model";
 
@@ -66,4 +67,12 @@ test("invoice customer validation covers saved snapshots, formatted IDs and opti
   assert.equal(validate({ address: "x".repeat(customerInputLimits.address + 1) })["customer_input.address"], "address_length");
   assert.equal(validate({ taxId: "FR-AB12345" })["customer_input.tax_id"], undefined);
   assert.equal(invoiceDraftErrors({ ...invoice, documentType: "E31", customer: { ...customer(), taxId: "FR-AB12345" } })["customer_input.tax_id"], "tax_id");
+});
+
+test("a number is an RNC or a cédula by the shared lengths, and never when the shared rule calls it all zeros", () => {
+  const allZeros = new RegExp(`^(?:${filerTaxId.all_zeros})$`);
+  for (const [kind, length] of Object.entries(filerTaxId.digits)) {
+    const zeros = "0".repeat(length), number = `1${"0".repeat(length - 1)}`;
+    assert.deepEqual([allZeros.test(zeros), domesticTaxIdKind(zeros), allZeros.test(number), domesticTaxIdKind(number)], [true, null, false, kind]);
+  }
 });
