@@ -1,15 +1,17 @@
 import type { TFunction } from "i18next";
-import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
+import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
 import { customerInputLimits } from "@/lib/business-invoices-api";
 import { emailAddressValid } from "@/lib/email-address";
 import { formatRnc } from "@/lib/rnc-status";
 import type { InvoiceCustomer } from "./invoice-preview-model";
 
+const ALL_ZEROS = new RegExp(`^(?:${filerTaxId.all_zeros})$`);
+
 /** Which Dominican id a value is, dashes and spaces aside; null for anything else. */
 export function domesticTaxIdKind(value: string): "rnc" | "cedula" | null {
   const digits = value.replace(/[ -]/g, "");
-  if (!/^[0-9]+$/.test(digits) || /^0+$/.test(digits)) return null;
-  return digits.length === filerTaxIdLength.rnc ? "rnc" : digits.length === filerTaxIdLength.cedula ? "cedula" : null;
+  if (!/^[0-9]+$/.test(digits) || ALL_ZEROS.test(digits)) return null;
+  return digits.length === filerTaxId.digits.rnc ? "rnc" : digits.length === filerTaxId.digits.cedula ? "cedula" : null;
 }
 
 export function formatCustomerTaxId(value: string): string {

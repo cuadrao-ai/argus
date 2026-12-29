@@ -1,4 +1,1 @@
-{
- "rnc": 9,
- "cedula": 11
-}
+{ "digits": { "rnc": 9, "cedula": 11 }, "all_zeros": "0+" }
