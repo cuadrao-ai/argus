@@ -1,5 +1,5 @@
 import lines from "@cuadrao/shared/invoice-lines.json";
-import type { DraftAmounts, InvoiceDraft, InvoiceIssuer, InvoiceStage, PrintedInvoice } from "@/lib/business-invoices-api";
+import type { DraftAmounts, InvoiceDraft, InvoiceIssuer, PrintedInvoice } from "@/lib/business-invoices-api";
 import { hundredths, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
 import { printedUnit } from "./invoice-units";
 
@@ -37,10 +37,9 @@ const sellerOf = (issuer: InvoiceIssuer): Paper["seller"] => ({
 const texts = ({ instructions, notes, terms }: Written) => ({ instructions, notes, terms });
 
 /** The copy that the server prints. Only the customer's email and the texts are the invoice's own, because the copy has none. */
-export function paperFromCopy(copy: PrintedInvoice, own: Written, stage: InvoiceStage): Paper {
+export function paperFromCopy(copy: PrintedInvoice, own: Written): Paper {
   return {
-    documentType: copy.document_type, number: copy.number,
-    expiresOn: stage === "issued" && copy.document_type === "E31" ? copy.sequence_expires_on ?? null : null,
+    documentType: copy.document_type, number: copy.number, expiresOn: copy.sequence_expires_on ?? null,
     seller: sellerOf(copy.seller),
     buyer: { name: copy.buyer.name, taxId: copy.buyer.tax_id, email: own.customer.email, address: copy.buyer.address },
     issuedOn: copy.issued_on, paymentType: copy.payment_type, dueOn: copy.payment_type === "credit" ? copy.due_on : null, currency: own.currency,

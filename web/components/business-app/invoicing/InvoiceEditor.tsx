@@ -170,7 +170,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   // The copy of the server has the Business, so nothing asks for it while a copy is here or on its way.
   const issuer = useInvoiceIssuer((beside || review !== null) && !copy && review?.kind !== "checking", connection?.askIssuer);
   const typed = (amounts: DraftAmounts | null) => paperFromDraft(draft, { business, seller: issuer, amounts });
-  const sheet = !connection ? null : copy ? paperFromCopy(copy, draft, "draft") : typed(live.amounts);
+  const sheet = !connection ? null : copy ? paperFromCopy(copy, draft) : typed(live.amounts);
   const room = connection && !copy && live.room ? typed(live.room) : null;
   // Nobody knows yet whether a lost send went out, so nothing offers a change. While a request runs the pencils stay and do nothing.
   const pencils = review && review.kind !== "lost" ? (part: FieldStep) => { if (!locked && !sending) goTo(part, true); } : undefined;

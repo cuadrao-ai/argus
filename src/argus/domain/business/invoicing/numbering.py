@@ -17,6 +17,8 @@ from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import InvoiceKind
 from argus.domain.business.fiscal_identity import filer_tax_id
 
+from .issuance_policy import NUMBER_EXPIRES
+
 Number = Annotated[str, Field(pattern=r"^E3[12][0-9]{10}$")]
 
 
@@ -36,7 +38,7 @@ class RangeInput(Contract):
             or not self.last_number.startswith(self.kind)
             or self.first_number[3:] == "0000000000"
             or self.last_number < self.first_number
-            or (self.kind == "E31" and self.expires_on is None)
+            or (self.kind in NUMBER_EXPIRES and self.expires_on is None)
         ):
             raise ValueError("invoice_range_invalid")
         return self

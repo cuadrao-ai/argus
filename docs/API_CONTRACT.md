@@ -3890,7 +3890,9 @@ The invoice response adds `issuance`, the latest send, or null when there is non
 `{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
 `representation` is the printed copy that was reviewed. Its `lines[].unit` is the unit
 that goes out: the one of the line, or the default one for a product without a unit. It
-is null for a service and in a copy from before the units. `artifacts_ready` is true once
+is null for a service and in a copy from before the units. Its `sequence_expires_on` is
+the last day of the number. It comes only with an accepted tax credit invoice (E31) and
+is null with every other send, so a screen shows it whenever it comes. `artifacts_ready` is true once
 both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
 callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
 tax authority gave for a rejection or for an acceptance with observations, else null.

@@ -71,7 +71,7 @@ export default function InvoiceRecordPanel({ record, business, issuer, may, read
 
   // While a send can count, the sheet is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
   const own = invoiceForEditor(record.data, record.id);
-  const paper = sent && !editableStage(record.stage) ? paperFromCopy(sent.representation, own, record.stage)
+  const paper = sent && !editableStage(record.stage) ? paperFromCopy(sent.representation, own)
     : paperFromDraft(own, { business, seller: sent?.representation.seller ?? issuer, amounts: record, number });
   const title = <>
     {word("invoice")}{number ? <span className="sr-only"> {number}</span> : null}
