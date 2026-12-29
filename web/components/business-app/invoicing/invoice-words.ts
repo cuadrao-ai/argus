@@ -109,7 +109,8 @@ export function firstWrong(errors: Record<string, string>, onNewCustomer = false
   return EDITOR_STEPS.map(step => wrong.find(found => found.step === step)).find(Boolean) ?? null;
 }
 
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+/** A row starts with a capital; the same words inside a sentence do not. */
+export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 /** What is missing, in the order of the steps: the first row is `firstWrong`. */
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   const rows = Object.entries(errors).map(([field, reason]) => {

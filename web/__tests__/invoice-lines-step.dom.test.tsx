@@ -126,7 +126,7 @@ test("a tap opens a folded line and folds the other one, whatever it still needs
   assert.deepEqual([values()[0], folded()], ["Servicio mensual", ["Editar Aceite de motor4 litros × 450.00-"]]);
   await page.fill(LINE_INPUT("description"), "");
   await page.act(async () => form()?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]:not([id])')?.click()); await page.settle();
-  assert.deepEqual([values(), folded()[0]?.startsWith("Editar producto 1"), focusIn()], [["Aceite de motor", "4", "450.00"], true, "description"]);
+  assert.deepEqual([values(), folded()[0]?.startsWith("Editar Producto 1"), focusIn()], [["Aceite de motor", "4", "450.00"], true, "description"]);
   await page.click("Siguiente");
   assert.deepEqual([page.heading(), values()[0], notes("description"), focusIn()], ["Detalles", "", [MISSING], "description"], "the line that needs something opens by itself");
 });
@@ -338,7 +338,7 @@ test("a draft without lines opens and asks for the first one", async () => {
 test("the same step in English", async () => {
   const page = await mount({ language: "en", record: draftWith([{ ...OIL, id: "line-1" }, item(2, { description: "" })]) });
   await page.editDraft(); await page.click("Next");
-  assert.deepEqual([chip()?.textContent, label("price"), folded()], ["Product · Liter · ITBIS 18%", "Price before ITBIS", ["Edit item 21 × 1,500.00-"]]);
+  assert.deepEqual([chip()?.textContent, label("price"), folded()], ["Product · Liter · ITBIS 18%", "Price before ITBIS", ["Edit Item 21 × 1,500.00-"]]);
   await unmount();
   const first = await mount({ language: "en", record: null }); await first.startInvoice();
   await first.click("Next");

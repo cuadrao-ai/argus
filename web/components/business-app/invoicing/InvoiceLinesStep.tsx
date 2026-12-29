@@ -11,7 +11,7 @@ import InvoiceNote from "./InvoiceNote";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
 import { LINE_FIELDS, hundredths, lineErrors, linePath, newLine, taxChoice, type InvoiceItem, type LineKind } from "./invoice-preview-model";
 import { printedUnit, quantityText } from "./invoice-units";
-import { LINE_LIMITS, fieldReason } from "./invoice-words";
+import { LINE_LIMITS, capital, fieldReason } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 
 type StepProps = {
@@ -77,7 +77,7 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
     <div>
       {items.map((item, index) => {
         const name = item.description.trim() || word("item_unnamed", { number: index + 1 });
-        if (item.id !== open) return <FoldedLine key={item.id} item={item} name={name} currency={currency} net={netOf(item)} was={netBefore?.(item) ?? null} onOpen={() => show(item.id, controlId(linePath(item.id, "description")))} />;
+        if (item.id !== open) return <FoldedLine key={item.id} item={item} name={item.description.trim() ? name : capital(name)} currency={currency} net={netOf(item)} was={netBefore?.(item) ?? null} onOpen={() => show(item.id, controlId(linePath(item.id, "description")))} />;
         return <InvoiceLineFields key={item.id} item={item} name={name} currency={currency} locked={locked} included={included} options={options} attempt={checks.attempt} errorOf={field => errorOf(item.id, field)} onLeave={field => checks.blur(linePath(item.id, field))}
           onChange={patch => change(item.id, patch)} onKind={kind => { if (locked) return; change(item.id, { classification: kind }); onKind(kind); }} onOptions={setOptions} onRemove={items.length > 1 ? () => remove(index) : null} />;
       })}
