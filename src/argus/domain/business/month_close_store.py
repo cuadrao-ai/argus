@@ -6,10 +6,9 @@ The settlement row is an annotation. This module does not copy amounts.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
-from functools import cache
 from typing import TYPE_CHECKING, Literal
 
 from psycopg.errors import CheckViolation, UniqueViolation
@@ -24,7 +23,8 @@ from argus.domain.business.dgii_export import (
     manifest_verdicts,
 )
 from argus.domain.business.dgii_line import PAYMENT_FORM_ISSUES
-from argus.domain.business.dgii_validation import FiscalRecord
+from argus.domain.business.dgii_validation import FiscalRecord, fact_value
+from argus.domain.business.fiscal_identity import identity_digits
 from argus.domain.business.month_close import (
     IMPLICIT,
     PAYMENT_METHODS,
@@ -46,7 +46,11 @@ from argus.domain.business.reporting_query import (
     ReportRequestV2,
     matching_records,
 )
-from argus.domain.business.rnc_registry import postgres_rnc_fetch, registry_from_config
+from argus.domain.business.rnc_registry import (
+    RncRecord,
+    RncRegistrySnapshot,
+    registry_snapshot,
+)
 
 if TYPE_CHECKING:
     from argus.domain.business.reporting_store import RecordedRecord
@@ -129,7 +133,7 @@ def read_month(
     start, end = month_period(month)
     today = ledger.today()
     with _session(authority, context, "read") as (connection, auth):
-        snapshot, records, _registry = projected_records(authority, auth, connection)
+        snapshot, records, register = projected_records(authority, auth, connection)
         if auth.expires:
             # The share locks hold the grant still; only its end time can pass.
             authorize(connection, auth.context.actor, auth.context.grant_id).require("read")
@@ -141,6 +145,7 @@ def read_month(
             start,
             end,
             today,
+            register,
         )
     documents, money, readiness = month_view(
         snapshot.records,
@@ -280,6 +285,26 @@ def month_close(  # noqa: ANN001
     }
 
 
+class _Register:
+    """The DGII register as the month's summary asks it. ``read`` is what
+    Registros asked of it in this snapshot, a number it does not hold
+    included. The first number outside ``read`` is asked together with
+    ``others``, in one statement."""
+
+    def __init__(
+        self, cursor, read: RncRegistrySnapshot, others: Iterable[str]
+    ) -> None:
+        self._cursor = cursor
+        self._answers = dict(read.entries)
+        self._others = others
+
+    def lookup(self, number: str) -> RncRecord | None:
+        if number not in self._answers:
+            asked = {number, *self._others} - self._answers.keys()
+            self._answers.update(registry_snapshot(self._cursor, asked).entries)
+        return self._answers[number]
+
+
 def _form_statuses(
     connection,
     records: tuple[FiscalRecord, ...],
@@ -288,19 +313,15 @@ def _form_statuses(
     start,
     end,
     today,
+    register: RncRegistrySnapshot,
 ) -> tuple[dict[str, str], dict, frozenset[str], dict[str, tuple[str, ...]]]:
     """Each form's status word, its foreign-currency count, the activities it
     holds for a missing Forma de Pago, and what each held activity is missing
     in the export's words, all read from the one DGII summary of the approved
-    records Registros reads."""
+    records Registros reads. ``register`` is what Registros read of the DGII
+    register for them."""
 
     with connection.cursor(row_factory=dict_row) as cursor:
-        # Every line of a supplier asks for the same RNC, twice.
-        @cache
-        def lookup(sql, params):
-            cursor.execute(sql, params)
-            return cursor.fetchone()
-
         manifest, _rows = fiscal_manifest(
             records,
             rnc=rnc,
@@ -308,7 +329,15 @@ def _form_statuses(
             start=start,
             end=end,
             captured_on=today,
-            registry=registry_from_config("dgii", postgres_rnc_fetch(lookup)),
+            registry=_Register(
+                cursor,
+                register,
+                {
+                    digits
+                    for record in records
+                    if (digits := identity_digits(fact_value(record, "rnc")))
+                },
+            ),
         )
     statuses = {form: shape["status"] for form, shape in manifest["forms"].items()}
     no_payment_form = frozenset(

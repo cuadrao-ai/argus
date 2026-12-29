@@ -207,8 +207,8 @@ def test_concurrent_settlement_is_visible_only_in_next_snapshot(actions, monkeyp
     _, activity = record_expense(service, context)
     original = reporting_store.fiscal_snapshot
 
-    def change_after_snapshot(cursor, live, activities):
-        result = original(cursor, live, activities)
+    def change_after_snapshot(cursor, live, activities, **how):
+        result = original(cursor, live, activities, **how)
         with service.authority.pool.connection() as db:
             db.execute(
                 "insert into public.business_document_settlements"
@@ -278,8 +278,8 @@ def test_grant_expiring_during_read_cannot_release_records(actions, users, monke
         )
     original = reporting_store.fiscal_snapshot
 
-    def expires_before_release(cursor, live, activities):
-        result = original(cursor, live, activities)
+    def expires_before_release(cursor, live, activities, **how):
+        result = original(cursor, live, activities, **how)
         cursor.execute("select pg_sleep(1.1)")
         return result
 
