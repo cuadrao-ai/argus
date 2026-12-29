@@ -8,6 +8,15 @@ await registerEmitirPage();
 
 /** «Total con ITBIS» at the foot of a phone. */
 const total = () => document.querySelector("[data-footer-slot] strong")?.textContent;
+/** Each place of an amount: the amount, or «-» with the amount whose room it keeps. */
+const amountsIn = (root: Element | null | undefined) => [...root?.querySelectorAll(".cuadrao-amount, [data-room]") ?? []].map(node => node.hasAttribute("data-room") ? [node.textContent, node.getAttribute("data-room")] : node.textContent);
+const foot = () => amountsIn(document.querySelector("[data-footer-slot]")), sheet = () => amountsIn(document.querySelector('[data-testid="invoice-paper"]'));
+const sums = () => [...document.querySelectorAll('[data-testid="invoice-paper"] dl')].at(-1)?.children ?? [];
+/** A saved draft of two lines. On Detalles the first one is open and the second one is a row. */
+function twoLines(): SavedInvoice {
+  const [first] = readyInvoice().items;
+  return { ...sentInvoice(), data: { ...readyInvoice(), items: [first, { ...first, id: "line-2", description: "Visita", price: "1000.00" }] }, amounts: { subtotal: "2500.00", discount: "0.00", tax: "450.00", total: "2950.00" }, line_amounts: [{ id: "line-1", net: "1500.00", total: "1770.00" }, { id: "line-2", net: "1000.00", total: "1180.00" }] };
+}
 
 test("an invoice that answers late never takes the place of the editor that the person opened after it", async () => {
   const page = await mount();
@@ -79,21 +88,59 @@ test("the amounts come from the server half a second after the last key, with th
   const page = await mount({ width: 390 });
   await page.editDraft(); await page.click("Siguiente");
   assert.equal(total(), "RD$ 1,770.00", "a saved line shows the saved amount with no request");
-  await page.click("Servicio · ITBIS 18%"); await page.click("Exento"); await page.click("18%");
+  await page.click("Servicio · ITBIS 18%"); await page.click("Exento");
+  assert.equal(total(), "-", "the amount of the saved line is not beside another ITBIS");
+  await page.click("18%");
+  assert.equal(total(), "RD$ 1,770.00", "the saved line has its amount again at once");
   await page.pass(5);
   const start = page.calls.length;
   assert.equal(page.routes().includes("amounts"), false, "the choice that came back to the saved one asks for nothing");
   await page.fill(LINE_INPUT("quantity"), "2"); await page.click("16%");
   await page.pass(0.4);
-  assert.deepEqual([page.routes(start), total()], [[], "RD$ 1,770.00"], "nothing is asked before half a second, and the last amounts stay");
+  assert.deepEqual([page.routes(start), total()], [[], "-"], "nothing is asked before half a second, and no amount is beside what it does not belong to");
   await page.pass(0.1);
   assert.deepEqual(page.routes(start), ["amounts"]);
   assert.deepEqual([page.calls.at(-1)?.body.tax_inclusion, (page.calls.at(-1)?.body.items as SavedInvoice["data"]["items"]).map(({ quantity, tax, tax_treatment }) => [quantity, tax, tax_treatment])], ["excluded", [["2", "16", "taxable"]]]);
   assert.equal(total(), "RD$ 3,540.00");
   page.on("amounts", lost);
   await page.fill(LINE_INPUT("quantity"), "3");
+  assert.equal(total(), "-", "the answer for two is not beside three");
   await page.pass(0.5);
   assert.equal(total(), "-", "a failed answer never leaves an old amount for new data");
+});
+
+test("on a phone «-» keeps the room of the amount that was there: in the row of a line, in the total of every step and under «Comprobando…»", async () => {
+  const page = await mount({ width: 390, record: twoLines() }), save = held();
+  page.on("save", () => save.answer.then(() => undefined));
+  await page.editDraft(); await page.click("Siguiente");
+  const row = () => amountsIn(document.querySelector('[data-testid="invoice-editor"] form button[aria-expanded="false"]:not([id])'));
+  assert.deepEqual([row(), foot()], [["1,000.00", "1,000.00"], ["RD$ 2,950.00"]], "the row of the second line has its price and what it is worth");
+  await page.fill(LINE_INPUT("quantity"), "2");
+  assert.deepEqual([row(), foot()], [["1,000.00", ["-", "1,000.00"]], [["-", "RD$ 2,950.00"]]], "Detalles");
+  await page.click("Siguiente");
+  assert.deepEqual([page.heading(), foot()], ["Condiciones", [["-", "RD$ 2,950.00"]]]);
+  await page.click("Siguiente");
+  assert.deepEqual([page.says(), foot(), sheet().at(-1)], [SAYS.checking, [["-", "RD$ 2,950.00"]], ["-", "RD$ 2,950.00"]], "the save runs, and nobody knows the new total yet");
+  save.release(undefined); await page.settle();
+});
+
+test("beside the form «-» keeps the room of each amount and every line of the sums stays, also after an answer that failed", async () => {
+  const page = await mount({ record: twoLines() });
+  const answer = { amounts: { subtotal: "4000.00", discount: "0.00", tax: "720.00", total: "4720.00" }, line_amounts: [{ id: "line-1", net: "3000.00", tax: "540.00", total: "3540.00" }, { id: "line-2", net: "1000.00", tax: "180.00", total: "1180.00" }], taxable: "4000.00", exempt: "0.00", tax_buckets: [{ indicator: 1, rate: "18", base: "4000.00", tax: "720.00" }] };
+  page.on("amounts", () => answer);
+  await page.editDraft(); await page.click("Siguiente");
+  await page.fill(LINE_INPUT("quantity"), "2"); await page.pass(0.5);
+  const rows = () => [...sums()].map(line => line.textContent);
+  assert.deepEqual([sheet(), rows()], [["1,500.00", "540.00", "3,000.00", "1,000.00", "180.00", "1,000.00", "4,000.00", "720.00", "RD$ 4,720.00"], ["Subtotal gravado4,000.00", "ITBIS 18%720.00", "TotalRD$ 4,720.00"]]);
+  const waiting = [["1,500.00", ["-", "540.00"], ["-", "3,000.00"], "1,000.00", ["-", "180.00"], ["-", "1,000.00"], ["-", "4,000.00"], ["-", "720.00"], ["-", "RD$ 4,720.00"]], ["Subtotal gravado-", "ITBIS 18%-", "Total-"]];
+  page.on("amounts", lost);
+  await page.fill(LINE_INPUT("quantity"), "3");
+  assert.deepEqual([sheet(), rows()], waiting, "what was typed changed");
+  await page.pass(0.5);
+  assert.deepEqual([sheet(), rows()], waiting, "the answer failed");
+  page.on("amounts", () => answer);
+  await page.fill(LINE_INPUT("quantity"), "2");
+  assert.deepEqual(sheet().at(-1), "RD$ 4,720.00", "the line that the held answer belongs to has its amounts again at once");
 });
 
 test("beside the form the invoice shows the line before ITBIS as the server gives it", async () => {
