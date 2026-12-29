@@ -76,7 +76,7 @@ export default function InvoicePaper({ paper, room = null, active, onEdit }: Inv
       <p className={`${styles.label} ${styles.narrow}`}>{word("editor_step_items")}</p>
       <div role="table" aria-label={word("editor_step_items")} className={styles.lines}>
         <div role="row" className={styles.columns}>{[word("description"), word("quantity"), word("price"), itbis, word("amount")].map(column => <span key={column} role="columnheader">{column}</span>)}</div>
-        {paper.lines.map(line => { const was = room?.lines.find(({ key }) => key === line.key); return <div key={line.key} role="row" className={styles.line}>
+        {paper.lines.map((line, at) => { const was = room?.lines[at]; return <div key={line.key} role="row" className={styles.line}>
           <div role="cell" className={styles.what}>
             <span>{line.exempt ? <abbr title={t("business.invoicing.exempt")}>E</abbr> : null}{typed(line.description, word("item_placeholder"))}</span>
             {line.discount === null ? null : <small>{word("discount")} {amount(line.discount)}</small>}
