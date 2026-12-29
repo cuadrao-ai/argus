@@ -2858,7 +2858,8 @@ It is the panel of the finished dossier. Its title has the status, and above the
 the lines that say what happened. The stage that the server names owns the status, the tab and
 the button: «Compartir factura» on a phone or «Descargar factura» on a computer, «Editar» for a
 rejected invoice, «Revisar» for one that turns out not to have been sent, and «Consultar estado»
-only when the automatic reads end without an answer. After the send those come at 5, 10, 15, 25,
+at once for «Sin respuesta», and for the others only when the automatic reads end without an
+answer. A tap while a read runs waits for that one. After the send those come at 5, 10, 15, 25,
 45 and 90 seconds. A phone reads the PDF when an issued invoice opens, so the tap can share it at
 once. A computer reads it only when asked.
 `DgiiAnswer` draws the reason of the DGII with its code, here and on Revisar.

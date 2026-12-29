@@ -15,9 +15,10 @@ function awaitsAnswer(record: SavedInvoice | null): boolean {
   if (!record || !countedSend(record)) return false;
   return record.stage === "processing" || record.stage === "uncertain" || filesHere(record) === false;
 }
+type ReadAnswer = SavedInvoice | "failed" | "refused";
 const endsReads = (error: unknown) => error instanceof InvoiceProblem && [401, 403, 404].includes(error.status);
 
-/** One read at a time, only while the page shows. After the last, the person asks with `check`. `checked` counts the checks of the person that ended. */
+/** One read at a time, only while the page shows. `check` is the person asking: it takes the answer of a read that already runs. `checked` counts the checks of the person that ended. */
 export function useInvoiceReads({ session, record, read, onRecord, onRefused, clock = systemClock }: {
   session: ReadsSession | null;
   record: SavedInvoice | null;
@@ -28,19 +29,23 @@ export function useInvoiceReads({ session, record, read, onRecord, onRefused, cl
 }) {
   const [ended, setEnded] = useState<ReadsSession | null>(null), [failed, setFailed] = useState<ReadsSession | null>(null);
   const [checking, setChecking] = useState<ReadsSession | null>(null), [checked, setChecked] = useState(0);
-  const live = useRef({ record, read, onRecord, onRefused }), reading = useRef<AbortSignal | null>(null), open = useRef<AbortSignal | null>(null);
+  const live = useRef({ record, read, onRecord, onRefused }), reading = useRef<{ signal: AbortSignal; answer: Promise<ReadAnswer> } | null>(null), asking = useRef<AbortSignal | null>(null), open = useRef<AbortSignal | null>(null);
   useEffect(() => { live.current = { record, read, onRecord, onRefused }; });
-  const readOnce = useCallback(async (id: string, signal: AbortSignal): Promise<SavedInvoice | "failed" | "refused"> => {
-    reading.current = signal;
-    try {
-      const next = await live.current.read(id, signal);
-      if (!signal.aborted) live.current.onRecord(next);
-      return next;
-    } catch (error) {
-      if (signal.aborted || !endsReads(error)) return "failed";
-      live.current.onRefused(error);
-      return "refused";
-    } finally { if (reading.current === signal) reading.current = null; }
+  const readOnce = useCallback((id: string, signal: AbortSignal) => {
+    const ask = async (): Promise<ReadAnswer> => {
+      try {
+        const next = await live.current.read(id, signal);
+        if (!signal.aborted) live.current.onRecord(next);
+        return next;
+      } catch (error) {
+        if (signal.aborted || !endsReads(error)) return "failed";
+        live.current.onRefused(error);
+        return "refused";
+      }
+    };
+    const answer = ask().finally(() => { if (reading.current?.signal === signal) reading.current = null; });
+    reading.current = { signal, answer };
+    return answer;
   }, []);
   useEffect(() => {
     if (!session || !awaitsAnswer(live.current.record)) return;
@@ -63,15 +68,16 @@ export function useInvoiceReads({ session, record, read, onRecord, onRefused, cl
     return () => {
       pending = false; clock.clearTimeout(timer); abort.abort(); document.removeEventListener("visibilitychange", tick);
       // A read that was cut short is not in flight for the next opening.
-      if (reading.current === abort.signal) reading.current = null;
+      if (reading.current?.signal === abort.signal) reading.current = null;
     };
   }, [session, clock, readOnce]);
   const check = useCallback(() => {
     const signal = open.current;
-    if (!session || !signal || signal.aborted || reading.current) return;
-    setFailed(null); setChecking(session);
-    void readOnce(session.id, signal).then(answer => {
+    if (!session || !signal || signal.aborted || asking.current === signal) return;
+    asking.current = signal; setFailed(null); setChecking(session);
+    void (reading.current?.answer ?? readOnce(session.id, signal)).then(answer => {
       if (signal.aborted) return;
+      asking.current = null;
       setChecking(null); setChecked(count => count + 1);
       if (answer === "failed" || answer === "refused") setFailed(session);
     });

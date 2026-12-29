@@ -63,7 +63,7 @@ export default function InvoiceRecordPanel({ record, business, issuer, may, read
   const FileIcon = files?.share ? Share : Download;
   const button = files ? <PanelButton busy={files.busy} onClick={files.share ?? (() => files.download("pdf"))}>{files.busy ? null : <FileIcon size={18} aria-hidden="true" />}{t(files.share ? "business.invoicing.share_invoice" : "business.invoicing.download_invoice")}</PanelButton>
     : may.prepare && (rejected || !sent && !record.operation) ? <PanelButton blocked={locked} onClick={onEdit}>{word(rejected ? "edit" : "editor_step_review")}</PanelButton>
-    : reads.ended ? <PanelButton busy={reads.checking} onClick={reads.check}>{word("check_status")}</PanelButton> : null;
+    : reads.ended || reads.reading && record.stage === "uncertain" ? <PanelButton busy={reads.checking} onClick={reads.check}>{word("check_status")}</PanelButton> : null;
   const more = files ? <ReceiptMoreMenu id="invoice-more" groups={[<Fragment key="files">
     {files.share ? <MenuItem icon={Download} label={t("business.invoicing.download_pdf")} onSelect={() => files.download("pdf")} /> : null}
     <MenuItem icon={FileCode2} label={t("business.invoicing.download_xml")} onSelect={() => files.download("xml")} />

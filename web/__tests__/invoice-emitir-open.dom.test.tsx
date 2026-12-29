@@ -103,7 +103,7 @@ test("a row that opens in another stage than the list says reads the list once, 
 test.each<[SendState, Partial<NonNullable<SavedInvoice["issuance"]>>, string, string[], string[]]>([
   ["sending", {}, "En proceso", ["Emitiendo…"], []],
   ["waiting", {}, "En proceso", [LINE.waiting], []],
-  ["unknown", {}, "Sin respuesta", [LINE.unknown], []],
+  ["unknown", {}, "Sin respuesta", [LINE.unknown], ["Consultar estado"]],
   ["accepted", {}, "Emitida", [], FILES],
   ["accepted", { artifacts_ready: false }, "Emitida", [LINE.files], []],
   ["accepted_conditional", { authority_reason: REASON }, "Emitida", ["Aceptada con observaciones", SAID], FILES],
@@ -143,7 +143,7 @@ test("the panel is called by the invoice and its number, and shows its state bes
 
 test.each<["waiting" | "unknown" | "accepted" | "rejected", Partial<NonNullable<SavedInvoice["issuance"]>>, string[], string[]]>([
   ["waiting", {}, ["Processing", "Sent to the DGII. Waiting for its answer."], []],
-  ["unknown", {}, ["No response", "We don't know yet whether the DGII received this invoice. Don't make another one for the same sale."], []],
+  ["unknown", {}, ["No response", "We don't know yet whether the DGII received this invoice. Don't make another one for the same sale."], ["Check status"]],
   ["accepted", { artifacts_ready: false }, ["Issued", "We don't have the invoice file yet."], []],
   ["accepted", {}, ["Issued"], ["More", "Download invoice"]],
   ["rejected", { authority_reason: REASON }, ["Rejected", "The DGII rejected this invoice. Edit it and issue it again. It will get a new number.", "The DGII says: “El RNC del comprador no es válido.” (code 1385)"], ["Edit"]],
@@ -247,16 +247,28 @@ test("while a save has no answer, «Editar» of a rejected invoice waits, and th
   assert.equal(page.editorOpen(), false);
 });
 
-test("an invoice that may be at the DGII never offers Editar or Emitir, only Consultar estado when the reads end", async () => {
+test("an invoice that may be at the DGII never offers Editar or Emitir, only Consultar estado, from the moment it opens", async () => {
   const page = await mount({ record: sentInvoice("unknown") });
   await page.openRow();
   const said = () => [...document.querySelectorAll('[data-testid="invoice-record"] [role="status"] p')].map(line => line.textContent);
-  assert.deepEqual([page.foot(), said()], [[], [LINE.unknown]]);
+  assert.deepEqual([page.foot(), said()], [["Consultar estado"], [LINE.unknown]]);
   for (const seconds of [5, 5, 10, 20, 45]) await page.pass(seconds);
   assert.deepEqual([page.foot(), page.green(), said()], [["Consultar estado"], ["Consultar estado"], [LINE.unknown]]);
   page.on("reconcile", lost);
   await page.click("Consultar estado");
   assert.deepEqual([page.badge(), said()], [["Sin respuesta", "caution"], [LINE.unknown, "No pudimos actualizar."]]);
+});
+
+test("a tap on «Consultar estado» while the app asks by itself waits for that answer, and asks nothing more", async () => {
+  const page = await mount({ record: sentInvoice("unknown") }), own = held();
+  page.on("reconcile", () => own.answer);
+  await page.openRow();
+  const asked = () => page.routes().filter(route => route === "reconcile").length;
+  assert.deepEqual([asked(), page.off("Consultar estado")], [1, [false]]);
+  await page.click("Consultar estado"); await page.click("Consultar estado");
+  assert.deepEqual([asked(), page.off("Consultar estado")], [1, [true]], "the button turns for the read that runs");
+  own.release(sentInvoice("accepted")); await page.settle();
+  assert.deepEqual([page.badge()?.[0], page.has("Consultar estado"), asked()], ["Emitida", false, 1]);
 });
 
 test("«Consultar estado» is off while it asks, and when nothing changed it comes back and the state is said again", async () => {
