@@ -175,6 +175,19 @@ class _PostgresTx:
             )
         ]
 
+    def events_dated(self, states: tuple[str, ...], day: str) -> list[ImportEvent]:
+        return [
+            _event(r)
+            for r in self._rows(
+                f"""select {_EVENT} from public.financial_import_events
+                where user_id = %s and state = any(%s) and {self._in_scope} and {listed_event()}
+                and (resolution #>> '{{business,facts,occurred_on,value}}' = %s
+                    or not (resolution ? 'business'))
+                order by created_at, id""",
+                (self._user, list(states), *self._scope_params, day),
+            )
+        ]
+
     def events_of(
         self, states: tuple[str, ...], event_ids: list[str], activity_ids: list[str]
     ) -> list[ImportEvent]:
