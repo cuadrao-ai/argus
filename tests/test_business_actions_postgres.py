@@ -937,6 +937,7 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
     documents = SimpleNamespace(
         hub=hub, business_receipt_consent=None, receipt_reads=lambda **kwargs: {}
     )
+    documents.on_connection = lambda db, recovers: documents
     app = FastAPI()
     app.state.financial_accounts_pool = service.authority.pool
     app.include_router(router)

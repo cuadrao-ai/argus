@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.config import (
     SOURCE_MEDIA_TYPES,
     load_document_extraction_settings,
 )
+from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
@@ -41,7 +42,11 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.store import CaptureHook
 from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES, receipt_ids
-from argus.domain.ingestion.reconcile.model import ReconcileError, StaleEvent
+from argus.domain.ingestion.reconcile.model import (
+    ImportEvent,
+    ReconcileError,
+    StaleEvent,
+)
 from argus.domain.ingestion.reconcile.recording import DEFAULT_ZONE
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.recording.errors import IdempotencyConflict
@@ -71,6 +76,16 @@ class BusinessError(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+@dataclass(frozen=True)
+class ReceiptRows:
+    """The stored rows every receipt of a Business was composed from."""
+
+    #: Every listed import event of the Business, by id.
+    events: Mapping[str, ImportEvent]
+    #: Each upload's stored draft by upload id. A read with no draft yet has none.
+    drafts: Mapping[str, DocumentDraft]
 
 
 class BusinessService:
@@ -144,17 +159,20 @@ class BusinessService:
         scope: BusinessScope,
         supporting: frozenset[str] | None = None,
         ids: Sequence[str] | None = None,
+        documents: DocumentsService | None = None,
     ) -> list[SourceConnection]:
         """The Business's live uploads that are receipts, or those of ``ids``.
         A supporting file is not one: only its record's dossier lists it.
         ``supporting`` are the supporting files when the caller already read
-        them."""
+        them. ``documents`` reads them when it is not the service's own."""
 
         if supporting is None:
             supporting = self._supporting(ids)
+        if documents is None:
+            documents = self.documents
         return [
             connection
-            for connection in self.documents.hub.connections.list(
+            for connection in documents.hub.connections.list(
                 user_id=scope.person_id, scope=scope.owner, ids=ids
             )
             if connection.source == "statement"
@@ -187,47 +205,68 @@ class BusinessService:
         self, scope: BusinessScope, ids: Sequence[str] | None = None
     ) -> list[Receipt]:
         """Every receipt of the Business, or only those of ``ids``, read
-        together whatever their number."""
+        together whatever their number. Each has its summary and no detail:
+        ``receipt`` reads one in full."""
 
+        return self._read(scope, ids)[0]
+
+    def stored_receipts(self, scope: BusinessScope) -> tuple[list[Receipt], ReceiptRows]:
+        """Every receipt of the Business beside the stored rows it was
+        composed from."""
+
+        return self._read(scope, None)
+
+    def _read(
+        self, scope: BusinessScope, ids: Sequence[str] | None
+    ) -> tuple[list[Receipt], ReceiptRows]:
         from argus.domain.business.transactions import one_read
 
         person = scope.person_id
-        with one_read(self.imports.store):
-            events = self.imports.receipt_events(
+        with one_read(self.imports.store) as tx:
+            # Every row of the receipts comes from the one snapshot.
+            documents = (
+                self.documents
+                if tx is None
+                else self.documents.on_connection(tx.connection, recovers=False)
+            )
+            views, events = self.imports.receipt_events(
                 user_id=person,
                 states=RECEIPT_EVENT_STATES,
                 scope=scope.owner,
                 connection_ids=ids,
             )
             supporting = self._supporting(ids)
-        reads = self.documents.receipt_reads(
-            user_id=person,
-            connections=self.uploads(scope, supporting, ids),
-            scope=scope.owner,
-        )
+            reads = documents.receipt_reads(
+                user_id=person,
+                connections=self.uploads(scope, supporting, ids, documents),
+                scope=scope.owner,
+            )
         found = [
             compose(
                 read.draft,
                 read.batch,
-                events,
+                views,
                 read_pending=read.read_pending,
             )
             for receipt_id, read in reads.items()
         ]
-        return sorted(found, key=lambda item: item.draft.created_at, reverse=True)
+        return sorted(found, key=lambda item: item.draft.created_at, reverse=True), ReceiptRows(
+            {event.id: event for event in events},
+            {receipt_id: read.draft for receipt_id, read in reads.items() if read.stored},
+        )
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
         from argus.domain.business.transactions import one_read
 
         with one_read(self.imports.store):
             self._require_receipt(receipt_id)
-            events = self.imports.receipt_events(
+            views, _ = self.imports.receipt_events(
                 user_id=scope.person_id,
                 states=RECEIPT_EVENT_STATES,
                 scope=scope.owner,
                 connection_ids=[receipt_id],
             )
-        return self._compose(scope, receipt_id, events)
+        return self._compose(scope, receipt_id, views)
 
     def _compose(
         self,
@@ -586,11 +625,9 @@ class BusinessService:
         }
 
     def updates(
-        self, scope: BusinessScope, views: Mapping[str, dict[str, Any]]
+        self, scope: BusinessScope, receipts: list[Receipt], views: Mapping[str, dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        return updates(
-            self.receipts(scope), ledger.recorded_at(self._activities(scope)), views
-        )
+        return updates(receipts, ledger.recorded_at(self._activities(scope)), views)
 
     def inbox(self, scope: BusinessScope) -> list[Receipt]:
         return [r for r in self.receipts(scope) if r.status not in CLOSED]

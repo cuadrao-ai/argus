@@ -2,8 +2,10 @@
 were batched: one read of each receipt's connection, draft and read, one
 observations query per import event, one sender lookup per draft, the receipts
 read twice for the month close, the canonical activity read twice for the
-overview, and every RNC asked again for each line of the month close.
+overview, every reader under a whole-Business read reading its own stored
+rows, and the receipts read before the transaction their summaries share.
 ``old_path`` swaps them in so a test compares both answers on the same data.
+``whole_reads`` swaps in only the list read that loaded every reading whole.
 Delete this module once that proof is no longer wanted."""
 
 from __future__ import annotations
@@ -17,13 +19,19 @@ import pytest
 from argus.api import business_drafts, business_receipt_activity
 from argus.api.business_drafts import _with_records, receipt_summaries
 from argus.api.routers import business as business_router
-from argus.domain.business import ledger, month_close_store
+from argus.domain.business import ledger
 from argus.domain.business.actions import listos
 from argus.domain.business.bandeja_group import listo_reason
 from argus.domain.business.contracts.facts import personal_mark_admits
 from argus.domain.business.receipts import Receipt, compose, read_date
 from argus.domain.business.service import BusinessService
+from argus.domain.business.transactions import one_read
+from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import DocumentServiceError
+from argus.domain.ingestion.documents.store_postgres import (
+    PostgresDocumentStore,
+    reading_sql,
+)
 from argus.domain.ingestion.email_intake import sender_policy
 from argus.domain.ingestion.email_intake.alignment import bare_address
 from argus.domain.ingestion.email_intake.routing import verdict_readable
@@ -215,6 +223,55 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
     return data
 
 
+def _summaries_and(context, also):  # noqa: ANN001, ANN202
+    receipts, rows = context.service.stored_receipts(context.scope)
+    with one_read(context.service.imports.store):
+        return business_drafts._summaries(context, receipts, rows, "all"), also()
+
+
+def _whole_reads(self, *, user_id, connection_ids):  # noqa: ANN001, ANN202
+    if not connection_ids:
+        return {}
+    with self._pool.connection() as connection:
+        rows = connection.execute(
+            f"select d.connection_id::text,d.draft,{reading_sql()} from public.financial_document_extractions d"
+            " join public.financial_source_connections c on c.id=d.connection_id"
+            " where d.user_id=%s and d.connection_id=any(%s::uuid[]) and c.user_id=%s"
+            " and c.source='statement' and c.status <> 'disconnected'",
+            (user_id, list(connection_ids), user_id),
+        ).fetchall()
+    return {
+        connection_id: (
+            DocumentDraft.model_validate(draft) if draft is not None else None,
+            ExtractionBatch.model_validate(batch) if batch is not None else None,
+        )
+        for connection_id, draft, batch in rows
+    }
+
+
+@contextmanager
+def whole_reads():
+    """A read of the whole Business loads every upload's whole reading, in
+    one statement as now."""
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(PostgresDocumentStore, "listed_reads", _whole_reads)
+        yield
+
+
+@contextmanager
+def each_reads_its_own():
+    """A whole-Business read hands no stored rows down, so every reader under
+    it reads its own."""
+
+    loaded = BusinessService.stored_receipts
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            BusinessService, "stored_receipts", lambda self, scope: (loaded(self, scope)[0], None)
+        )
+        yield
+
+
 @contextmanager
 def old_path():  # noqa: ANN201
     """Every read this module holds stands in for its batched one."""
@@ -222,10 +279,13 @@ def old_path():  # noqa: ANN201
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(ReconciliationService, "list", _imports_list)
         patch.setattr(BusinessService, "receipts", _receipts)
+        patch.setattr(
+            BusinessService, "stored_receipts", lambda self, scope: (_receipts(self, scope), None)
+        )
         patch.setattr(BusinessService, "overview", _overview)
         patch.setattr(listos, "_with_senders", _with_senders)
-        patch.setattr(month_close_store, "cache", lambda lookup: lookup)
         patch.setattr(business_receipt_activity, "bandeja_days", _bandeja_days)
+        patch.setattr(business_drafts, "summaries_and", _summaries_and)
         patch.setattr(business_drafts, "overview_with_drafts", _overview_with_drafts)
         patch.setattr(business_router, "overview_with_drafts", _overview_with_drafts)
         yield

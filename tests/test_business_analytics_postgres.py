@@ -219,7 +219,7 @@ def test_a_reread_replaces_the_approval_group(actions, sent, first, last):  # no
     )
     try:
         with transaction(service.authority, read_context, "prepare") as tx:
-            row = service._attachment_row(tx, connection_id)
+            row = service._attachment_row(tx, connection_id, "d.draft,d.batch")
             assert tx.imports.event(str(draft_id)).resolution["read_group"] == first
             document = DocumentDraft.model_validate(row["draft"])
             reread = mutations.prepare_attachment(

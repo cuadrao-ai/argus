@@ -15,6 +15,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import ExistingDraft
 from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.business.document_type import (
+    PRINTED_PARTIES,
     Party,
     buyer_tax_id,
     issuer_tax_id,
@@ -28,6 +29,19 @@ from argus.domain.business.fiscal_identity import (
 )
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.models import ExtractionBatch
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
+
+#: What the recheck reads of a Business draft, beside its fiscal facts.
+_READ = ("document_type", "document_type_detected", "dgii_qr")
+_OPEN_DRAFTS = (
+    f"select id::text as id,version,resolution->'{PRINTED_PARTIES}' as {PRINTED_PARTIES},"
+    + "".join(f"resolution#>'{{business,{name}}}' as {name}," for name in _READ)
+    + "resolution#>'{business,facts,fiscal}' as fiscal"
+    " from public.financial_import_events"
+    " where user_id=%s and owner_space_id=%s and state='open'"
+    f" and resolution ? 'business' and {listed_event()}"
+    " order by created_at,id"
+)
 
 
 def recheck_open_drafts(tx: ActionTransaction) -> int:
@@ -44,11 +58,13 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
     own_digits = normalized_taxpayer_id(own)
     moved = 0
     actor = tx.authorization.provenance.model_copy(update={"actor_kind": "extractor"})
-    for event in tx.imports.events(("open",)):
-        saved = event.resolution.get("business")
-        if saved is None:
-            continue
-        resolution = BusinessResolution.model_validate(saved)
+    for draft in tx.rows(_OPEN_DRAFTS, (tx.context.owner_id, tx.context.actor.space_id)):
+        resolution = BusinessResolution.model_validate(
+            {
+                **{name: draft[name] for name in _READ if draft[name] is not None},
+                "facts": {"fiscal": draft["fiscal"]},
+            }
+        )
         if resolution.document_type == "venta":
             continue
         fiscal = resolution.facts.fiscal
@@ -58,8 +74,8 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         document_type = resolution.document_type
         if resolution.document_type_detected:
             issuer, buyer = (
-                saved_parties(event.resolution)
-                or _newest_printed(tx, event.id)
+                saved_parties(draft)
+                or _newest_printed(tx, draft["id"])
                 or (Party(tax_id=read_rnc), Party())
             )
             document_type, _ = resolved_document_type(
@@ -84,14 +100,14 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
             for row in tx.rows(
                 "select source_id from public.business_draft_sources"
                 " where space_id=%s and draft_id=%s order by source_id",
-                (tx.context.actor.space_id, event.id),
+                (tx.context.actor.space_id, draft["id"]),
             )
         )
         try:
             with tx.connection.transaction():
                 written = mutations.revise(
                     tx,
-                    ExistingDraft(draft_id=event.id, version=event.version),
+                    ExistingDraft(draft_id=draft["id"], version=draft["version"]),
                     None,
                     source_ids,
                     actor,
@@ -102,16 +118,16 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         except ActionError as error:
             logger.warning(
                 "business_document_type_recheck_refused draft_id={} code={}",
-                event.id,
+                draft["id"],
                 error.code,
             )
             continue
-        if written.version == event.version:
+        if written.version == draft["version"]:
             continue
         moved += sale
         logger.info(
             "business_document_type_rechecked draft_id={} type={}",
-            event.id,
+            draft["id"],
             document_type,
         )
     return moved

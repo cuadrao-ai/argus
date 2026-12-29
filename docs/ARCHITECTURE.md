@@ -1634,9 +1634,16 @@ on another server connection.
   in one statement. `shared_reading`
   holds one read transaction that every `reading` of the same Business inside
   it joins. The receipt list, one receipt and the overview read their views
-  in one. Nothing inside it borrows a second connection, and a `transaction`
-  inside it raises (#2633).
-  `tests/test_business_one_read_postgres.py` proves the answers stay the same.
+  in one. A read of the Business's receipts takes its stored rows in one too:
+  the uploads, their listed reads and the reading setting are read on its
+  connection, lent by `DocumentsService.on_connection`. The receipt list, the
+  counts, the overview and the Bandeja days of the month close read those
+  rows and their views in the same one, so every row of an answer is from one
+  moment (#3098). Nothing inside it borrows a second connection, and a
+  `transaction` inside it raises (#2633).
+  `tests/test_business_one_read_postgres.py` proves the answers stay the same,
+  and `tests/test_business_one_snapshot_postgres.py` runs each read on a pool
+  of one connection.
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only
   transaction that sets its own statement timeout, because the pooler drops a

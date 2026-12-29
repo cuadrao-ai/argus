@@ -50,7 +50,7 @@ def checked(monkeypatch):
         draft=draft.model_dump(mode="json"),
         preparation_binding=binding.model_dump(mode="json"),
         source_path=None,
-        source_bytes=data,
+        inline_sha256=digest,
         source_sha256=None,
         lease_holder="holder",
         lease_until=now + timedelta(minutes=1),
@@ -97,9 +97,9 @@ def test_changed_authority_refused(checked, changed):
 def test_changed_evidence_or_attempt_refused(checked, changed):
     service, tx, binding, row = checked
     if changed == "bytes":
-        row["source_bytes"] = b"other receipt"
+        row["inline_sha256"] = sha256(b"other receipt").hexdigest()
     elif changed == "missing":
-        row["source_bytes"] = None
+        row["inline_sha256"] = None
     elif changed == "digest":
         row["source_sha256"] = "f" * 64
     elif changed == "consent":

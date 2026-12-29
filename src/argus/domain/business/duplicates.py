@@ -224,7 +224,8 @@ def flag_receipt_duplicates(
         return ()
     found = _new_repeats(
         tx, event,
-        tx.events(OPEN_OR_RECORDED), source_signature, symmetric=symmetric,
+        tx.events_dated(OPEN_OR_RECORDED, key[DUPLICATE_FIELDS.index("occurred_on")]),
+        source_signature, symmetric=symmetric,
         matches=lambda other: event_key(other, tx.observations) == key,
     )
     if not found:

@@ -31,6 +31,11 @@ class ImportTx(Protocol):
     def event(self, event_id: str) -> ImportEvent: ...
     def nearby(self, start: date, end: date) -> list[ImportEvent]: ...
     def events(self, states: tuple[str, ...]) -> list[ImportEvent]: ...
+    def events_dated(self, states: tuple[str, ...], day: str) -> list[ImportEvent]:
+        """The events in ``states`` whose Business draft stores ``day`` as its
+        date, and the ones with no Business draft, whose date is in their
+        observations."""
+
     def receipt_events(
         self, states: tuple[str, ...], connection_ids: Sequence[str]
     ) -> list[ImportEvent]: ...
@@ -110,6 +115,14 @@ class _MemoryTx:
             e for e in self._s.events.values() if self._mine(e) and e.state in states
         ]
         return sorted(found, key=lambda e: (e.created_at, e.id))
+
+    def events_dated(self, states: tuple[str, ...], day: str) -> list[ImportEvent]:
+        return [
+            e
+            for e in self.events(states)
+            if (draft := e.resolution.get("business")) is None
+            or draft.get("facts", {}).get("occurred_on", {}).get("value") == day
+        ]
 
     def receipt_events(
         self, states: tuple[str, ...], connection_ids: Sequence[str]

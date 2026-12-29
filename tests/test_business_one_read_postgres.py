@@ -37,23 +37,22 @@ rig = statements.rig
 
 #: The most statements each read may send under production's switches. Before
 #: each fact was read once: overview 57, receipts 44, month-close 80, setup 18,
-#: receipt-activity 43, receipt 39, workspace 14. The month close still asks
-#: the DGII register once for each supplier, so its ceiling holds this seed's.
+#: receipt-activity 43, receipt 39, workspace 14.
 CEILINGS = {
-    "GET /business/overview": 45,
-    "GET /business/receipts inbox": 38,
-    "GET /business/receipts all": 38,
-    "POST /business/reports/query": 25,
-    "POST /business/reports/export/preview": 41,
+    "GET /business/overview": 42,
+    "GET /business/receipts inbox": 35,
+    "GET /business/receipts all": 35,
+    "POST /business/reports/query": 23,
+    "POST /business/reports/export/preview": 38,
     "GET /business/workspace": 13,
     "GET /business/spaces": 5,
     "GET /business/captures": 7,
-    "GET /business/month-close": 55,
+    "GET /business/month-close": 40,
     "GET /business/setup": 15,
-    "GET /business/receipt-activity": 37,
+    "GET /business/receipt-activity": 34,
     "GET /business/notifications": 3,
     "GET /business/receipts/{id}": 36,
-    "GET /business/drafts/{id}/dossier": 55,
+    "GET /business/drafts/{id}/dossier": 47,
 }
 #: Email receiving is off in production: these routes refuse and read nothing.
 OFF = ("GET /business/email", "GET /business/email/deliveries")
