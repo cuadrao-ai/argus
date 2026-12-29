@@ -319,10 +319,12 @@ test("what a tap opens comes into view, and without motion for who asks for none
   assert.deepEqual(seen, ["invoice-line-1-options nearest smooth", "listbox nearest auto"]);
 });
 
-test("the most lines and letters that the server takes, and no more", async () => {
-  await editing(Array.from({ length: limits.invoice.lines }, (_, at) => item(at + 1)));
-  const add = [...form()?.querySelectorAll("button") ?? []].find(button => button.textContent === ADD);
-  assert.deepEqual([folded().length, add?.disabled, input("description")?.maxLength], [limits.invoice.lines - 1, true, limits.line.description]);
+test("the most lines and letters that the server takes, and no more: the button that adds a line says why it is off", async () => {
+  const page = await editing(Array.from({ length: limits.invoice.lines }, (_, at) => item(at + 1)));
+  const add = () => [...form()?.querySelectorAll("button") ?? []].find(button => button.textContent === ADD);
+  assert.deepEqual([folded().length, add()?.disabled, noteOf(add()), input("description")?.maxLength], [limits.invoice.lines - 1, true, "Usa de 1 a 50 conceptos.", limits.line.description]);
+  await page.click("Quitar Servicio mensual");
+  assert.deepEqual([folded().length, add()?.disabled, noteOf(add()), page.has("Usa de 1 a 50 conceptos.")], [limits.invoice.lines - 2, false, "", false]);
 });
 
 test("a draft without lines opens and asks for the first one", async () => {
