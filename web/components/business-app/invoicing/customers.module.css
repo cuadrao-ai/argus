@@ -7,6 +7,11 @@
 .facts > div { display:flex; justify-content:space-between; gap:16px; padding:9px 0; font-size:15px; line-height:22px; }
 .facts dt { flex-shrink:0; color:var(--muted); }
 .facts dd { min-width:0; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+/* Under 360px a phone or an email has no room beside its label, and would break in the middle. */
+@media (max-width:359px) {
+  .facts > div { flex-direction:column; gap:2px; }
+  .facts dd { text-align:left; }
+}
 .facts ~ * { margin-top:20px; }
 .form { display:flex; flex-direction:column; gap:18px; }
 .form input[inputmode] { font-variant-numeric:tabular-nums; }
