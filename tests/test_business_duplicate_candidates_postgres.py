@@ -4,6 +4,7 @@ hold, and what both reads cost is printed before and after."""
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Callable, Iterator
 from statistics import median
 from time import perf_counter
@@ -164,6 +165,27 @@ def hops() -> Iterator[tuple[MeteredDatabase, DistantDatabase]]:
         distant.close()
 
 
+def _timed(reads: dict[str, Callable[[], None]]) -> dict[str, list[float]]:
+    """Each read's times in ms: every read once a round, the rounds in
+    alternating order. Python's collector is off meanwhile: one sweep of the
+    whole test process takes longer than any read timed here."""
+
+    taken: dict[str, list[float]] = {name: [] for name in reads}
+    rounds = [list(reads.items()), list(reversed(reads.items()))]
+    gc.collect()
+    gc.disable()
+    try:
+        for sample in range(WARM_UP + SAMPLES):
+            for name, read in rounds[sample % 2]:
+                started = perf_counter()
+                read()
+                if sample >= WARM_UP:
+                    taken[name].append((perf_counter() - started) * 1000)
+    finally:
+        gc.enable()
+    return taken
+
+
 def _span(taken: list[float]) -> str:
     return f"{median(taken):.1f} ({min(taken):.1f} to {max(taken):.1f})"
 
@@ -197,14 +219,7 @@ def test_what_the_two_reads_cost_before_and_after(business, faker, hops, capsys)
                 reads = _reads(timed, context, fresh, size)
                 for distance in (0, DISTANCE_MS):
                     distant.delay = distance / 1000
-                    taken: dict[str, list[float]] = {name: [] for name in reads}
-                    for sample in range(WARM_UP + SAMPLES):
-                        for name, read in reads.items():
-                            started = perf_counter()
-                            read()
-                            if sample >= WARM_UP:
-                                taken[name].append((perf_counter() - started) * 1000)
-                    times[distance] = taken
+                    times[distance] = _timed(reads)
                 distant.delay = 0.0
             for name, sent in sizes.items():
                 lines.append(
@@ -220,6 +235,6 @@ def test_what_the_two_reads_cost_before_and_after(business, faker, hops, capsys)
     with capsys.disabled():
         print(
             f"\n== two reads before and after: median ms (lowest to highest) of {SAMPLES}"
-            f" samples a side, taken in turn after {WARM_UP} warm-ups =="
+            f" samples a side, taken in turn after {WARM_UP} warm-ups, the collector off =="
         )
         print("\n".join(lines))
