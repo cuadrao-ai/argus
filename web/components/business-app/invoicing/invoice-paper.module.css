@@ -26,14 +26,14 @@
 .what > span { grid-row:1; }
 .count { grid-area:2 / 1 / auto / -1; }
 .what small { grid-area:3 / 1 / auto / -1; }
-.net { grid-area:1 / 2; }
+.net { grid-area:1 / 2; text-align:right; }
 .count [data-unknown] { display:none; }
 .what abbr { margin-right:7px; font-weight:600; text-decoration:none; cursor:help; }
 
 .totals { margin-top:13px; }
 .totals > div { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:16px; padding:5px 0; }
 .totals dt { font-size:inherit; line-height:inherit; }
-.totals dd { margin-left:auto; }
+.totals dd { margin-left:auto; text-align:right; }
 .totals .total { margin-top:6px; padding-top:12px; border-top:1px solid var(--surface-divider); font-size:19px; font-weight:600; letter-spacing:-.01em; }
 .totals .total dt { color:inherit; }
 .totals .total:first-child { margin-top:0; padding-top:0; border-top:0; }

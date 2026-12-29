@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { useFieldChecks, type FieldRules } from "@/components/ui/FormField";
-import { UNKNOWN_VALUE } from "../business-format";
 import { secondaryButtonClass } from "../business-ui";
-import { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceAmount, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceLineFields from "./InvoiceLineFields";
 import InvoiceNote from "./InvoiceNote";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
@@ -28,6 +27,8 @@ type StepProps = {
   included: boolean;
   /** What a line is worth before its ITBIS. Null while nobody knows. */
   netOf: (item: InvoiceItem) => number | string | null;
+  /** What it was worth the last time that it showed, while nobody knows what it is worth now. */
+  netBefore?: (item: InvoiceItem) => string | null;
   /** What is wrong with the value that a field still holds, by the name that the server gives to it. */
   reported: (path: string) => string | null;
   onOpen: (id: string) => void;
@@ -37,7 +38,7 @@ type StepProps = {
 };
 
 /** Step 2 of Crear factura: one line at a time, and the finished ones folded. */
-export default function InvoiceLinesStep({ id, items, currency, open, locked, included, netOf, reported, onOpen, onItems, onKind, onNext }: StepProps) {
+export default function InvoiceLinesStep({ id, items, currency, open, locked, included, netOf, netBefore, reported, onOpen, onItems, onKind, onNext }: StepProps) {
   const { word, t, locale } = useInvoiceWords(), form = useRef<HTMLFormElement>(null), focusOn = useFocusNext();
   const refused = (line: string, field: string) => reported(linePath(line, field)) ?? (field === "tax_treatment" ? reported(linePath(line, "tax")) : null);
   const values: Record<string, string> = {}, rules: FieldRules<string> = {};
@@ -76,7 +77,7 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
     <div>
       {items.map((item, index) => {
         const name = item.description.trim() || word("item_unnamed", { number: index + 1 });
-        if (item.id !== open) return <FoldedLine key={item.id} item={item} name={name} currency={currency} net={netOf(item)} onOpen={() => show(item.id, controlId(linePath(item.id, "description")))} />;
+        if (item.id !== open) return <FoldedLine key={item.id} item={item} name={name} currency={currency} net={netOf(item)} was={netBefore?.(item) ?? null} onOpen={() => show(item.id, controlId(linePath(item.id, "description")))} />;
         return <InvoiceLineFields key={item.id} item={item} name={name} currency={currency} locked={locked} included={included} options={options} attempt={checks.attempt} errorOf={field => errorOf(item.id, field)} onLeave={field => checks.blur(linePath(item.id, field))}
           onChange={patch => change(item.id, patch)} onKind={kind => { if (locked) return; change(item.id, { classification: kind }); onKind(kind); }} onOptions={setOptions} onRemove={items.length > 1 ? () => remove(index) : null} />;
       })}
@@ -86,11 +87,10 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
   </form>;
 }
 
-function FoldedLine({ item, name, currency, net, onOpen }: { item: InvoiceItem; name: string; currency: string; net: number | string | null; onOpen: () => void }) {
-  const { word, t } = useInvoiceWords(), price = hundredths(item.price);
-  const money = (amount: number | string | null) => amount === null ? UNKNOWN_VALUE : <InvoiceMoney amount={amount} currency={currency} numberOnly />;
+function FoldedLine({ item, name, currency, net, was, onOpen }: { item: InvoiceItem; name: string; currency: string; net: number | string | null; was: string | null; onOpen: () => void }) {
+  const { word, t } = useInvoiceWords();
   return <button type="button" className={styles.folded} aria-expanded={false} onClick={onOpen}>
-    <span className={styles.two}><b><span className="sr-only">{word("edit")} </span>{name}</b><small>{quantityText(t, item.quantity, printedUnit(item))} × {money(price)}</small></span>
-    <span>{money(net)}</span><ChevronDown size={18} aria-hidden="true" />
+    <span className={styles.two}><b><span className="sr-only">{word("edit")} </span>{name}</b><small>{quantityText(t, item.quantity, printedUnit(item))} × <InvoiceAmount amount={hundredths(item.price)} currency={currency} numberOnly /></small></span>
+    <span className="text-right"><InvoiceAmount amount={net} was={was} currency={currency} numberOnly /></span><ChevronDown size={18} aria-hidden="true" />
   </button>;
 }

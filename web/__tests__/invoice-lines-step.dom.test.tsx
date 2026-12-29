@@ -110,7 +110,7 @@ test("a finished line folds to one row, and the next one starts with its kind, i
   const page = await editing([{ ...OIL, id: "line-1", quantity: "3", tax: "16" }]);
   page.on("amounts", () => ({ amounts: { subtotal: "1800.00", discount: "0.00", tax: "288.00", total: "2088.00" }, line_amounts: [{ id: "line-1", net: "1800.00", tax: "288.00", total: "2088.00" }] }));
   await page.fill(LINE_INPUT("quantity"), "4"); await page.pass(0.5);
-  await page.click("Producto · Litro · ITBIS 16%"); await page.click(ADD);
+  await page.click("Producto · Litro · ITBIS 16%"); await page.click(ADD); await page.pass(0.5);
   assert.deepEqual([folded(), values(), chip()?.textContent, chip()?.getAttribute("aria-expanded"), focusIn()], [["Editar Aceite de motor4 litros × 450.001,800.00"], ["", "1", ""], "Producto · ITBIS 16%", "false", "description"]);
   assert.deepEqual(["description", "price"].map(field => noteOf(input(field))), ["", ""], "a new line says nothing before somebody asks");
 });

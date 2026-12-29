@@ -5,6 +5,10 @@
   .workspace { margin-top:-24px; }
   :global(body):has(.workspace) :global(.workspace-bar-fade) { height:calc(var(--workspace-bar,5rem) + 8px); }
 }
+/* «-» in the room of the amount that was there before it. */
+.room { display:inline-grid; white-space:nowrap; }
+.room::before { content:attr(data-room); grid-area:1 / 1; visibility:hidden; }
+.room > span { grid-area:1 / 1; }
 .previewNote,.muted { color:color-mix(in srgb,var(--fg) 65%,transparent); font-size:14px; line-height:1.5; }
 .previewNote { margin-top:16px; }
 .toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px; }

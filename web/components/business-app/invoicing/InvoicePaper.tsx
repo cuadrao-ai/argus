@@ -7,14 +7,14 @@ import { useBusiness } from "../BusinessWorkspace";
 import { formatBusinessName, formatDay, UNKNOWN_VALUE } from "../business-format";
 import { FOCUS_RING } from "../foundation/presentation";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
 import type { Paper } from "./invoice-paper";
 import styles from "./invoice-paper.module.css";
 import { quantityText } from "./invoice-units";
 
 type PaperPart = "customer" | "items" | "terms";
-/** `active` is what a person works on now, marked with green corners. With `onEdit` each part has its pencil. */
-export type InvoicePaperProps = { paper: Paper; active?: PaperPart | "review"; onEdit?: (part: PaperPart) => void };
+/** `active` is what a person works on now, marked with green corners. With `onEdit` each part has its pencil. `room` is the same sheet with the amounts that showed last, given only while `paper` has none: «-» takes their place. */
+export type InvoicePaperProps = { paper: Paper; room?: Paper | null; active?: PaperPart | "review"; onEdit?: (part: PaperPart) => void };
 
 /** The columns have room for amounts below this one. With a longer amount every line is written as on a phone, at any width. */
 const TOO_LONG_FOR_COLUMNS = 10_000_000;
@@ -30,18 +30,19 @@ function Text({ title, text }: { title: string; text: string }) {
 }
 
 /** An invoice as a sheet: the live copy beside the form, the review and the open invoice. It draws `paper` and calculates nothing. */
-export default function InvoicePaper({ paper, active, onEdit }: InvoicePaperProps) {
+export default function InvoicePaper({ paper, room = null, active, onEdit }: InvoicePaperProps) {
   const { word, t, locale } = useInvoiceWords(), { chosen } = useBusiness();
   const { seller, buyer, verification } = paper;
   const name = formatBusinessName(seller.name, t("business.overview.title")), itbis = t("business.terms.itbis");
-  const amount = (value: string | null) => value === null ? UNKNOWN_VALUE : <InvoiceMoney numberOnly amount={value} currency={paper.currency} />;
+  const amount = (value: string | null, was: string | null = null) => <InvoiceAmount numberOnly amount={value} was={was} currency={paper.currency} />;
   const typed = (text: string, example: string) => text.trim() ? text : <span className={styles.faint}>{example}</span>;
   const taxId = (value: string) => { const kind = domesticTaxIdKind(value); return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value; };
   const part = (id: PaperPart) => ({ className: styles.part, "data-part": id, "data-active": active === id || undefined });
   const pencil = (id: PaperPart, label: string) => onEdit ? <button type="button" aria-label={label} className={`${styles.pencil} rounded-full ${FOCUS_RING}`} onClick={() => onEdit(id)}><Pencil size={17} aria-hidden="true" /></button> : null;
+  const summed = room ?? paper;
   const subtotals = [
-    { label: t("business.invoicing.subtotal_taxable"), value: paper.taxable }, { label: t("business.invoicing.subtotal_exempt"), value: paper.exempt },
-    ...paper.taxes.map(({ rate, tax }) => ({ label: `${itbis} ${rate}%`, value: tax })),
+    { label: t("business.invoicing.subtotal_taxable"), value: summed.taxable }, { label: t("business.invoicing.subtotal_exempt"), value: summed.exempt },
+    ...summed.taxes.map(({ rate, tax }) => ({ label: `${itbis} ${rate}%`, value: tax })),
   ];
 
   return <article className={`${styles.sheet} rounded-surface`} aria-label={word("invoice")} data-testid="invoice-paper" data-active={active === "review" || undefined}>
@@ -71,26 +72,26 @@ export default function InvoicePaper({ paper, active, onEdit }: InvoicePaperProp
         {pencil("terms", t("business.invoicing.edit_terms"))}
       </section>
     </div>
-    <section {...part("items")} data-columns={paper.lines.every(line => Number(line.net) < TOO_LONG_FOR_COLUMNS) || undefined}>
+    <section {...part("items")} data-columns={summed.lines.every(line => Number(line.net) < TOO_LONG_FOR_COLUMNS) || undefined}>
       <p className={`${styles.label} ${styles.narrow}`}>{word("editor_step_items")}</p>
       <div role="table" aria-label={word("editor_step_items")} className={styles.lines}>
         <div role="row" className={styles.columns}>{[word("description"), word("quantity"), word("price"), itbis, word("amount")].map(column => <span key={column} role="columnheader">{column}</span>)}</div>
-        {paper.lines.map(line => <div key={line.key} role="row" className={styles.line}>
+        {paper.lines.map(line => { const was = room?.lines.find(({ key }) => key === line.key); return <div key={line.key} role="row" className={styles.line}>
           <div role="cell" className={styles.what}>
             <span>{line.exempt ? <abbr title={t("business.invoicing.exempt")}>E</abbr> : null}{typed(line.description, word("item_placeholder"))}</span>
             {line.discount === null ? null : <small>{word("discount")} {amount(line.discount)}</small>}
           </div>
           <div className={styles.count}>
             <span role="cell">{quantityText(t, line.quantity, line.unit)}</span><span className={styles.narrow}> × </span><span role="cell">{amount(line.price)}</span>
-            <span role="cell" data-unknown={line.tax === null || undefined}><span className={styles.narrow}> · {itbis}{"\u00a0"}</span>{amount(line.tax)}</span>
+            <span role="cell" data-unknown={(line.tax ?? was?.tax ?? null) === null || undefined}><span className={styles.narrow}> · {itbis}{"\u00a0"}</span>{amount(line.tax, was?.tax)}</span>
           </div>
-          <div role="cell" className={styles.net}>{amount(line.net)}</div>
-        </div>)}
+          <div role="cell" className={styles.net}>{amount(line.net, was?.net)}</div>
+        </div>; })}
       </div>
       <div className={styles.sum}>
         <dl className={styles.totals}>
-          {subtotals.map(({ label, value }) => value === null ? null : <div key={label}><dt>{label}</dt><dd>{amount(value)}</dd></div>)}
-          <div className={styles.total}><dt>{word("document_total")}</dt><dd>{paper.total === null ? UNKNOWN_VALUE : <InvoiceMoney amount={paper.total} currency={paper.currency} />}</dd></div>
+          {subtotals.map(({ label, value }) => value === null ? null : <div key={label}><dt>{label}</dt><dd>{room ? amount(null, value) : amount(value)}</dd></div>)}
+          <div className={styles.total}><dt>{word("document_total")}</dt><dd><InvoiceAmount amount={paper.total} was={room?.total} currency={paper.currency} /></dd></div>
         </dl>
         {verification ? <div className={styles.seal}>
           {/* eslint-disable-next-line @next/next/no-img-element -- The server sends the picture inside the invoice. */}

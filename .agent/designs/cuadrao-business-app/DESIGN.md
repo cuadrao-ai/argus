@@ -2797,7 +2797,10 @@ under the words. A phone has a sheet with one question at a time. A line in four
 step. The foot of a phone has «Total con ITBIS» and one green button, and in step 1 only the
 button. The foot of a computer has «Guardar borrador» at the left, and «Volver» and «Siguiente»
 at the right; on Revisar it has only «Volver». On a phone `<` in the header is «Volver». Every
-amount comes from the server, half a second after the last key.
+amount comes from the server, half a second after the last key. An amount shows only beside the
+lines that it was calculated for. After a change "-" stands in its place and keeps its room, so
+nothing moves, until the answer for the new lines comes. The saved lines show the saved amounts
+at once.
 
 Each step starts at the top of its panel. The focus goes to the first field with a problem, else
 to what the person answers first, else to the heading. On a phone step 1 opens no keyboard by
