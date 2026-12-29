@@ -20,7 +20,9 @@ from argus.domain.business.receipt_activity import (
     project_activity,
 )
 from argus.domain.business.record_origin import UploadIntake, part_display_fields
+from argus.domain.business.service import ReceiptRows
 from argus.domain.business.transactions import GrantImportStore, reading, transaction
+from argus.domain.ingestion.documents.models import DocumentDraft
 
 Also = TypeVar("Also")
 
@@ -35,6 +37,18 @@ def _stamp(draft: dict, view: dict) -> str | None:
     return str(draft["version"])
 
 
+def _read_state(draft: DocumentDraft | None) -> dict:
+    """What the activity reads of a stored draft."""
+
+    if draft is None:
+        return {}
+    return {
+        "status": draft.status,
+        "version": draft.version,
+        "updated_at": draft.updated_at,
+    }
+
+
 def project(
     context,
     views: list[dict],
@@ -42,7 +56,12 @@ def project(
     acknowledge_id: str | None = None,
     cursor: str | None = None,
     intake: UploadIntake | None = None,
+    rows: ReceiptRows | None = None,
 ) -> list[dict]:
+    """Each view with its activity, Bandeja place and seen mark. ``rows``:
+    the stored rows of every receipt of the Business when the caller already
+    read them; marking a receipt seen reads its own."""
+
     documents = context.service.documents
     store = context.service.imports.store
     person = str(context.scope.actor_id or context.scope.person_id)
@@ -52,20 +71,40 @@ def project(
         opened = transaction if acknowledge_id else reading
         with opened(store.authority, store.context) as tx:
             ids = [UUID(view["id"]) for view in views]
-            rows = tx.rows(
-                "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
-                " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
-                " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s"
-                " where c.owner_space_id=%s and c.user_id=%s and c.id=any(%s)"
-                + (" for update of c,d" if acknowledge_id else ""),
-                (person, business, context.scope.person_id, ids),
-            )
+            if rows is None:
+                states = {
+                    str(row["connection_id"]): row
+                    for row in tx.rows(
+                        "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
+                        " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
+                        " left join public.business_receipt_read_states r on r.connection_id=d.connection_id and r.space_id=c.owner_space_id and r.person_id=%s"
+                        " where c.owner_space_id=%s and c.user_id=%s and c.id=any(%s)"
+                        + (" for update of c,d" if acknowledge_id else ""),
+                        (person, business, context.scope.person_id, ids),
+                    )
+                }
+            else:
+                cursors = {
+                    str(row["connection_id"]): row["completion_cursor"]
+                    for row in tx.rows(
+                        "select connection_id,completion_cursor from public.business_receipt_read_states"
+                        " where space_id=%s and person_id=%s and connection_id=any(%s)",
+                        (business, person, ids),
+                    )
+                }
+                states = {
+                    view["id"]: {
+                        "draft": _read_state(rows.drafts.get(view["id"])),
+                        "completion_cursor": cursors.get(view["id"]),
+                    }
+                    for view in views
+                }
+            events = rows.events if rows else None
             from argus.api.business_drafts import overlaid
 
             originals = {row["id"]: row for row in views}
-            views, drafts = overlaid(tx, views, intake)
+            views, drafts = overlaid(tx, views, intake, events)
             part_origins = _part_origins(originals, drafts)
-            states = {str(row["connection_id"]): row for row in rows}
             # The overlay exposes children only when receipt documents are
             # enabled. Their cursors are separate from the original's seen mark.
             children = {
@@ -87,7 +126,7 @@ def project(
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
-            standings = linked_standings(tx, drafts)
+            standings = linked_standings(tx, drafts, events)
             result = _project(
                 views,
                 states,
@@ -131,7 +170,7 @@ def project(
         )
         if draft:
             states[view["id"]] = {
-                "draft": draft.model_dump(mode="json"),
+                "draft": _read_state(draft),
                 "completion_cursor": documents.receipt_seen.get(
                     (business, person, view["id"])
                 ),

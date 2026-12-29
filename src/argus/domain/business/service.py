@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.config import (
     SOURCE_MEDIA_TYPES,
     load_document_extraction_settings,
 )
+from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
@@ -41,7 +42,11 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.store import CaptureHook
 from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES, receipt_ids
-from argus.domain.ingestion.reconcile.model import ReconcileError, StaleEvent
+from argus.domain.ingestion.reconcile.model import (
+    ImportEvent,
+    ReconcileError,
+    StaleEvent,
+)
 from argus.domain.ingestion.reconcile.recording import DEFAULT_ZONE
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.recording.errors import IdempotencyConflict
@@ -71,6 +76,18 @@ class BusinessError(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+@dataclass(frozen=True)
+class ReceiptRows:
+    """The stored rows every receipt of a Business was composed from. A
+    request that reads them all hands these down, so no reader under it reads
+    one of them again."""
+
+    #: Every listed import event of the Business by id, oldest first.
+    events: Mapping[str, ImportEvent]
+    #: Each upload's stored draft by upload id. A read with no draft yet has none.
+    drafts: Mapping[str, DocumentDraft]
 
 
 class BusinessService:
@@ -189,11 +206,22 @@ class BusinessService:
         """Every receipt of the Business, or only those of ``ids``, read
         together whatever their number."""
 
+        return self._read(scope, ids)[0]
+
+    def stored_receipts(self, scope: BusinessScope) -> tuple[list[Receipt], ReceiptRows]:
+        """Every receipt of the Business beside the stored rows it was
+        composed from: the one place a whole-Business request loads them."""
+
+        return self._read(scope, None)
+
+    def _read(
+        self, scope: BusinessScope, ids: Sequence[str] | None
+    ) -> tuple[list[Receipt], ReceiptRows]:
         from argus.domain.business.transactions import one_read
 
         person = scope.person_id
         with one_read(self.imports.store):
-            events = self.imports.receipt_events(
+            views, events = self.imports.receipt_events(
                 user_id=person,
                 states=RECEIPT_EVENT_STATES,
                 scope=scope.owner,
@@ -209,25 +237,28 @@ class BusinessService:
             compose(
                 read.draft,
                 read.batch,
-                events,
+                views,
                 read_pending=read.read_pending,
             )
             for receipt_id, read in reads.items()
         ]
-        return sorted(found, key=lambda item: item.draft.created_at, reverse=True)
+        return sorted(found, key=lambda item: item.draft.created_at, reverse=True), ReceiptRows(
+            {event.id: event for event in events},
+            {receipt_id: read.draft for receipt_id, read in reads.items() if read.stored},
+        )
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
         from argus.domain.business.transactions import one_read
 
         with one_read(self.imports.store):
             self._require_receipt(receipt_id)
-            events = self.imports.receipt_events(
+            views, _ = self.imports.receipt_events(
                 user_id=scope.person_id,
                 states=RECEIPT_EVENT_STATES,
                 scope=scope.owner,
                 connection_ids=[receipt_id],
             )
-        return self._compose(scope, receipt_id, events)
+        return self._compose(scope, receipt_id, views)
 
     def _compose(
         self,

@@ -2,7 +2,8 @@
 were batched: one read of each receipt's connection, draft and read, one
 observations query per import event, one sender lookup per draft, the receipts
 read twice for the month close, the canonical activity read twice for the
-overview, and every RNC asked again for each line of the month close.
+overview, every RNC asked again for each line of the month close, and every
+reader under a whole-Business read reading its own stored rows.
 ``old_path`` swaps them in so a test compares both answers on the same data.
 Delete this module once that proof is no longer wanted."""
 
@@ -216,12 +217,28 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
 
 
 @contextmanager
+def each_reads_its_own():  # noqa: ANN201
+    """A whole-Business read hands no stored rows down, so every reader under
+    it reads its own, as before the rows were handed down."""
+
+    loaded = BusinessService.stored_receipts
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            BusinessService, "stored_receipts", lambda self, scope: (loaded(self, scope)[0], None)
+        )
+        yield
+
+
+@contextmanager
 def old_path():  # noqa: ANN201
     """Every read this module holds stands in for its batched one."""
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(ReconciliationService, "list", _imports_list)
         patch.setattr(BusinessService, "receipts", _receipts)
+        patch.setattr(
+            BusinessService, "stored_receipts", lambda self, scope: (_receipts(self, scope), None)
+        )
         patch.setattr(BusinessService, "overview", _overview)
         patch.setattr(listos, "_with_senders", _with_senders)
         patch.setattr(month_close_store, "cache", lambda lookup: lookup)

@@ -138,9 +138,10 @@ class ReconciliationService(Recording):
         states: tuple[str, ...],
         scope: OwnerScope,
         connection_ids: Sequence[str] | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], list[ImportEvent]]:
         """``list`` as a receipt's review reads it: every event, or these
-        documents', with no money context, which no receipt reads."""
+        documents', with no money context, which no receipt reads. Beside the
+        views, the stored events they were built from, oldest first."""
 
         with self.store.reading(user_id, scope=scope) as tx:
             context = _ViewContext(tx.links(), {}, [])
@@ -150,7 +151,7 @@ class ReconciliationService(Recording):
                 else tx.receipt_events(states, connection_ids)
             )
             observed = tx.observations_of([event.id for event in events])
-            return [self._view(e, observed.get(e.id, []), context) for e in events]
+            return [self._view(e, observed.get(e.id, []), context) for e in events], events
 
     def detail(self, *, user_id: str, event_id: str, scope: OwnerScope) -> dict[str, Any]:
         activities = current_activities(

@@ -232,14 +232,54 @@ class Twin(NamedTuple):
     recorded: bool
 
 
+def _holding(tx, numbers: list[str]) -> Iterable[tuple]:
+    """The Business's listed documents whose stored number is or holds one of
+    ``numbers``, oldest first, as ``same_comprobante`` judges them. The stored
+    column is the number whenever it is set, so only the rest need their raw
+    text read."""
+
+    holding = [f"%{number}%" for number in numbers]
+    rows = tx.rows(
+        "select id,state,resolution->'deleted' as deleted,"
+        "resolution->'business'->'facts' as facts"
+        " from public.financial_import_events where owner_space_id=%s"
+        f" and {listed_event()}"
+        " and case when business_fiscal_number is not null"
+        " then business_fiscal_number=any(%s)"
+        " else resolution->'business'->'facts'->'fiscal' is not null"
+        " and (upper(resolution#>>'{business,facts,fiscal,ecf,value}') like any(%s)"
+        " or upper(resolution#>>'{business,facts,fiscal,ncf,value}') like any(%s)) end"
+        " order by created_at,id",
+        (tx.context.actor.space_id, numbers, holding, holding),
+    )
+    return ((row["id"], row["state"], row["deleted"], row["facts"]) for row in rows)
+
+
+def _keeps_comprobante(state: str, deleted: Mapping[str, Any] | None) -> bool:
+    """A document holds its comprobante while it is open, accepting or
+    accepted, and a deleted one only if it was accepted and can be restored."""
+
+    from argus.domain.business.contracts.deletion import deletion
+
+    marker = deletion(state, {"deleted": deleted})
+    return state != "dismissed" or (
+        marker is not None
+        and marker.previous_state.state == "accepted"
+        and marker.can_restore()
+    )
+
+
 def same_comprobante(
-    tx, drafts: Mapping[str, Mapping[str, Any]]
+    tx,
+    drafts: Mapping[str, Mapping[str, Any]],
+    every: Iterable[ImportEvent] | None = None,
 ) -> dict[str, tuple[Twin, ...]]:
     """For each draft, by id, the other documents of this Business that are
     its comprobante, oldest first: open, recorded, or deleted and still
-    restorable. ``drafts`` maps each id to its stored facts. Approval refuses a
-    recorded twin, and readiness and the duplicate review hold back the same
-    pairs: all read this."""
+    restorable. ``drafts`` maps each id to its stored facts. ``every``: the
+    Business's listed documents, oldest first, when the caller already read
+    them. Approval refuses a recorded twin, and readiness and the duplicate
+    review hold back the same pairs: all read this."""
 
     wanted: dict[tuple[str, ...], list[str]] = {}
     for draft_id, facts in drafts.items():
@@ -248,50 +288,38 @@ def same_comprobante(
             wanted.setdefault(identity, []).append(draft_id)
     if not wanted:
         return {}
-    from argus.domain.business.contracts.deletion import DeletedDocument
-
-    # Only a draft whose stored number is or holds a wanted one can be its
-    # comprobante; the rule above still decides, on these rows alone. The
-    # stored column is the number whenever it is set, so only the rest need
-    # their raw text read.
-    numbers = sorted({identity[-1] for identity in wanted})
-    holding = [f"%{number}%" for number in numbers]
-    rows = tx.rows(
-        "select id,state,resolution->'business'->'facts' as facts"
-        " from public.financial_import_events where owner_space_id=%s"
-        f" and {listed_event()}"
-        " and (state in ('open','accepting','accepted') or (state='dismissed'"
-        " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
-        " and not ((resolution->'deleted'->>'at')::timestamptz <@ %s)))"
-        " and case when business_fiscal_number is not null"
-        " then business_fiscal_number=any(%s)"
-        " else resolution->'business'->'facts'->'fiscal' is not null"
-        " and (upper(resolution#>>'{business,facts,fiscal,ecf,value}') like any(%s)"
-        " or upper(resolution#>>'{business,facts,fiscal,ncf,value}') like any(%s)) end"
-        " order by created_at,id",
-        (
-            tx.context.actor.space_id,
-            DeletedDocument.expired_times(),
-            numbers,
-            holding,
-            holding,
-        ),
-    )
+    # The database only narrows by number; the rule decides on either source.
+    if every is None:
+        documents = _holding(tx, sorted({identity[-1] for identity in wanted}))
+    else:
+        documents = (
+            (
+                UUID(event.id),
+                event.state,
+                event.resolution.get("deleted"),
+                event.resolution.get("business", {}).get("facts"),
+            )
+            for event in every
+        )
     found: dict[str, tuple[Twin, ...]] = {}
-    for row in rows:
-        for draft_id in wanted.get(comprobante_identity(row["facts"]), ()):
-            if draft_id != str(row["id"]):
-                twin = Twin(row["id"], row["state"] != "open")
-                found[draft_id] = (*found.get(draft_id, ()), twin)
+    for key, state, deleted, facts in documents:
+        others = [
+            draft_id
+            for draft_id in wanted.get(comprobante_identity(facts or {}), ())
+            if draft_id != str(key)
+        ]
+        if others and _keeps_comprobante(state, deleted):
+            for draft_id in others:
+                found[draft_id] = (*found.get(draft_id, ()), Twin(key, state != "open"))
     return found
 
 
 def repeated_comprobantes(
-    tx, events: Iterable[ImportEvent]
+    tx, events: Iterable[ImportEvent], every: Iterable[ImportEvent] | None = None
 ) -> dict[UUID, tuple[Twin, ...]]:
-    """For each draft, the other documents that are its comprobante. Only one
-    can be approved, so a stored different-purchases answer settles none of
-    these pairs."""
+    """For each draft, the other documents that are its comprobante, found
+    among ``every`` as ``same_comprobante`` reads it. Only one can be approved,
+    so a stored different-purchases answer settles none of these pairs."""
 
     drafts = {
         event.id: event.resolution["business"]["facts"]
@@ -300,7 +328,7 @@ def repeated_comprobantes(
     }
     return {
         UUID(draft_id): twins
-        for draft_id, twins in same_comprobante(tx, drafts).items()
+        for draft_id, twins in same_comprobante(tx, drafts, every).items()
     }
 
 
