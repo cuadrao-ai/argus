@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "bun:test";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { SCREENS, customer, fakeServer, mount, registerCustomerPage, type CustomerPage } from "./fixtures/customer-page";
@@ -216,6 +218,13 @@ for (const screen of SCREENS) {
     assert.equal([...document.querySelectorAll("button")].filter(node => node.textContent?.trim() === "Agregar cliente").length, 1);
   });
 }
+
+test("under 360px wide each fact of the open customer has its value on its own row, under its label", () => {
+  const css = readFileSync(resolve(import.meta.dir, "../components/business-app/invoicing/customers.module.css"), "utf8");
+  const narrow = /@media \(max-width:359px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/.exec(css)?.[1] ?? "";
+  const rule = (name: string) => new RegExp(`\\.facts ${name} \\{([^}]*)\\}`).exec(narrow)?.[1] ?? "";
+  assert.deepEqual([/flex-direction:column/.test(rule("> div")), /text-align:left/.test(rule("dd"))], [true, true]);
+});
 
 test("a row says how to reach the customer: the email, else the phone, else that there is nothing", async () => {
   await mount("connected", { server: fakeServer([customer(1, { email: "ventas@example.test", phone: "+1 809 555 0100", tax_id: "131793891" }), customer(2, { email: "", phone: "+1 849 555 0104", tax_id: "131793891" }), customer(3, { email: "", phone: "", tax_id: "131793891" })]) });
