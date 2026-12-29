@@ -3,7 +3,9 @@ import type { TFunction } from "i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
 import { INCOME_TYPES, InvoiceProblem } from "@/lib/business-invoices-api";
-import { fieldRows, firstWrong, incomeTypeName, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
+import lines from "@cuadrao/shared/invoice-lines.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
+import { LINE_LIMITS, fieldRows, firstWrong, incomeTypeName, issuerNames, notSentWords, refusalOf, type Refusal } from "@/components/business-app/invoicing/invoice-words";
 import { translate } from "./support/i18n-instance";
 
 let t: TFunction, en: TFunction;
@@ -159,6 +161,21 @@ test.each(LOCKED)("the locked line %s reads «%s» in Spanish and «%s» in Engl
   expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
 });
 test("the locked lines are 39", () => { expect(new Set(LOCKED.map(([key]) => key)).size).toBe(39); });
+
+const WITH_LIMITS: [key: string, es: string, inEnglish: string, read: string, readInEnglish: string][] = [
+  ["invoicing_preview.error_items", "Usa de 1 a {{lines}} conceptos.", "Use 1 to {{lines}} items.", "Usa de 1 a 50 conceptos.", "Use 1 to 50 items."],
+  ["invoicing_preview.error_price", "Hasta {{digits}} dígitos y {{decimals}} decimales.", "Up to {{digits}} digits and {{decimals}} decimals.", "Hasta 7 dígitos y 2 decimales.", "Up to 7 digits and 2 decimals."],
+  ["invoicing_preview.error_quantity", "Usa de {{least}} a {{most}}.", "Use {{least}} to {{most}}.", "Usa de 0.01 a 1,000.", "Use 0.01 to 1,000."],
+];
+test.each(WITH_LIMITS)("the line %s holds no limit of its own, and a person reads the same sentence", (key, es, inEnglish, read, readInEnglish) => {
+  expect([held(spanish.business, key), held(english.business, key)]).toEqual([es, inEnglish]);
+  expect([t(`business.${key}`, LINE_LIMITS), en(`business.${key}`, LINE_LIMITS)]).toEqual([read, readInEnglish]);
+});
+test("the limits in those sentences are the ones of the shared files, and the sentence about the ITBIS names every rate of its file", () => {
+  const { whole_digits, decimals, max_quantity } = lines.numbers;
+  expect(LINE_LIMITS).toEqual({ lines: limits.invoice.lines, digits: whole_digits, decimals, least: String(1 / 10 ** decimals), most: new Intl.NumberFormat("en-US").format(max_quantity) });
+  for (const words of [t, en]) expect(lines.itbis_rates.filter(rate => !new RegExp(`\\b${rate}\\b`).test(words("business.invoicing.error_tax_rate")))).toEqual([]);
+});
 
 test.each([
   ["Spanish", () => t, ["Ingresos por operaciones", "Ingresos financieros", "Ingresos extraordinarios", "Ingresos por arrendamientos", "Venta de activo depreciable", "Otros ingresos"]],
