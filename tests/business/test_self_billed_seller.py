@@ -17,6 +17,7 @@ from argus.domain.business.contracts.facts import BusinessFacts, Known, Unknown
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 
+from tests.business import open_drafts
 from tests.business.test_document_type import _event
 from tests.business.test_venta import _actor, _draft
 from tests.dgii_qr_support import URL
@@ -183,6 +184,8 @@ def space(monkeypatch):
     def rows(sql, _params=()):
         if "business_rnc" in sql:
             return [{"business_rnc": OWN}]
+        if "from public.financial_import_events" in sql:
+            return open_drafts.sent(drafts.values())
         return [{"source_id": uuid4()}] if "business_draft_sources" in sql else []
 
     def held(_tx, ref, *_args):
@@ -201,7 +204,7 @@ def space(monkeypatch):
         ),
         authorization=SimpleNamespace(provenance=_actor()),
         connection=SimpleNamespace(transaction=nullcontext),
-        imports=SimpleNamespace(events=lambda _states: list(drafts.values()), put_event=put),
+        imports=SimpleNamespace(put_event=put),
         rows=rows,
     )
 
