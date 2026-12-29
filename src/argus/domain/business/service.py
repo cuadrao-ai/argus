@@ -505,7 +505,7 @@ class BusinessService:
         kind: str = "expense",
     ) -> list[dict[str, Any]]:
         ids = [item["activity_id"] for item in ledger.kind_activities(activities, kind)]
-        with self.imports.store.transaction(scope.person_id, scope=scope.owner) as tx:
+        with self.imports.store.reading(scope.person_id, scope=scope.owner) as tx:
             from argus.domain.ingestion.documents.store_postgres import (
                 PostgresDocumentStore,
             )

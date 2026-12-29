@@ -6,6 +6,7 @@ one read probes. Nothing here reaches a provider: the call is scripted."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -216,8 +217,8 @@ class Rig:
         return wait
 
 
-@pytest.fixture
-def rig(monkeypatch):
+def a_rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
+    """A Business with reading on, its documents service and its queue."""
     monkeypatch.setenv("ARGUS_VISION_MODEL", "test/vision")
     monkeypatch.setenv("CUADRAO_OPENROUTER_API_KEY_DEV", "offline-test-key")
     monkeypatch.setattr(preparation, "_run", poppler("Pages: 1\nEncrypted: no\n"))
@@ -255,8 +256,13 @@ def rig(monkeypatch):
 
     monkeypatch.setattr(store, "save", counted_save)
     sink = logger.add(lambda message: rig.logs.append(str(message)), level="WARNING")
-    yield rig
-    logger.remove(sink)
+    try:
+        yield rig
+    finally:
+        logger.remove(sink)
+
+
+rig = pytest.fixture(a_rig)
 
 
 @pytest.mark.asyncio

@@ -173,16 +173,24 @@ def authorize(
     connection: Connection,
     actor: TrustedActor,
     grant_id: UUID | None = None,
+    *,
+    held: bool = True,
 ) -> Authorization:
-    connection.execute(
-        "select id from public.spaces where id=%s for share", (actor.space_id,)
-    )
+    """The actor's live grant. ``held`` locks the grant and the space until
+    the transaction ends, so a write commits before any revocation. A
+    snapshot read passes false: its proof and its rows are of one instant."""
+
+    if held:
+        connection.execute(
+            "select id from public.spaces where id=%s for share", (actor.space_id,)
+        )
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _LIVE_AUTHORITY
             + " and g.space_id=%s and (%s::uuid is null or g.id=%s) "
             + _GRANT_ORDER
-            + " limit 1 for share of g, s",
+            + " limit 1"
+            + (" for share of g, s" if held else ""),
             (actor.actor_id, actor.space_id, grant_id, grant_id),
         )
         row = cursor.fetchone()

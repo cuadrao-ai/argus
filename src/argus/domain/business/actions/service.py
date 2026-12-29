@@ -256,7 +256,7 @@ class BusinessActions:
             return error.result
 
     def dossier(self, context: ActionContext, draft_id: UUID) -> BusinessDossier:
-        with transaction(self.authority, context) as tx:
+        with reading(self.authority, context) as tx:
             return views.dossier(
                 tx, draft_id, ledger=lambda: self._activities(context, tx.connection)
             )
@@ -269,7 +269,8 @@ class BusinessActions:
         from argus.domain.business.amount_inheritance import links_of
         from argus.domain.business.contracts.facts import BusinessResolution
 
-        with transaction(self.authority, context, "prepare") as tx:
+        with reading(self.authority, context) as tx:
+            tx.authorization.require("prepare")
             if context.actor.actor_kind != "member":
                 raise ActionError("permission_denied", "business_human_command_required")
             event = mutations.event_at(tx, ExistingDraft(draft_id=draft_id, version=request.version), True)
@@ -286,16 +287,11 @@ class BusinessActions:
             return preview_amounts(resolution, request, links_of(event.state), sources)
 
     def _activities(self, context: ActionContext, connection: Connection) -> list[dict]:
-        """The Business's current money activities, as the Resumen reads them."""
+        """The Business's current money activities, as the Resumen reads them,
+        in the caller's snapshot."""
 
-        from argus.domain.recording.canonical_groups import owner_closure
-        from argus.domain.recording.money_postgres import owner_lock
         from argus.domain.recording.money_reads import current_activities
 
-        # Match the writer's sorted owner locks while retaining the grant and
-        # import lock. Money commits before import finalization takes that lock.
-        for owner in owner_closure(connection, {context.owner_id}):
-            owner_lock(connection, owner)
         return current_activities(
             self.imports.money.accounts.list_accounts(
                 user_id=context.owner_id, scope=context.scope, connection=connection
@@ -314,7 +310,7 @@ class BusinessActions:
         return read() if live is None else once(views.record_key(live), read)
 
     def read_context(self, context: ActionContext) -> dict:
-        with transaction(self.authority, context) as tx:
+        with reading(self.authority, context) as tx:
             drafts = tx.rows(
                 "select id,version,(resolution->'business'->'facts') - %s::text[] as facts"
                 " from public.financial_import_events where owner_space_id=%s and user_id=%s"
@@ -338,7 +334,7 @@ class BusinessActions:
             }
 
     def find_related(self, context: ActionContext, draft_id: UUID) -> dict:
-        with transaction(self.authority, context) as tx:
+        with reading(self.authority, context) as tx:
             views.dossier(tx, draft_id)
             candidates = related.candidate_ids(tx, tx.imports.event(str(draft_id)))
         scoped = ReconciliationService(
@@ -830,7 +826,8 @@ class BusinessActions:
             "select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
             " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
             " where c.id=%s and c.user_id=%s and c.owner_space_id=%s"
-            " and c.source='statement' and c.status<>'disconnected' for update of c,d",
+            " and c.source='statement' and c.status<>'disconnected'"
+            + ("" if tx.read_only else " for update of c,d"),
             (connection_id, tx.context.owner_id, tx.context.actor.space_id),
         )
         # A supporting file's upload is never prepared: it is not a receipt.
@@ -913,7 +910,10 @@ class BusinessActions:
     @staticmethod
     def _require_email_read(tx: ActionTransaction, connection_id: UUID) -> None:
         standing = email_connection_standing(
-            tx.connection, str(tx.context.actor.space_id), str(connection_id)
+            tx.connection,
+            str(tx.context.actor.space_id),
+            str(connection_id),
+            hold=not tx.read_only,
         )
         if refusal := sender_policy.sender_refusal(standing):
             raise ActionError("permission_denied", refusal)
@@ -934,6 +934,7 @@ class BusinessActions:
                 tx.context.owner_id,
                 draft.business_reading_consent_id,
                 db=tx.connection,
+                held=not tx.read_only,
             ):
                 raise ActionError("permission_denied", "document_reading_not_allowed")
         if row["preparation_binding"] != binding.model_dump(
@@ -977,8 +978,12 @@ class BusinessActions:
         holder: str,
         attempt_id: str | None,
     ) -> None:
+        """Whether the file's read may go on, asked before a paid call. The
+        write that saves the read checks again, under its locks."""
+
         binding, context = self._attachment_context(user_id, connection_id, scope)
-        with transaction(self.authority, context, "prepare") as tx:
+        with reading(self.authority, context) as tx:
+            tx.authorization.require("prepare")
             self._checked_attachment(tx, binding, holder, attempt_id)
 
     def review_gaps(
@@ -992,7 +997,7 @@ class BusinessActions:
         from argus.domain.business.bandeja_group import listo_gaps
 
         _, context = self._attachment_context(user_id, connection_id, scope)
-        with transaction(self.authority, context) as tx:
+        with reading(self.authority, context) as tx:
             event = tx.imports.event(str(draft_id))
             standing = draft_standings(tx, [event], every_gap=True).get(event.id)
         return listo_gaps(standing) if standing is not None else ()

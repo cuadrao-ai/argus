@@ -416,7 +416,7 @@ def projected_records(
     activity_id: str | None = None,
 ) -> tuple[RecordedSnapshot, tuple[ReportRecord, ...], RncRegistrySnapshot]:
     """Project Registros on the snapshot of ``connection``'s transaction, which
-    proved ``live``. The grant holds still until it ends: the proof locks it.
+    proved ``live``.
 
     Raises ``business_report_too_large`` when the projection cannot cover it.
     """
@@ -625,15 +625,13 @@ def projected_records(
 
 
 def read_record_detail(tx: ActionTransaction, activity_id: str) -> ReportRecord | None:
-    """The selected row's readiness and 606 answers, on the open transaction."""
+    """The selected row's readiness and 606 answers, on the open transaction
+    and under the authority it proved."""
     from argus.domain.postgres_connection import BorrowedConnection
 
     authority = BusinessAuthority(BorrowedConnection(tx.connection))
     _, rows, _ = projected_records(
-        authority,
-        _authorized(tx.connection, tx.context),
-        tx.connection,
-        activity_id=activity_id,
+        authority, tx.authorization, tx.connection, activity_id=activity_id
     )
     return next(iter(rows), None)
 

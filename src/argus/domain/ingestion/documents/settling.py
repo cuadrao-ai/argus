@@ -6,16 +6,10 @@ from datetime import datetime
 from uuid import uuid4
 
 from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
-from argus.domain.ingestion.connections import ConnectionRepository
-from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
+from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.store import DocumentStore
-from argus.domain.ingestion.whatsapp.held import (
-    BoundPool,
-    InMemoryHeldFiles,
-    held_files,
-    is_held,
-)
+from argus.domain.ingestion.whatsapp.held import finish_failed_write, is_held
 from argus.domain.ingestion.whatsapp.routing import (
     Reason,
     log_unread_routing,
@@ -39,7 +33,6 @@ def waits_unread(code: str) -> bool:
 
 def settle_failed_read(
     store: DocumentStore,
-    connections: ConnectionRepository,
     *,
     user_id: str,
     draft: DocumentDraft,
@@ -48,11 +41,11 @@ def settle_failed_read(
     now: datetime,
     held_reason: Reason | None = None,
 ) -> DocumentDraft | None:
-    """The one place a file settles on ``code``: the draft shows why, a held
-    file's reason says so, and the connection records the failure as it
-    releases ``holder``'s lease. A held file's reason is stored in the commit
-    that releases the lease. None when the draft changed first: nothing was
-    written."""
+    """The one place a file settles on ``code``, in one commit: the draft
+    shows why, a held file's reason says so, and the connection records the
+    failure as it releases ``holder``'s lease. Asked again with the same
+    ``now`` once that commit is in, it writes nothing and answers the same.
+    None when another writer changed the draft first: nothing was written."""
     settled = draft
     if draft.source_available:
         unread = waits_unread(code)
@@ -64,28 +57,36 @@ def settle_failed_read(
             **({"consent": False} if unread else {}),
             source_available=code != "document_source_unavailable",
         )
-        if not store.update(
-            user_id=user_id, draft=settled, expected_version=draft.version, holder=holder
-        ):
-            return None
     connection_id = draft.connection_id
     if is_held(draft) and held_reason is None:
         held_reason = refused_read_reason(code)
-    failure = dict(
-        connection_id=connection_id, holder=holder, code=code, status="error", now=now
-    )
+
+    def write(bound: DocumentStore) -> bool:
+        if settled is not draft and not bound.update(
+            user_id=user_id, draft=settled, expected_version=draft.version, holder=holder
+        ):
+            return False
+        bound.connections.record_failure(
+            connection_id=connection_id, holder=holder, code=code, status="error", now=now
+        )
+        return True
+
     if held_reason is None:
-        connections.record_failure(**failure)
-        return settled
-    log_unread_routing(connection_id, held_reason, "read_refused")
-    files = held_files(store)
-    if isinstance(files, InMemoryHeldFiles):
-        files.finish(user_id, connection_id, held_reason, now)
-        connections.record_failure(**failure)
-        return settled
-    with files.pool.connection() as db, db.transaction():
-        files.set_reason(db, user_id, connection_id, held_reason, now)
-        PostgresConnectionRepository(BoundPool(db)).record_failure(**failure)
+        with store.together() as bound:
+            done = write(bound)
+    else:
+        done = finish_failed_write(store, user_id, draft, now, write, held_reason)
+    if not done:
+        try:
+            row = store.connections.get_any_scope(
+                user_id=user_id, connection_id=connection_id
+            )
+        except ConnectionNotFound:
+            return None
+        if not row.ended_at(now, code):
+            return None
+    if held_reason is not None:
+        log_unread_routing(connection_id, held_reason, "read_refused")
     return settled
 
 
@@ -95,12 +96,7 @@ def settle_unread_file(
     """Settle a file nothing has read as a read that ended on ``code`` does. One
     a read holds or waits for, or already finished, stays as that read or the
     person left it."""
-    files = held_files(store)
-    connections = (
-        store.connections
-        if isinstance(files, InMemoryHeldFiles)
-        else PostgresConnectionRepository(files.pool)
-    )
+    connections = store.connections
     connection_id, holder = draft.connection_id, str(uuid4())
     if not connections.lease(connection_id=connection_id, holder=holder, now=now):
         return
@@ -118,7 +114,6 @@ def settle_unread_file(
         ):
             settle_failed_read(
                 store,
-                connections,
                 user_id=user_id,
                 draft=current,
                 holder=holder,

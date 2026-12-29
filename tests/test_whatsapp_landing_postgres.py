@@ -597,18 +597,30 @@ def test_a_landing_that_fails_for_good_settles_once_and_keeps_its_bytes(
     assert len(failures) == 1 and records(sender) == 0
 
 
-def test_storage_down_while_a_failed_landing_settles_keeps_it_owed(sender, monkeypatch):
+def test_a_failed_landing_settles_with_what_storage_answered_or_stays_owed(
+    sender, monkeypatch
+):
+    """The settle asks storage nothing: the copy already answered. Only a
+    landing whose copy never answered asks, before it locks, and stays owed
+    while storage is down."""
     row = read_file(sender)
     result = answer(sender, row)
-    failures = []
-    monkeypatch.setattr(type(sender.service), "_rebind_batch", no_record_fits(failures))
+    objects = sender.service.store.objects
+
+    def broken(*args, **kwargs):
+        raise ValueError("the copy failed for good")
+
     with monkeypatch.context() as patch:
-        patch.setattr(sender.service.store.objects, "exists", down)
+        patch.setattr(objects, "copy", broken)
+        patch.setattr(objects, "exists", down)
         assert not landing.land(sender.service, sender.owner, result.connection_id)
     draft, reading = business_file(sender, result.connection_id)
     assert reading and (draft.status, draft.source_available) == ("queued", False)
     assert marker(sender, row) == ("assigned", False)
 
+    failures = []
+    monkeypatch.setattr(type(sender.service), "_rebind_batch", no_record_fits(failures))
+    monkeypatch.setattr(objects, "exists", down)
     assert landing.land(sender.service, sender.owner, result.connection_id)
     draft, reading = business_file(sender, result.connection_id)
     assert not reading
@@ -617,7 +629,7 @@ def test_storage_down_while_a_failed_landing_settles_keeps_it_owed(sender, monke
         "document_delivery_failed",
         True,
     )
-    assert marker(sender, row) == ("assigned", True) and len(failures) == 2
+    assert marker(sender, row) == ("assigned", True) and len(failures) == 1
 
 
 def test_a_landing_whose_held_file_went_keeps_the_bytes_under_the_owner(sender):

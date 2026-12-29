@@ -444,13 +444,14 @@ def test_concurrent_expense_receipt_reads_use_the_grant_connection(
     monkeypatch.setattr(service.authority, "pool", pool)
     web = _web(service, actor)
     ready = Barrier(2, timeout=3)
-    lock = transactions.lock_owner
+    prove = transactions._prove
 
-    def synchronized_lock(connection, owner):
+    def proved_together(connection, context):
+        # Each read holds its one connection here: the pool has two.
         ready.wait()
-        lock(connection, owner)
+        return prove(connection, context)
 
-    monkeypatch.setattr(transactions, "lock_owner", synchronized_lock)
+    monkeypatch.setattr(transactions, "_prove", proved_together)
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [
             executor.submit(

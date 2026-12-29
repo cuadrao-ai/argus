@@ -190,13 +190,14 @@ class BusinessReceiptConsentStore:
 
     def enabled(
         self, space_id: str, owner_id: str, consent_id: str | None = None,
-        *, db: Connection | None = None,
+        *, db: Connection | None = None, held: bool = True,
     ) -> bool:
-        """Check the captured generation, holding it through an existing transaction."""
+        """Check the captured generation, holding it through an existing
+        transaction. A snapshot read passes ``held`` false: it locks no row."""
         state = (
             self.status(space_id, owner_id)
             if db is None
-            else self.status_on_connection(db, space_id, owner_id, lock=True)
+            else self.status_on_connection(db, space_id, owner_id, lock=held)
         )
         return state["enabled"] and (
             consent_id is None or state["consent_id"] == consent_id
