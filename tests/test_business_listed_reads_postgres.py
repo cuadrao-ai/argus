@@ -15,7 +15,12 @@ import psycopg
 import pytest
 from argus.domain.business import reporting_file
 from argus.domain.business.actions import mutations
-from argus.domain.ingestion.documents.models import ExtractionBatch, ListedRead
+from argus.domain.ingestion.documents.models import (
+    RECEIPT_PURCHASE_AMBIGUOUS,
+    ExtractionBatch,
+    ListedRead,
+)
+from psycopg.types.json import Jsonb
 
 from tests import business_list_mix as mix
 from tests import test_business_list_reads_postgres as list_reads
@@ -49,6 +54,8 @@ class Others(NamedTuple):
     waiting: str
     #: Its batch is an entry by hand that stopped before it reached review.
     by_hand: str
+    #: Its reading holds an issue that its draft no longer records.
+    ambiguous: str
     #: The first of two files read together as one receipt.
     joined: str
     #: The second, whose row holds the reading of both.
@@ -77,6 +84,8 @@ def _others(rig, monkeypatch: pytest.MonkeyPatch) -> Others:  # noqa: ANN001
     refused = _upload(rig, RECEIPT + b"refused")
     _cut_off(rig, 42)
     by_hand = _upload(rig, RECEIPT + b"by hand")
+    _cut_off(rig, 45)
+    ambiguous = _upload(rig, RECEIPT + b"ambiguous")
     stub.complete = True
     listos._set_read(rig, 43, {})
     stub.readable = False
@@ -99,7 +108,12 @@ def _others(rig, monkeypatch: pytest.MonkeyPatch) -> Others:  # noqa: ANN001
             " where connection_id=%s",
             (by_hand,),
         )
-    return Others(refused, unreadable, waiting, by_hand, joined, part)
+        db.execute(
+            "update public.financial_document_extractions set draft=draft-'error_code',"
+            " batch=jsonb_set(batch,'{issues}',%s) where connection_id=%s",
+            (Jsonb([{"code": RECEIPT_PURCHASE_AMBIGUOUS}]), ambiguous),
+        )
+    return Others(refused, unreadable, waiting, by_hand, ambiguous, joined, part)
 
 
 def _answers(rig) -> list:  # noqa: ANN001
@@ -153,6 +167,7 @@ def test_every_answer_is_the_one_the_whole_readings_gave(
         rows[receipt]["attention"]
         for receipt in (others.refused, others.unreadable, others.waiting, others.by_hand)
     ] == ["check_details", "unreadable", "interrupted", "other"]
+    assert rows[others.ambiguous]["error_code"] == RECEIPT_PURCHASE_AMBIGUOUS
     assert rows[others.joined]["part_count"] == 2 and others.part not in rows
 
     accepted = mix._dossier(rig, rig.alice, mix._read(rig, rig.alice, 101, lambda i, d: {}))
@@ -217,10 +232,13 @@ def test_a_listed_read_is_what_a_row_uses_of_its_stored_reading(
         unreadable=ExtractionBatch,
         waiting=ExtractionBatch,
         by_hand=ListedRead,
+        ambiguous=ListedRead,
         joined=ListedRead,
         part=ListedRead,
     )
     assert listed[clean][0] is None and listed[clean][1].receipt.merchant == "FERRETERIA 1"
     assert listed[others.by_hand][1].entered_by == "owner"
-    assert listed[others.by_hand][1].issues
+    assert [issue.code for issue in listed[others.ambiguous][1].issues] == [
+        RECEIPT_PURCHASE_AMBIGUOUS
+    ]
     assert listed[others.part][1].receipt.merchant == "FERRETERIA 77"
