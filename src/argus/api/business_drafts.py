@@ -871,8 +871,8 @@ def summaries_and(
     in the one read transaction the summaries are read in. ``also`` borrows
     no connection of its own."""
 
-    receipts, rows = context.service.stored_receipts(context.scope)
     with one_read(context.service.imports.store):
+        receipts, rows = context.service.stored_receipts(context.scope)
         return _summaries(context, receipts, rows, "all"), also()
 
 
@@ -905,11 +905,11 @@ def summaries_and_read_dates(
 
     from argus.domain.business.receipts import read_date
 
-    receipts, rows = context.service.stored_receipts(context.scope)
-    dates = {
-        receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
-    }
     with one_read(context.service.imports.store):
+        receipts, rows = context.service.stored_receipts(context.scope)
+        dates = {
+            receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
+        }
         return then(_listed_summaries(context, receipts, rows), dates)
 
 

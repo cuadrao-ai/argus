@@ -18,6 +18,7 @@ from argus.domain.business.list_version import (
     list_version,
     records_state,
 )
+from argus.domain.business.service import BusinessService
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractionBatch,
@@ -533,7 +534,16 @@ def _uploaded_meanwhile(web) -> list[str]:  # noqa: ANN001
     return list(saved)
 
 
-@pytest.mark.parametrize("moment", ["receipts_now", "note_counts"], ids=["before the rows", "inside the read"])
+#: A step of the list, and whether a write that lands just before it is in
+#: the rows of that same answer.
+MEANWHILE = {
+    "before the rows": (business_receipt_activity, "receipts_now", True),
+    "between the events and the documents": (BusinessService, "uploads", False),
+    "inside the read": (business_receipt_activity, "note_counts", False),
+}
+
+
+@pytest.mark.parametrize("moment", MEANWHILE)
 def test_a_write_while_the_list_is_built_shows_on_the_next_check(
     actions, monkeypatch: pytest.MonkeyPatch, moment: str
 ):
@@ -543,15 +553,16 @@ def test_a_write_while_the_list_is_built_shows_on_the_next_check(
     receipt the person has not been sent."""
 
     _, _, cid, _, web = deleting._ready(actions)
-    step = getattr(business_receipt_activity, moment)
+    owner, name, in_the_rows = MEANWHILE[moment]
+    step = getattr(owner, name)
     written: list[str] = []
 
     def write_first(*args):  # noqa: ANN002, ANN202
-        monkeypatch.setattr(business_receipt_activity, moment, step)
+        monkeypatch.setattr(owner, name, step)
         written.extend(_uploaded_meanwhile(web))
         return step(*args)
 
-    monkeypatch.setattr(business_receipt_activity, moment, write_first)
+    monkeypatch.setattr(owner, name, write_first)
     first = Response()
     sent = list_receipts(_request(), first, "all", None, web)
     assert written, "the write waited for the list"
@@ -559,8 +570,7 @@ def test_a_write_while_the_list_is_built_shows_on_the_next_check(
     checked = list_receipts(_request(held), Response(), "all", held, web)
     shown = sent if isinstance(checked, Response) else checked
     assert {item["id"] for item in shown["items"]} == {cid, *written}
-    in_this_answer = {item["id"] for item in sent["items"]} == {cid, *written}
-    assert in_this_answer == (moment == "receipts_now")
+    assert ({item["id"] for item in sent["items"]} == {cid, *written}) == in_the_rows
 
 
 def test_the_statement_reads_only_the_tables_it_names():

@@ -2,8 +2,8 @@
 were batched: one read of each receipt's connection, draft and read, one
 observations query per import event, one sender lookup per draft, the receipts
 read twice for the month close, the canonical activity read twice for the
-overview, and every reader under a whole-Business read reading its own stored
-rows.
+overview, every reader under a whole-Business read reading its own stored
+rows, and the receipts read before the transaction their summaries share.
 ``old_path`` swaps them in so a test compares both answers on the same data.
 ``whole_reads`` swaps in only the list read that loaded every reading whole.
 Delete this module once that proof is no longer wanted."""
@@ -25,6 +25,7 @@ from argus.domain.business.bandeja_group import listo_reason
 from argus.domain.business.contracts.facts import personal_mark_admits
 from argus.domain.business.receipts import Receipt, compose, read_date
 from argus.domain.business.service import BusinessService
+from argus.domain.business.transactions import one_read
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.documents.store_postgres import (
@@ -222,6 +223,12 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
     return data
 
 
+def _summaries_and(context, also):  # noqa: ANN001, ANN202
+    receipts, rows = context.service.stored_receipts(context.scope)
+    with one_read(context.service.imports.store):
+        return business_drafts._summaries(context, receipts, rows, "all"), also()
+
+
 def _whole_reads(self, *, user_id, connection_ids):  # noqa: ANN001, ANN202
     if not connection_ids:
         return {}
@@ -278,6 +285,7 @@ def old_path():  # noqa: ANN201
         patch.setattr(BusinessService, "overview", _overview)
         patch.setattr(listos, "_with_senders", _with_senders)
         patch.setattr(business_receipt_activity, "bandeja_days", _bandeja_days)
+        patch.setattr(business_drafts, "summaries_and", _summaries_and)
         patch.setattr(business_drafts, "overview_with_drafts", _overview_with_drafts)
         patch.setattr(business_router, "overview_with_drafts", _overview_with_drafts)
         yield
