@@ -1,4 +1,6 @@
 import type { TFunction } from "i18next";
+import lines from "@cuadrao/shared/invoice-lines.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { formatMoney } from "../business-format";
 import { dgiiOptionName } from "../receipt-fact-presentation";
@@ -82,14 +84,18 @@ const COUNTED: [pattern: RegExp, words: (t: TFunction, count: string, locale: st
 ];
 const namesTheBuyer = (reason: string) => reason === "required" || reason.startsWith("required_from_");
 
+const { whole_digits, decimals, max_quantity } = lines.numbers;
+/** The numbers that the sentences about the lines say. The shared files own them, and the words hold none. */
+export const LINE_LIMITS = { lines: limits.invoice.lines, digits: whole_digits, decimals, least: (10 ** -decimals).toFixed(decimals), most: max_quantity.toLocaleString("en-US") };
+
 export function fieldReason(t: TFunction, field: string, reason: string, locale: string): string {
   for (const [pattern, words] of COUNTED) { const count = pattern.exec(reason)?.[1]; if (count) return words(t, count, locale); }
-  if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`);
+  if (reason === "required" && field === "items") return t(`${PREVIEW}error_items`, LINE_LIMITS);
   if ((reason === "required" || reason === "date") && CHOICES.test(field)) return t(`${FISCAL}unset`);
-  if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`);
+  if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`, LINE_LIMITS);
   // The customer's own rules answer for a customer saved on the way to its invoice.
   if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
-  return t(REASONS[reason] ?? `${FISCAL}field_unsupported`);
+  return t(REASONS[reason] ?? `${FISCAL}field_unsupported`, LINE_LIMITS);
 }
 /** A type of income in the short words of the form, or with the DGII's own name. */
 export const incomeTypeName = (t: TFunction, type: number): string => t(`${FISCAL}income_type_${type}`) || dgiiOptionName(t, "income_type", String(type));
