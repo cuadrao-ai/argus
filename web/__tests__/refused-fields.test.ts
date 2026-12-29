@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { newInvoice, newLine, type InvoicePreview } from "@/components/business-app/invoicing/invoice-preview-model";
-import { plainReason, stillRefused } from "@/components/business-app/invoicing/refused-fields";
+import { stillRefused } from "@/components/business-app/invoicing/refused-fields";
 
 const invoice = (): InvoicePreview => ({ ...newInvoice("one", ""), customer: { id: "c1", name: "Taller Brisa", email: "", phone: "", address: "", taxId: "" }, items: [{ ...newLine("a", "goods"), description: "Aceite", price: "450.00" }, { ...newLine("b", "services"), description: "Limpieza", price: "" }] });
 const line = (id: string, patch: Partial<InvoicePreview["items"][number]>) => (from: InvoicePreview): InvoicePreview => ({ ...from, items: from.items.map(item => item.id === id ? { ...item, ...patch } : item) });
@@ -42,11 +42,4 @@ describe("a reason that the server gave", () => {
   test("about a field that this app does not know stays until the next answer", () => {
     expect(left({ something_new: "required" }, line("a", { price: "1.00" }))).toEqual(["something_new"]);
   });
-});
-
-test("a price that is not there is missing, whatever the server calls it", () => {
-  expect(plainReason("items.b.price", "decimal", invoice())).toBe("required");
-  expect(plainReason("items.a.price", "decimal", invoice())).toBe("decimal");
-  expect(plainReason("items.b.quantity", "decimal", invoice())).toBe("decimal");
-  expect(stillRefused({ "items.b.price": "decimal" }, invoice(), invoice())).toEqual({ "items.b.price": "required" });
 });

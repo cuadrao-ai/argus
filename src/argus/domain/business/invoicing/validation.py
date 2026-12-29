@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from argus.domain.business.contracts.invoicing import CustomerInput, InvoiceDraft
+from argus.domain.business.contracts.invoicing import (
+    CustomerInput,
+    InvoiceDraft,
+    InvoiceItem,
+)
 from argus.domain.business.fiscal_identity import normalized_taxpayer_id
 from argus.domain.business.phone import PhoneRefused, display_phone
 from argus.domain.calendar_date import calendar_date
@@ -47,6 +51,36 @@ def customer_to_save(
     return data.model_copy(update={"tax_id": tax_id, "phone": phone}), errors
 
 
+def _number_errors(item: InvoiceItem) -> dict[str, str]:
+    """What is wrong in the numbers of a line. The app holds the same rules, and
+    ``invoice_line_cases.json`` is the table that both run."""
+
+    quantity, price, rate, discount = (
+        decimal_input(text)
+        for text in (item.quantity, item.price, item.tax, item.discount or "0")
+    )
+    errors: dict[str, str] = {}
+    if quantity is None:
+        errors["quantity"] = "decimal"
+    elif not quantity_fits(quantity):
+        errors["quantity"] = "quantity"
+    if not item.price.strip():
+        errors["price"] = "required"
+    elif price is None:
+        errors["price"] = "decimal"
+    elif price == 0:
+        errors["price"] = "zero"
+    if rate is None:
+        errors["tax"] = "decimal"
+    elif rate > 100:
+        errors["tax"] = "tax"
+    if discount is None:
+        errors["discount"] = "decimal"
+    elif not errors and line_base(item) is None:
+        errors["discount"] = "amount"
+    return errors
+
+
 def draft_errors(data: InvoiceDraft) -> dict[str, str]:
     errors = {
         "customer_input." + k: v
@@ -68,21 +102,8 @@ def draft_errors(data: InvoiceDraft) -> dict[str, str]:
         prefix = "items." + item.id + "."
         if not item.description.strip():
             errors[prefix + "description"] = "required"
-        if line_base(item) is None:
-            for field in ("quantity", "price", "tax", "discount"):
-                value = decimal_input(
-                    getattr(item, field) or ("0" if field == "discount" else "")
-                )
-                if value is None:
-                    errors[prefix + field] = "decimal"
-            quantity = decimal_input(item.quantity)
-            if quantity is not None and not quantity_fits(quantity):
-                errors[prefix + "quantity"] = "quantity"
-            rate = decimal_input(item.tax)
-            if rate is not None and rate > 100:
-                errors[prefix + "tax"] = "tax"
-            if not any(k.startswith(prefix) for k in errors):
-                errors[prefix + "discount"] = "amount"
+        for field, reason in _number_errors(item).items():
+            errors[prefix + field] = reason
         if item.classification is None:
             errors[prefix + "classification"] = "required"
         if item.tax_treatment is None:

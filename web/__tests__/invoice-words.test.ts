@@ -52,7 +52,6 @@ const FIELD_REASONS: [field: string, reason: string, label: string, words: strin
   ["items.a.quantity", "quantity", "Concepto 1 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.b.quantity", "decimal", "Concepto 2 · Cantidad", "Usa de 0.01 a 1,000.", "items"],
   ["items.a.price", "decimal", "Concepto 1 · Precio", "Hasta 7 dígitos y 2 decimales.", "items"],
-  ["items.b.price", "decimal", "Concepto 2 · Precio", "Completa este dato.", "items"],
   ["items.a.price", "required", "Concepto 1 · Precio", "Completa este dato.", "items"],
   ["items.a.price", "zero", "Concepto 1 · Precio", "Escribe un monto mayor que 0.", "items"],
   ["items.a.discount", "decimal", "Concepto 1 · Descuento", "Hasta 7 dígitos y 2 decimales.", "items"],

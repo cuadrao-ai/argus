@@ -68,12 +68,12 @@ export const lineField = (path: string): [id: string, field: string] | null => {
 /** What a person fills in a line, in the order of the screen. */
 export const LINE_FIELDS = ["description", "quantity", "price", "classification", "tax_treatment", "discount"] as const;
 type LineField = typeof LINE_FIELDS[number];
-/** What is missing or wrong in a line, with the server's own reasons. */
+/** What is missing or wrong in a line, with the server's own reasons. `invoice-line-cases.json` is the table that both run for its numbers. */
 export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>> {
   const errors: Partial<Record<LineField, string>> = {};
   const quantity = hundredths(item.quantity), price = hundredths(item.price), discount = hundredths(item.discount?.trim() || "0");
   if (!item.description.trim()) errors.description = "required";
-  if (!quantityFits(quantity)) errors.quantity = "quantity";
+  if (!quantityFits(quantity)) errors.quantity = quantity === null ? "decimal" : "quantity";
   if (!item.price.trim()) errors.price = "required";
   else if (!price) errors.price = price === 0 ? "zero" : "decimal";
   if (!item.classification) errors.classification = "required";

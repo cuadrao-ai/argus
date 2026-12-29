@@ -45,18 +45,12 @@ function heldAt(field: string, invoice: InvoicePreview): string | undefined {
   return item && values(line[1], LINE_FIELDS, item);
 }
 
-/** The server says `decimal` for a price that is not there too. A person reads that it is missing. */
-export function plainReason(field: string, reason: string, invoice: { items: readonly { id: string; price: string }[] }): string {
-  const line = lineField(field);
-  return reason === "decimal" && line?.[1] === "price" && invoice.items.find(({ id }) => id === line[0])?.price.trim() === "" ? "required" : reason;
-}
-
 /** The reasons that still hold: a reason leaves when what it speaks of is not what was refused. */
 export function stillRefused(errors: Record<string, string>, refused: InvoicePreview, now: InvoicePreview): Record<string, string> {
   const standing: Record<string, string> = {};
   for (const [field, reason] of Object.entries(errors)) {
     const held = heldAt(field, now);
-    if (held !== undefined && held === heldAt(field, refused)) standing[field] = plainReason(field, reason, now);
+    if (held !== undefined && held === heldAt(field, refused)) standing[field] = reason;
   }
   return standing;
 }

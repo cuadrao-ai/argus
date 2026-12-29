@@ -4,7 +4,6 @@ import { formatMoney } from "../business-format";
 import { dgiiOptionName } from "../receipt-fact-presentation";
 import { invoicingErrorText } from "./customer-validation";
 import { lineField } from "./invoice-preview-model";
-import { plainReason } from "./refused-fields";
 
 /** `unanswered`: no usable answer, so nobody knows what the server did. */
 export type Refusal = "fields" | "issuer" | "certificate" | "numbers" | "changed" | "sent" | "totals" | "conflict" | "file" | "stale" | "missing" | "access" | "off" | "other" | "unanswered";
@@ -33,7 +32,7 @@ export type EditorStep = typeof EDITOR_STEPS[number];
 /** The steps that hold fields. */
 export type FieldStep = Exclude<EditorStep, "review">;
 type FieldRow = { field: string; label: string; reason: string; step: FieldStep };
-type InvoiceShape = { items: readonly { id: string; price: string }[] };
+type InvoiceShape = { items: readonly { id: string }[] };
 const PREVIEW = "business.invoicing_preview.", FISCAL = "business.invoicing.";
 const FIELDS: Record<string, [label: string, step: FieldStep]> = {
   customer_id: [`${PREVIEW}customer`, "customer"],
@@ -111,7 +110,7 @@ export function fieldRows(t: TFunction, errors: Record<string, string>, invoice:
     const step = stepOf(field);
     const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
       : t(FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
-    return { field, label, reason: fieldReason(t, field, plainReason(field, reason, invoice), locale), step };
+    return { field, label, reason: fieldReason(t, field, reason, locale), step };
   });
   return EDITOR_STEPS.flatMap(step => rows.filter(row => row.step === step));
 }
