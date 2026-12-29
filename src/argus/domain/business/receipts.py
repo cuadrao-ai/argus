@@ -23,7 +23,11 @@ from argus.domain.ingestion.documents.failures import (
     UNREADABLE_FILE,
     repeats,
 )
-from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
+from argus.domain.ingestion.documents.models import (
+    DocumentDraft,
+    ExtractionBatch,
+    ListedRead,
+)
 from argus.domain.ingestion.documents.service import entered_by_owner
 from argus.domain.ingestion.receipt_review import (
     ReceiptReview,
@@ -367,11 +371,13 @@ def review_fields(review: ReceiptReview) -> dict[str, str | None]:
 
 def compose(
     draft: DocumentDraft,
-    batch: ExtractionBatch | None,
+    batch: ExtractionBatch | ListedRead | None,
     events: Iterable[Mapping[str, Any]],
     *,
     read_pending: bool,
 ) -> Receipt:
+    """From a ``ListedRead`` the receipt has its summary and no detail."""
+
     # Lazy: the action package imports this module.
     from argus.domain.business.actions.mutations import read_refusal
 
