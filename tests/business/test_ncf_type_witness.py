@@ -316,7 +316,7 @@ class TestTheBandejaList:
                     ids, listos.AttachmentRead("finished", read)
                 ),
                 "_upload_years": lambda tx, ids: {},
-                "repeated_comprobantes": lambda tx, events: {},
+                "repeated_comprobantes": lambda tx, events, every=None: {},
                 "record_context": lambda tx: SimpleNamespace(accounts=()),
                 "_registry": lambda *args: None,
                 "workflow_blockers": lambda *args, **kwargs: ([], ()),

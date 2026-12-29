@@ -1,5 +1,6 @@
 """What the database sends for the Business screens, the owner's main actions
-and the worker's jobs, on a synthetic Business at two sizes. Each test prints a table."""
+and the worker's jobs, on a synthetic Business at each size of ``SEEDS``. Each
+walk prints a table, and each call is held to a limit on the bytes it is sent."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import uuid4
 
 import httpx
@@ -66,8 +67,17 @@ meter = support.meter
 production_env = switches.production_env
 production_rig = switches.production_rig
 
-#: Receipts seeded before each walk.
-SEEDED = (20, 100)
+class Seed(NamedTuple):
+    """The receipts seeded before a walk."""
+
+    #: Every kind of ``PRINTED`` in turn.
+    mixed: int
+    #: Accepted purchases only, seeded after those.
+    accepted: int = 0
+
+
+SEEDS = {"20": Seed(20), "100": Seed(100), "20 and 30 accepted": Seed(20, 30)}
+SMALLEST = "20"
 #: Lines each synthetic receipt prints beyond the fixture's.
 LINES = 6
 PRODUCTS = (
@@ -116,6 +126,147 @@ READS = (
     ("GET /business/fiscal-profile/fields", "GET", "/business/fiscal-profile/fields", {}),
     ("GET /me", "GET", "/me", {}),
 )
+KB = 1024
+#: What every request reads before its own work: identity, grant, space and version.
+REQUEST_BYTES = 4 * KB
+#: One receipt in full with its history.
+ONE_RECEIPT_BYTES = 64 * KB
+#: The three JSON values a listed row is built from, each read once.
+LISTED_ROW_BYTES = 8 * KB
+#: The class and mark of a receipt whose body is not read.
+HEAD_ROW_BYTES = 512
+#: A call about one receipt, or about none, reads no row for each receipt.
+NO_ROW_BYTES = 16
+IDLE_VALUE_BYTES = 0
+#: One poller's pulls in an hour. A second poller is over it.
+IDLE_WIRE_BYTES_AN_HOUR = 256 * KB
+
+
+class Held(NamedTuple):
+    """The receipts a Business holds: in the Bandeja, and closed."""
+
+    open: int
+    closed: int
+
+
+class Limit(NamedTuple):
+    """The wire bytes a call may be sent: ``fixed``, and a number for each
+    open and each closed receipt the Business holds."""
+
+    fixed: int
+    each_open: int = NO_ROW_BYTES
+    each_closed: int = NO_ROW_BYTES
+
+    def of(self, held: Held) -> int:
+        return self.fixed + self.each_open * held.open + self.each_closed * held.closed
+
+
+SHELL = Limit(4 * REQUEST_BYTES)
+ONE_RECEIPT = Limit(ONE_RECEIPT_BYTES)
+INBOX = Limit(REQUEST_BYTES, LISTED_ROW_BYTES, HEAD_ROW_BYTES)
+#: A record is a closed receipt.
+RECORDS = Limit(REQUEST_BYTES, 0, LISTED_ROW_BYTES)
+#: Each call's limit by its name in the walk; any other call is held to ``SHELL``.
+LIMITS = {
+    name: limit
+    for limit, names in (
+        (
+            INBOX,
+            (
+                "GET /business/overview",
+                "GET /business/receipts inbox",
+                "GET /business/receipts inbox, one receipt changed",
+                "GET /business/receipt-activity",
+            ),
+        ),
+        (
+            Limit(REQUEST_BYTES, LISTED_ROW_BYTES, LISTED_ROW_BYTES),
+            ("GET /business/receipts all",),
+        ),
+        (
+            Limit(REQUEST_BYTES, LISTED_ROW_BYTES, HEAD_ROW_BYTES + LISTED_ROW_BYTES),
+            ("GET /business/month-close",),
+        ),
+        (
+            RECORDS,
+            (
+                "POST /business/reports/query",
+                "POST /business/reports/export/preview",
+                "POST /business/reports/export",
+            ),
+        ),
+        (
+            Limit(INBOX.fixed + ONE_RECEIPT_BYTES, INBOX.each_open, INBOX.each_closed),
+            tuple(
+                f"POST /business/drafts/{{id}}/{action}"
+                for action in ("approve", "delete", "restore")
+            ),
+        ),
+        (
+            Limit(REQUEST_BYTES, 0, 0),
+            (
+                "GET /business/receipts inbox, nothing changed",
+                "POST /webhooks/whatsapp, link code",
+                "POST /webhooks/whatsapp, one photo",
+            ),
+        ),
+        (
+            Limit(ONE_RECEIPT_BYTES, 0, 0),
+            ("POST /business/receipts", "worker: WhatsApp download pass, one photo"),
+        ),
+        (
+            Limit(2 * ONE_RECEIPT_BYTES),
+            (
+                "worker: one uploaded receipt read and built",
+                "worker: one WhatsApp photo read and landed",
+            ),
+        ),
+        (
+            ONE_RECEIPT,
+            (
+                "GET /business/activity",
+                "GET /business/search",
+                "GET /business/search/matches",
+                "GET /business/search/recents",
+                "POST /business/receipts/{id}/read",
+                "PATCH /business/drafts/{id}/review",
+                *(
+                    f"GET /business/{read} [{kind}]"
+                    for read in ("receipts/{id}", "drafts/{id}/dossier", "receipts/{id}/preview")
+                    for kind in ("purchase", "accepted")
+                ),
+            ),
+        ),
+    )
+    for name in names
+}
+#: The seed whose bytes ``OVER_LIMIT`` records.
+RECORDED_AT = "100"
+#: The calls over their limit, each with the wire bytes it is sent at
+#: ``RECORDED_AT`` receipts.
+OVER_LIMIT = {
+    "GET /business/overview": 1_279_315,
+    "GET /business/receipts inbox": 1_020_422,
+    "GET /business/receipts all": 1_020_422,
+    "POST /business/reports/query": 638_579,
+    "POST /business/reports/export/preview": 1_563_341,
+    "GET /business/workspace": 19_607,
+    "GET /business/month-close": 1_572_655,
+    "GET /business/setup": 47_941,
+    "GET /business/receipt-activity": 1_020_226,
+    "GET /business/search": 342_445,
+    "GET /business/receipts inbox, one receipt changed": 1_041_134,
+    "POST /business/drafts/{id}/approve": 1_181_597,
+    "POST /business/drafts/{id}/delete": 1_078_212,
+    "POST /business/drafts/{id}/restore": 1_435_911,
+    "POST /business/reports/export": 653_103,
+    "worker: one uploaded receipt read and built": 429_771,
+    "PATCH /business/fiscal-profile, first RNC": 166_078,
+    "worker: one WhatsApp photo read and landed": 438_848,
+}
+#: How far over its recorded bytes a named call may be sent. Two runs of one
+#: tree differ by less.
+SLACK = 0.005
 
 
 def printed(index: int) -> list[dict[str, Any]]:
@@ -185,8 +336,9 @@ def web(people):
 
 
 @pytest.fixture(scope="module")
-def measured() -> dict[int, list[Row]]:
-    """Each size's rows, kept so the larger run can show the growth."""
+def measured() -> dict[str, Walk]:
+    """Each seed's walk, kept so a later one shows the growth and the last
+    test holds every call to its limit."""
 
     return {}
 
@@ -219,8 +371,8 @@ def sized(rig) -> str:
     return ", ".join(f"{name} {rows} rows of {size} B" for name, rows, size in found)
 
 
-def listed(rig) -> str:
-    held = {
+def held(rig) -> Held:
+    listed = {
         view: len(
             rig.client.get(
                 f"{API}/business/receipts", params={"view": view}, headers=rig.alice.headers
@@ -228,7 +380,7 @@ def listed(rig) -> str:
         )
         for view in ("inbox", "all")
     }
-    return f"{held['inbox']} open of {held['all']} listed"
+    return Held(listed["inbox"], listed["all"] - listed["inbox"])
 
 
 def _weight(value: Any) -> int:
@@ -279,7 +431,16 @@ class Walk:
     def __init__(self, rig, hop: MeteredDatabase) -> None:
         self.rig, self.meter = rig, hop
         self.rows: list[Row] = []
+        #: What the Business held when each row was counted, row by row.
+        self.held: list[Held] = []
         self.failures: list[str] = []
+
+    def counted(self) -> None:
+        """Each row measured since the last count is held to what the
+        Business holds now."""
+
+        now = held(self.rig)
+        self.held += [now] * (len(self.rows) - len(self.held))
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
@@ -541,41 +702,88 @@ def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> Non
     assert not meter.bypassed_at, meter.bypassed_at
 
 
-@pytest.mark.parametrize("size", SEEDED)
+@pytest.mark.parametrize("seeded", SEEDS)
 def test_what_each_screen_action_and_job_is_sent(
     meter: MeteredDatabase,
     production_rig,
     request: pytest.FixtureRequest,
     capsys: pytest.CaptureFixture[str],
-    measured: dict[int, list[Row]],
-    size: int,
+    measured: dict[str, Walk],
+    seeded: str,
 ) -> None:
-    walk, seeded = Walk(production_rig, meter), "the seed failed"
+    seeds, smallest = SEEDS[seeded], SEEDS[SMALLEST]
+    walk, sizes = Walk(production_rig, meter), "the seed failed"
     try:
-        kinds = seed(walk.rig, walk.rig.alice, size, workers=3, kinds=PRINTED)
-        seeded = f"{listed(walk.rig)}; {sized(walk.rig)}"
+        kinds = seed(walk.rig, walk.rig.alice, seeds.mixed, workers=3, kinds=PRINTED)
+        seed(
+            walk.rig,
+            walk.rig.alice,
+            seeds.accepted,
+            first=seeds.mixed + 1,
+            workers=3,
+            kinds=PRINTED[1:2],
+        )
+        sizes = sized(walk.rig)
         with walk.step("screens"):
             screens(walk, first_of_each_kind(kinds))
+            walk.counted()
         with walk.step("changes"):
             changes(walk)
+            walk.counted()
         with walk.step("upload and read"):
             upload_and_read(walk)
         with walk.step("WhatsApp arrival"):
             whatsapp_arrival(walk, request)
     finally:
-        measured[size] = walk.rows
-        title = f"{size} receipts, each printing {len(printed(0))} lines; {seeded}"
-        show(capsys, title, table(walk.rows, meter.first_sites))
-        if size == SEEDED[-1] and SEEDED[0] in measured:
+        with walk.step("the last count"):
+            walk.counted()
+        measured[seeded] = walk
+        first = walk.held[0] if walk.held else Held(0, 0)
+        show(
+            capsys,
+            f"{seeded} receipts, each printing {len(printed(0))} lines;"
+            f" {first.open} open of {sum(first)} listed; {sizes}",
+            table(walk.rows, meter.first_sites),
+        )
+        if seeded != SMALLEST and SMALLEST in measured:
             show(
                 capsys,
-                f"from {SEEDED[0]} to {SEEDED[-1]} receipts",
-                growth(measured[SEEDED[0]], walk.rows, SEEDED[-1] - SEEDED[0]),
+                f"from {SMALLEST} to {seeded} receipts",
+                growth(measured[SMALLEST].rows, walk.rows, sum(seeds) - sum(smallest)),
             )
+        if seeded == RECORDED_AT:
             show(capsys, "the JSON columns of a receipt", json_columns(walk.rig))
     assert meter.parse_error is None, meter.parse_error
     assert not meter.bypassed_at, meter.bypassed_at
     assert not walk.failures, walk.failures
+
+
+def test_each_call_is_sent_no_more_than_its_limit(measured: dict[str, Walk]) -> None:
+    assert measured.keys() == SEEDS.keys(), f"only these walks ran: {sorted(measured)}"
+    over = {
+        row.name
+        for walk in measured.values()
+        for row, holds in zip(walk.rows, walk.held, strict=True)
+        if row.read.wire_bytes > LIMITS.get(row.name, SHELL).of(holds)
+    }
+    sent = {row.name: row.read.wire_bytes for row in measured[RECORDED_AT].rows}
+    problems = [
+        *(
+            f"{name} is over its limit: bring it within, or name it in OVER_LIMIT"
+            for name in sorted(over - OVER_LIMIT.keys())
+        ),
+        *(
+            f"{name} is within its limit: take it out of OVER_LIMIT"
+            for name in sorted(OVER_LIMIT.keys() - over)
+        ),
+        *(
+            f"{name} is sent {sent[name]} B at {RECORDED_AT} receipts,"
+            f" more than the {recorded} B recorded for it"
+            for name, recorded in OVER_LIMIT.items()
+            if sent.get(name, 0) > recorded * (1 + SLACK)
+        ),
+    ]
+    assert not problems, problems
 
 
 @pytest.mark.asyncio
@@ -637,4 +845,7 @@ async def test_what_an_idle_worker_is_sent_in_an_hour(
     assert meter.parse_error is None, meter.parse_error
     assert not meter.bypassed_at, meter.bypassed_at
     assert not asked, asked
-    assert rows[-1].read.statements and not rows[-1].read.files
+    hour = rows[-1].read
+    assert hour.statements and not hour.files
+    assert hour.value_bytes <= IDLE_VALUE_BYTES, hour.value_bytes
+    assert hour.wire_bytes <= IDLE_WIRE_BYTES_AN_HOUR, hour.wire_bytes

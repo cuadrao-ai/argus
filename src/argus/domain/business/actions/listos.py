@@ -289,8 +289,10 @@ def draft_standings(
     live_siblings: bool = False,
     arrivals: Mapping[UUID, DraftArrival] | None = None,
     pending: Mapping[str, tuple[str, ...]] | None = None,
+    every: Iterable[ImportEvent] | None = None,
 ) -> dict[str, DraftStanding]:
-    """The standing of each open Business draft, by id."""
+    """The standing of each open Business draft, by id. ``every`` as
+    ``same_comprobante`` takes it."""
 
     drafts = {UUID(event.id): event for event in events if "business" in event.resolution}
     if not drafts:
@@ -301,7 +303,7 @@ def draft_standings(
     uploaded = _upload_years(tx, ids) if arrivals is None else {
         key: upload_year(arrival.received_at) for key, arrival in arrivals.items()
     }
-    repeated = repeated_comprobantes(tx, drafts.values())
+    repeated = repeated_comprobantes(tx, drafts.values(), every)
     accounts = record_context(tx).accounts
     resolutions = {
         key: BusinessResolution.model_validate(event.resolution["business"])
@@ -340,11 +342,33 @@ def draft_standings(
     return _with_senders(tx, found, every_gap)
 
 
+def events_among(
+    tx: ActionTransaction,
+    states: tuple[str, ...],
+    ids: Iterable[str],
+    held: Mapping[str, ImportEvent] | None,
+) -> list[ImportEvent]:
+    """The Business's listed events of ``ids`` in ``states``. ``held``: its
+    listed events by id when the caller already read them. Only an event they
+    lack is read."""
+
+    wanted = set(ids)
+    if held is None:
+        return tx.imports.events_of(states, sorted(wanted), [])
+    missing = sorted(wanted - held.keys())
+    return [
+        event for event in held.values() if event.id in wanted and event.state in states
+    ] + (tx.imports.events_of(states, missing, []) if missing else [])
+
+
 def linked_standings(
-    tx: ActionTransaction, drafts: Mapping[str, list[dict[str, Any]]]
+    tx: ActionTransaction,
+    drafts: Mapping[str, list[dict[str, Any]]],
+    events: Mapping[str, ImportEvent] | None = None,
 ) -> dict[str, DraftStanding]:
     """The standings of the open drafts these receipt rows link. Each carries
-    its sender, which the join check reads."""
+    its sender, which the join check reads. ``events`` as ``events_among``
+    takes them."""
 
     wanted = {
         str(row["id"])
@@ -354,9 +378,10 @@ def linked_standings(
     }
     if not wanted:
         return {}
+    found = events_among(tx, ("open",), wanted, events)
     return bandeja_draft_standings(
         tx,
-        tx.imports.events_of(("open",), sorted(wanted), []),
+        found,
         {
             row["id"]: row["arrival"]
             for linked in drafts.values() for row in linked if row.get("arrival")
@@ -365,15 +390,22 @@ def linked_standings(
             str(row["id"]): row["pending_duplicates"]
             for linked in drafts.values() for row in linked
         },
+        # A draft linked after ``events`` were read is a document too.
+        every=None if events is None else sorted(
+            {**events, **{event.id: event for event in found}}.values(),
+            key=lambda event: (event.created_at, event.id),
+        ),
     )
 
 
 def bandeja_draft_standings(
     tx: ActionTransaction, events: Iterable[ImportEvent], arrivals: Mapping[UUID, DraftArrival],
-    *, pending: Mapping[str, tuple[str, ...]],
+    *, pending: Mapping[str, tuple[str, ...]], every: Iterable[ImportEvent] | None = None,
 ) -> dict[str, DraftStanding]:
-    """The standing shown by Bandeja and by a parent listing its documents."""
+    """The standing shown by Bandeja and by a parent listing its documents.
+    ``every`` as ``draft_standings`` takes it."""
 
     return draft_standings(
         tx, events, every_gap=True, live_siblings=True, arrivals=arrivals, pending=pending,
+        every=every,
     )
