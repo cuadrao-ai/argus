@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
@@ -22,6 +24,8 @@ from argus.domain.business.purchase_review import (
 )
 from argus.domain.recording.owner_funds import no_account
 
+_DECLARATION = TypeAdapter(DgiiDeclaration)
+
 
 def account_types(connection, context) -> dict[str, str]:
     """The type of every account of the Business by id, archived ones too: an
@@ -35,10 +39,20 @@ def account_types(connection, context) -> dict[str, str]:
         return {str(row["id"]): row["type"] for row in cursor.fetchall()}
 
 
-def fiscal_snapshot(cursor, context, activities, *, only_these=False):
+def fiscal_snapshot(
+    cursor,
+    context,
+    activities,
+    *,
+    only_these=False,
+    drafts: Mapping[str, BusinessResolution] | None = None,
+):
     """The approved fiscal record of each activity. ``only_these`` reads the
-    approvals of the given activities alone, for a reader of a few records."""
+    approvals of the given activities alone, for a reader of a few records.
+    ``drafts`` are resolutions the caller read in this snapshot, by draft id:
+    the database sends none of them again."""
 
+    drafts = drafts or {}
     cursor.execute(
         "select name,business_rnc from public.spaces where id=%s",
         (context.actor.space_id,),
@@ -46,8 +60,11 @@ def fiscal_snapshot(cursor, context, activities, *, only_these=False):
     profile = cursor.fetchone()
     # Use the facts the owner last posted to this activity. Reapproval can
     # supersede an earlier correction. Marks still come from the live draft.
+    # The approved facts come only where they differ from the draft's.
     cursor.execute(
-        "select e.id,e.activity_id,e.resolution,v.version,v.after_facts,d.after_dgii"
+        "select e.id,e.activity_id,v.version,d.after_dgii,"
+        "case when e.id=any(%s::uuid[]) then null else e.resolution->'business' end as business,"
+        "nullif(v.after_facts,e.resolution->'business'->'facts') as after_facts"
         " from public.financial_import_events e"
         " join public.business_action_receipts a on a.space_id=e.owner_space_id"
         " and a.actor_id::text=e.resolution->'approval_receipt'->>'actor_id'"
@@ -68,6 +85,7 @@ def fiscal_snapshot(cursor, context, activities, *, only_these=False):
         " and e.activity_id is not null and e.accept_key is not null"
         + (" and e.activity_id = any(%s::uuid[])" if only_these else ""),
         (
+            list(drafts),
             context.owner_id,
             context.actor.space_id,
             *([[item["activity_id"] for item in activities]] if only_these else []),
@@ -84,16 +102,16 @@ def fiscal_snapshot(cursor, context, activities, *, only_these=False):
     for activity in activities:
         identifier = activity["activity_id"]
         row = approved.get(identifier)
-        resolution = (
-            BusinessResolution.model_validate(row["resolution"]["business"])
-            if row
-            else None
-        )
+        resolution = None
+        if row:
+            resolution = drafts.get(str(row["id"])) or BusinessResolution.model_validate(
+                row["business"]
+            )
         current = resolution.facts if resolution else BusinessFacts()
-        facts = (
-            BusinessFacts.model_validate(row["after_facts"]) if row else BusinessFacts()
-        )
-        declaration = TypeAdapter(DgiiDeclaration).validate_python(row["after_dgii"]) if row and row["after_dgii"] else None
+        facts = current
+        if row and row["after_facts"] is not None:
+            facts = BusinessFacts.model_validate(row["after_facts"])
+        declaration = _DECLARATION.validate_python(row["after_dgii"]) if row and row["after_dgii"] else None
         built = None
         if resolution and declaration is None and states_declaration(resolution.document_type, facts):
             if types is None:

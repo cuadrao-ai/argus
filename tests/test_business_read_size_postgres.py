@@ -247,18 +247,16 @@ RECORDED_AT = "100"
 OVER_LIMIT = {
     "GET /business/overview": 911_191,
     "GET /business/receipts inbox": 652_293,
-    "POST /business/reports/query": 638_579,
-    "POST /business/reports/export/preview": 1_195_210,
+    "POST /business/reports/export/preview": 895_932,
     "GET /business/workspace": 19_607,
-    "GET /business/month-close": 1_204_524,
+    "GET /business/month-close": 896_734,
     "GET /business/setup": 47_941,
     "GET /business/receipt-activity": 652_097,
-    "GET /business/search": 287_243,
+    "GET /business/search": 251_302,
     "GET /business/receipts inbox, one receipt changed": 665_623,
-    "POST /business/drafts/{id}/approve": 802_395,
+    "POST /business/drafts/{id}/approve": 794_573,
     "POST /business/drafts/{id}/delete": 695_324,
     "POST /business/drafts/{id}/restore": 710_672,
-    "POST /business/reports/export": 653_103,
     "PATCH /business/fiscal-profile, first RNC": 49_952,
 }
 #: How far over its recorded bytes a named call may be sent. Two runs of one

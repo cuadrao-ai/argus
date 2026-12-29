@@ -2,8 +2,8 @@
 were batched: one read of each receipt's connection, draft and read, one
 observations query per import event, one sender lookup per draft, the receipts
 read twice for the month close, the canonical activity read twice for the
-overview, every RNC asked again for each line of the month close, and every
-reader under a whole-Business read reading its own stored rows.
+overview, and every reader under a whole-Business read reading its own stored
+rows.
 ``old_path`` swaps them in so a test compares both answers on the same data.
 ``whole_reads`` swaps in only the list read that loaded every reading whole.
 Delete this module once that proof is no longer wanted."""
@@ -19,7 +19,7 @@ import pytest
 from argus.api import business_drafts, business_receipt_activity
 from argus.api.business_drafts import _with_records, receipt_summaries
 from argus.api.routers import business as business_router
-from argus.domain.business import ledger, month_close_store
+from argus.domain.business import ledger
 from argus.domain.business.actions import listos
 from argus.domain.business.bandeja_group import listo_reason
 from argus.domain.business.contracts.facts import personal_mark_admits
@@ -277,7 +277,6 @@ def old_path():  # noqa: ANN201
         )
         patch.setattr(BusinessService, "overview", _overview)
         patch.setattr(listos, "_with_senders", _with_senders)
-        patch.setattr(month_close_store, "cache", lambda lookup: lookup)
         patch.setattr(business_receipt_activity, "bandeja_days", _bandeja_days)
         patch.setattr(business_drafts, "overview_with_drafts", _overview_with_drafts)
         patch.setattr(business_router, "overview_with_drafts", _overview_with_drafts)

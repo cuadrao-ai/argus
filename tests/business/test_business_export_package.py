@@ -171,9 +171,9 @@ class _ExportWorld:
             }]
         elif sql.startswith("select name,business_rnc"):
             result = [{"name": "Taller Ensayo", "business_rnc": "199990013"}]
-        elif sql.startswith("select e.id,e.activity_id,e.resolution"):
+        elif sql.startswith("select e.id,e.activity_id,v.version"):
             result = [{
-                "id": DRAFT_ID, "activity_id": ACTIVITY, "resolution": self.resolution,
+                "id": DRAFT_ID, "activity_id": ACTIVITY, "business": self.resolution["business"],
                 "version": self.resolution["accepted_edit_version"],
                 "after_facts": self.fiscal.facts.model_dump(mode="json"),
                 "after_dgii": self.fiscal.declaration.model_dump(mode="json"),

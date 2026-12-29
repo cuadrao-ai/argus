@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -23,6 +23,7 @@ from argus.domain.business.authority import (
     BusinessAuthority,
     authorize,
 )
+from argus.domain.business.contracts.facts import BusinessResolution
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.dgii_snapshot import fiscal_snapshot
 from argus.domain.business.dgii_validation import FiscalRecord
@@ -87,6 +88,8 @@ class RecordedSnapshot:
     #: The Business's own RNC and name as the approvals were read with them.
     filer_rnc: str | None = None
     business_name: str | None = None
+    #: The linked sources of each draft they were read for, by draft id.
+    linked: Mapping[str, tuple[ReportSource, ...]] = field(default_factory=dict)
 
     @property
     def rows(self) -> tuple[ReportRow, ...]:
@@ -118,6 +121,21 @@ left join public.financial_document_extractions d
 where l.space_id=%s and e.user_id=%s and l.draft_id=any(%s::uuid[])
 order by l.draft_id,s.id
 """
+
+
+def _linked(
+    cursor: Any, context: ActionContext, draft_ids: Iterable[str]
+) -> dict[str, tuple[ReportSource, ...]]:
+    """The sources linked to each of these drafts, one with none included."""
+
+    found: dict[str, list[ReportSource]] = {draft_id: [] for draft_id in draft_ids}
+    if found:
+        cursor.execute(
+            _SOURCES, (context.actor.space_id, context.owner_id, sorted(found))
+        )
+        for row in cursor.fetchall():
+            found[row.pop("draft_id")].append(ReportSource(linked=True, **row))
+    return {draft_id: tuple(sources) for draft_id, sources in found.items()}
 
 
 def _json(value: Any) -> str:
@@ -153,6 +171,13 @@ _MAX_REPORT_INPUTS = 10_000
 
 def _business(events: Iterable[ImportEvent]) -> list[ImportEvent]:
     return [event for event in events if "business" in event.resolution]
+
+
+def _resolutions(events: Iterable[ImportEvent]) -> dict[str, BusinessResolution]:
+    return {
+        event.id: BusinessResolution.model_validate(event.resolution["business"])
+        for event in events
+    }
 
 
 def _business_drafts(
@@ -288,7 +313,12 @@ def _recorded(
     live: Authorization,
     connection: Connection,
     activity_id: str | None = None,
+    drafts: Mapping[str, BusinessResolution] | None = None,
 ) -> RecordedSnapshot:
+    """``drafts`` are resolutions the caller read in this snapshot, by draft
+    id: no approval reads one again, and their sources are read with the
+    records'."""
+
     context = live.context
     observed_at = connection.execute("select transaction_timestamp()").fetchone()[0]
     activities = (
@@ -297,14 +327,13 @@ def _recorded(
         else _detail_activities(authority, context, connection, activity_id)
     )
     with connection.cursor(row_factory=dict_row) as cursor:
-        if activity_id is None:
-            approved, filer_rnc, business_name = fiscal_snapshot(
-                cursor, context, activities
-            )
-        else:
-            approved, filer_rnc, business_name = fiscal_snapshot(
-                cursor, context, activities, only_these=True
-            )
+        approved, filer_rnc, business_name = fiscal_snapshot(
+            cursor,
+            context,
+            activities,
+            only_these=activity_id is not None,
+            drafts=drafts,
+        )
         cursor.execute(
             "select activity_id::text, status, settled_on, payment_method"
             " from public.business_document_settlements where space_id=%s and owner_id=%s"
@@ -317,29 +346,20 @@ def _recorded(
             )
             for row in cursor.fetchall()
         }
-        cursor.execute(
-            _SOURCES,
-            (
-                context.actor.space_id,
-                context.owner_id,
-                [record.draft_id for record in approved if record.draft_id],
-            ),
+        sources = _linked(
+            cursor,
+            context,
+            {*(record.draft_id for record in approved if record.draft_id), *(drafts or ())},
         )
-        sources = {
-            (row.pop("draft_id"), row["source_id"]): ReportSource(linked=True, **row)
-            for row in cursor.fetchall()
-        }
     facts = {record.activity_id: record for record in approved}
     records = []
     for activity in activities:
         identifier = activity["activity_id"]
         record = facts[identifier]
         settlement = settlements.get(identifier)
+        of_draft = {source.source_id: source for source in sources.get(record.draft_id, ())}
         linked = tuple(
-            sources.get(
-                (record.draft_id, source),
-                ReportSource(source_id=source, linked=False),
-            )
+            of_draft.get(source, ReportSource(source_id=source, linked=False))
             for source in sorted(record.source_ids)
         )
         activity_json = _json(activity)
@@ -376,6 +396,7 @@ def _recorded(
         observed_at=observed_at,
         filer_rnc=filer_rnc,
         business_name=business_name,
+        linked=sources,
     )
 
 
@@ -424,7 +445,6 @@ def projected_records(
     from argus.domain.business.actions.dossier import record_context, workflow_blockers
     from argus.domain.business.contracts.dossier import ReviewQuestion
     from argus.domain.business.contracts.facts import (
-        BusinessResolution,
         fiscal_inclusion,
         is_personal,
         personal_mark_admits,
@@ -433,16 +453,20 @@ def projected_records(
     from argus.domain.business.reporting_projection import DraftState, project, value
     from argus.domain.business.supporting_files import supporting_files_full
 
-    snapshot = _recorded(authority, live, connection, activity_id)
-    context = snapshot.context
-    selected = None
-    if activity_id is not None:
+    if activity_id is None:
+        tx, events = _business_drafts(connection, live)
+        resolutions = _resolutions(events)
+        snapshot = _recorded(authority, live, connection, None, resolutions)
+        if len(events) + len(snapshot.records) > _MAX_REPORT_INPUTS:
+            raise ActionError("invalid_input", "business_report_too_large")
+    else:
+        snapshot = _recorded(authority, live, connection, activity_id)
         selected = next((r for r in snapshot.records if r.row.activity_id == activity_id), None)
         if selected is None:
             return snapshot, (), RncRegistrySnapshot()
-    tx, events = _business_drafts(connection, live, selected)
-    if activity_id is None and len(events) + len(snapshot.records) > _MAX_REPORT_INPUTS:
-        raise ActionError("invalid_input", "business_report_too_large")
+        tx, events = _business_drafts(connection, live, selected)
+        resolutions = _resolutions(events)
+    context = snapshot.context
     accounts = record_context(tx).accounts
     draft_ids = [event.id for event in events] if activity_id is not None else None
     question_rows = tx.rows(
@@ -455,18 +479,8 @@ def projected_records(
         question = ReviewQuestion.model_validate(row)
         questions.setdefault(str(question.draft_id), []).append(question)
     with connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute(
-            _SOURCES,
-            (context.actor.space_id, context.owner_id, [event.id for event in events]),
-        )
-        linked: dict[str, list[ReportSource]] = {}
-        for row in cursor.fetchall():
-            draft_id = row.pop("draft_id")
-            linked.setdefault(draft_id, []).append(ReportSource(linked=True, **row))
-    resolutions = {
-        event.id: BusinessResolution.model_validate(event.resolution["business"])
-        for event in events
-    }
+        unread = [event.id for event in events if event.id not in snapshot.linked]
+        linked = {**snapshot.linked, **_linked(cursor, context, unread)}
     arrivals = draft_arrivals(
         tx,
         [UUID(key) for key, resolution in resolutions.items()
@@ -486,7 +500,7 @@ def projected_records(
             if error.result.code != "duplicate_evidence_unavailable":
                 raise
             codes, pending, technical = (), (), error.result.code
-        sources = tuple(linked.get(event.id, ()))
+        sources = linked[event.id]
         fiscal = FiscalRecord(
             event.activity_id or event.id,
             0,
@@ -645,7 +659,6 @@ def read_606(
     only their money rows, approvals and drafts in one snapshot. An activity
     outside this Business, or one whose approval is still settling, has none."""
 
-    from argus.domain.business.contracts.facts import BusinessResolution
     from argus.domain.business.reporting_projection import current_marks, purchase_606
     from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
     from argus.domain.recording.activity_lookup import load as load_activity
