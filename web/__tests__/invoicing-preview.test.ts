@@ -1,5 +1,6 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
+import lineCases from "@cuadrao/shared/invoice-line-cases.json";
 import lines from "@cuadrao/shared/invoice-lines.json";
 import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, lineErrors, matchesInvoice, newInvoice, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-preview-model";
 
@@ -67,10 +68,13 @@ describe("a line", () => {
   const line = { id: "i1", description: "Aceite de motor", quantity: "4", price: "450.00", tax: "18", taxTreatment: "taxable" as const, classification: "goods" as const };
   test("says what is missing or wrong in each of its fields, with the server's own reasons", () => {
     assert.deepEqual(lineErrors(line), {});
-    assert.deepEqual(lineErrors({ id: "i1", description: " ", quantity: "", price: "", tax: "0" }), { description: "required", quantity: "quantity", price: "required", classification: "required", tax_treatment: "required" });
+    assert.deepEqual(lineErrors({ id: "i1", description: " ", quantity: "", price: "", tax: "0" }), { description: "required", quantity: "decimal", price: "required", classification: "required", tax_treatment: "required" });
     assert.deepEqual(["0", "0.00", "abc", "12345678"].map(price => lineErrors({ ...line, price }).price), ["zero", "zero", "decimal", "decimal"]);
     assert.deepEqual(["0", "1000.01", "0.01"].map(quantity => lineErrors({ ...line, quantity }).quantity), ["quantity", "quantity", undefined]);
     assert.deepEqual(["1800", "1800.01", "0", ""].map(discount => lineErrors({ ...line, discount }).discount), [undefined, "amount", undefined, undefined]);
+  });
+  test("the numbers of a line follow the table that the server also runs", () => {
+    for (const { case: name, quantity, price, discount, errors } of lineCases) assert.deepEqual(lineErrors({ ...line, quantity, price, discount }), errors, name);
   });
   test("a discount is not compared with a price or a quantity that is wrong itself", () => {
     assert.deepEqual(lineErrors({ ...line, price: "", discount: "5" }), { price: "required" });

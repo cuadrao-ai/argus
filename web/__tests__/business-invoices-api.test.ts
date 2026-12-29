@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import editCases from "@cuadrao/shared/invoice-edit-cases.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
-import { checkCustomerPhone, downloadInvoiceArtifact, getInvoice, getInvoiceIssuer, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation, type InvoiceDraft } from "@/lib/business-invoices-api";
+import { checkCustomerPhone, downloadInvoiceArtifact, editableStage, getInvoice, getInvoiceIssuer, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation, type InvoiceDraft } from "@/lib/business-invoices-api";
 import { creditCopy, incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 const originalFetch = globalThis.fetch, originalGrant = getChosenGrant(), originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
 beforeEach(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); });
@@ -224,4 +225,9 @@ test("artifact bytes are discarded when the selected authority changes during re
     return response;
   };
   await expect(downloadInvoiceArtifact(invoiceScope, invoiceId, "xml")).rejects.toThrow("scope changed");
+});
+
+test("an invoice can be edited in the stages where the server takes an edit: both run one table", () => {
+  expect(Object.keys(editCases).sort()).toEqual([...invoiceSchema.shape.stage.options].sort());
+  expect(Object.fromEntries(invoiceSchema.shape.stage.options.map(stage => [stage, editableStage(stage)]))).toEqual(editCases);
 });
