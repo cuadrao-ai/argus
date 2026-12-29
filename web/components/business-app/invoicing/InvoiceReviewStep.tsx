@@ -17,8 +17,7 @@ import type { OpenReview, ReviewNotice } from "./use-invoice-review";
 
 export function SupportLine({ className }: { className?: string }) {
   const { t } = useInvoiceWords();
-  const [before, after] = t("business.invoicing.support", { supportEmail }).split(supportEmail);
-  return <p className={className}>{before}<a className={`rounded-mark font-medium underline decoration-black/25 underline-offset-4 ${FOCUS_RING}`} href={`mailto:${supportEmail}`}>{supportEmail}</a>{after}</p>;
+  return <p className={className}>{t(`${FISCAL}support_help`)} <a className={`rounded-mark font-medium underline decoration-black/25 underline-offset-4 ${FOCUS_RING}`} href={`mailto:${supportEmail}`}>{t(`${FISCAL}support_write`, { supportEmail })}</a></p>;
 }
 
 const FISCAL = "business.invoicing.";

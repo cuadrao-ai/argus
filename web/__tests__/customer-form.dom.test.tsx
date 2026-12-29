@@ -77,7 +77,7 @@ for (const screen of SCREENS) {
   test(`${screen}: a new customer in an invoice has the same fields, words and checks`, async () => {
     const page = await mount(screen);
     await page.click("Facturas"); await page.click("Crear factura");
-    await page.type("invoice-customer-search", "Ferretería El Roble"); await page.click("Agregar «Ferretería El Roble»");
+    await page.type("invoice-customer-search", "Ferretería El Roble"); await page.click("Agregar cliente");
     const editor = () => document.querySelector('[data-testid="invoice-editor"] form');
     assert.deepEqual(page.labels(editor()), ["Nombre o razón social", "RNC o cédula · Opcional"]);
     await page.click("Contacto y dirección");
@@ -223,7 +223,7 @@ test("a customer typed inside an invoice keeps its phone", async () => {
   const page = await mount("connected");
   page.server.phone = () => ({ phone: "+1 809 555 0142" });
   await page.click("Facturas"); await page.click("Crear factura");
-  await page.type("invoice-customer-search", "Ferretería El Roble"); await page.click("Agregar «Ferretería El Roble»"); await page.click("Contacto y dirección");
+  await page.type("invoice-customer-search", "Ferretería El Roble"); await page.click("Agregar cliente"); await page.click("Contacto y dirección");
   await page.type("invoice-phone", "8095550142"); await page.leaveFor("invoice-phone");
   assert.equal(page.field("invoice-phone")?.value, "+1 809 555 0142");
   await page.click("Guardar borrador");

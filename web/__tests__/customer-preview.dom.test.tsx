@@ -176,7 +176,7 @@ test("customer field searches saved customers with arrows, Enter and Escape", as
     await page.click("Create invoice");
     await page.fill("#invoice-customer-search", "cliente001@example.test");
     await press("ArrowDown");
-    assert.equal(document.getElementById(input()?.getAttribute("aria-activedescendant") ?? "")?.textContent, "Add “cliente001@example.test”");
+    assert.equal(document.getElementById(input()?.getAttribute("aria-activedescendant") ?? "")?.textContent, "Add customer");
     await press("ArrowUp"); await press("Enter");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Details");
     await page.click("Back");
@@ -241,7 +241,7 @@ test("invoice steps open expanded, validate the current section and preserve liv
     assert.equal(document.activeElement?.id, "invoice-customer-search");
     const errorId = document.activeElement?.getAttribute("aria-describedby");
     assert.ok(errorId && document.getElementById(errorId));
-    await page.fill("#invoice-customer-search", "Edited customer"); await page.click("Add “Edited customer”");
+    await page.fill("#invoice-customer-search", "Edited customer"); await page.click("Add customer");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]')?.textContent?.includes("Edited customer"));
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Live service");

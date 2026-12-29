@@ -51,11 +51,11 @@ test("while the server checks, Emitir is off and the screen says so, and Volver 
 const MISSING = { "customer_input.tax_id": "required", "items.line-1.tax_treatment": "required" };
 test.each([
   ["Completar", "Detalles", "invoice-line-1-taxTreatment"],
-  ["Concepto 1 · ITBISElige una opción.", "Detalles", "invoice-line-1-taxTreatment"],
+  ["Producto 1 · ITBISElige una opción.", "Detalles", "invoice-line-1-taxTreatment"],
   ["RNC o cédula del clienteCompleta este dato.", "Condiciones", "invoice-taxId"],
 ])("the missing details are rows in the order of the steps, and «%s» opens %s on its field", async (button, step, field) => {
   const page = await onRevisar({}, page => page.on("review", () => refusal(422, "invoice_not_ready", { field_errors: MISSING })));
-  assert.deepEqual([...document.querySelectorAll('[data-testid="invoice-editor"] li')].map(row => row.textContent), ["Concepto 1 · ITBISElige una opción.", "RNC o cédula del clienteCompleta este dato."]);
+  assert.deepEqual([...document.querySelectorAll('[data-testid="invoice-editor"] li')].map(row => row.textContent), ["Producto 1 · ITBISElige una opción.", "RNC o cédula del clienteCompleta este dato."]);
   assert.ok(page.focused().includes("Revisa estos datos"), "what is wrong has the focus");
   await page.click(button);
   const answer = document.getElementById(field);

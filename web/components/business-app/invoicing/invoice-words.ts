@@ -109,12 +109,13 @@ export function firstWrong(errors: Record<string, string>, onNewCustomer = false
   return EDITOR_STEPS.map(step => wrong.find(found => found.step === step)).find(Boolean) ?? null;
 }
 
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 /** What is missing, in the order of the steps: the first row is `firstWrong`. */
 export function fieldRows(t: TFunction, errors: Record<string, string>, invoice: InvoiceShape, locale: string): FieldRow[] {
   const rows = Object.entries(errors).map(([field, reason]) => {
     const line = lineField(field), index = line ? invoice.items.findIndex(({ id }) => id === line[0]) : -1;
     const step = stepOf(field);
-    const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : t(`${PREVIEW}item_number`, { count: index + 1 }), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
+    const label = line && ITEM_FIELDS[line[1]] ? [index < 0 ? null : capital(t(`${PREVIEW}item_unnamed`, { number: index + 1 })), t(ITEM_FIELDS[line[1]])].filter(Boolean).join(" · ")
       : t(FIELDS[field]?.[0] ?? `${PREVIEW}editor_step_${step}`);
     return { field, label, reason: fieldReason(t, field, reason, locale), step };
   });

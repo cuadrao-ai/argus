@@ -63,7 +63,7 @@ export default function InvoiceCustomerField({ customers, search, text, onText, 
         {rows.map((customer, index) => <button key={customer.id} {...row(index)} className={styles.choice}>
           <CustomerMark name={customer.name} /><span className={styles.two}><b>{customer.name}</b><small>{taxIdText(t, customer.taxId) || customer.phone || customer.email || word("customer_no_tax_id")}</small></span>
         </button>)}
-        <button {...row(rows.length)} className={`${styles.choice} ${styles.add}`}><span><Plus size={20} aria-hidden="true" /></span>{name ? word("customers_add_named", { name }) : word("customers_add")}</button>
+        <button {...row(rows.length)} className={`${styles.choice} ${styles.add}`}><span><Plus size={20} aria-hidden="true" /></span>{word("customers_add")}</button>
       </div>
     </div> : error ? null : <InvoiceNote id={`${id}-note`} tone="hint">{word("customers_autofill_hint")}</InvoiceNote>}
   </div>;

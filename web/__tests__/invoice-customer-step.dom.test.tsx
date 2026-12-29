@@ -68,7 +68,7 @@ test("while a search runs the rows that fit the new text stay, and the answer ta
   const page = await creating(), answer = held();
   page.on("customers", () => answer.answer);
   await page.fill("#invoice-customer-search", "cafe");
-  assert.deepEqual(rows(), ["CHCafé Horizonte+1 849 555 0104", "Agregar «cafe»"], "accents and capitals do not matter");
+  assert.deepEqual(rows(), ["CHCafé Horizonte+1 849 555 0104", "Agregar cliente"], "accents and capitals do not matter");
   await pause(page);
   answer.release(pageOf([CAFE, LUNA])); await page.settle();
   assert.deepEqual(rows().length, 3, "the server says who fits");
@@ -89,7 +89,7 @@ test("a text that fits nobody yet says that it looks, so nobody adds a customer 
 test("a text that fits nobody says it, and typing again after a failed search shows the new one", async () => {
   const page = await creating();
   page.on("customers", () => pageOf([])); await page.fill("#invoice-customer-search", "Zapatería"); await pause(page);
-  assert.deepEqual([said("status"), rows()], ["No hay clientes que coincidan con tu búsqueda.", ["Agregar «Zapatería»"]]);
+  assert.deepEqual([said("status"), rows()], ["No hay clientes que coincidan con tu búsqueda.", ["Agregar cliente"]]);
   page.on("customers", lost); await page.fill("#invoice-customer-search", "Zapaterías"); await pause(page);
   assert.equal(said("alert"), "No pudimos cargar estos datos.Reintentar");
   await page.fill("#invoice-customer-search", "Zapa");
@@ -180,8 +180,8 @@ test("a typed text is a search and never the customer of the invoice", async () 
 test("a new customer keeps the typed name and goes on in the RNC; with no name typed it starts in the name", async () => {
   const page = await creating();
   await page.fill("#invoice-customer-search", " Ferretería El Roble "); page.on("customers", () => pageOf([])); await pause(page);
-  assert.deepEqual(rows(), ["Agregar «Ferretería El Roble»"]);
-  await choose(page, "Agregar «");
+  assert.deepEqual(rows(), ["Agregar cliente"]);
+  await choose(page, "Agregar cliente");
   assert.deepEqual([document.activeElement?.id, field("name")?.value, page.has(OWN)], ["invoice-taxId", "Ferretería El Roble", false], "it is not saved yet, so there is no other copy");
   await page.click("Siguiente"); await page.click("Volver");
   assert.equal(field("name")?.value, "Ferretería El Roble", "coming back to a new customer shows its form");
@@ -190,7 +190,7 @@ test("a new customer keeps the typed name and goes on in the RNC; with no name t
 for (const width of [1440, 390]) test(`the way back from the form of a new customer is the search with its text, where a saved one can be chosen (${width})`, async () => {
   const page = await creating({ width });
   await open(page); await page.fill("#invoice-customer-search", "Aurora"); page.on("customers", () => pageOf([AURORA])); await pause(page);
-  await choose(page, "Agregar «Aurora»"); await page.fill("#invoice-taxId", "131");
+  await choose(page, "Agregar cliente"); await page.fill("#invoice-taxId", "131");
   await page.click("Volver");
   assert.deepEqual([page.heading(), search()?.value, ...has("name"), page.buttons("Volver").length], ["¿Para quién es esta factura?", "Aurora", false, 0]);
   assert.equal(page.focused() || document.activeElement?.id, width === 390 ? "¿Para quién es esta factura?" : "invoice-customer-search", "a phone opens no keyboard before a tap");
@@ -204,7 +204,7 @@ for (const width of [1440, 390]) test(`the way back from the form of a new custo
 test("on a phone the way back from Detalles shows the new customer, and the next one the search", async () => {
   const page = await creating({ width: 390 });
   await open(page); await page.fill("#invoice-customer-search", "Ferretería El Roble"); page.on("customers", () => pageOf([])); await pause(page);
-  await choose(page, "Agregar «"); await page.fill("#invoice-taxId", "131793891"); await page.click("Siguiente");
+  await choose(page, "Agregar cliente"); await page.fill("#invoice-taxId", "131793891"); await page.click("Siguiente");
   assert.equal(page.heading(), "Detalles");
   await page.click("Volver");
   assert.deepEqual([field("name")?.value, field("taxId")?.value], ["Ferretería El Roble", "1-31-79389-1"]);
@@ -274,7 +274,7 @@ test("Enter inside a field sends it as leaving the field does", async () => {
 
 test("the contact details wait behind one button, open in the phone, and reach the saved customer", async () => {
   const page = await creating();
-  await page.fill("#invoice-customer-search", "Ferretería El Roble"); page.on("customers", () => pageOf([])); await pause(page); await choose(page, "Agregar «");
+  await page.fill("#invoice-customer-search", "Ferretería El Roble"); page.on("customers", () => pageOf([])); await pause(page); await choose(page, "Agregar cliente");
   assert.deepEqual(has("phone", "email", "address"), [false, false, false]);
   await page.click("Contacto y dirección");
   assert.deepEqual([document.activeElement?.id, ...has("email", "address"), page.buttons("Contacto y dirección").length], ["invoice-phone", true, true, 0]);
@@ -441,7 +441,7 @@ test("in English the step says the approved words", async () => {
   await page.click("Create invoice");
   assert.deepEqual([search()?.placeholder, rows()], ["Search or add a customer", ["LSLibrería SolNo RNC or cédula", "Add customer"]]);
   await page.fill("#invoice-customer-search", "Ana"); page.on("customers", () => pageOf([])); await pause(page);
-  assert.deepEqual(rows(), ["Add “Ana”"]);
-  await choose(page, "Add “"); await page.click("Next"); await page.click("Back");
+  assert.deepEqual(rows(), ["Add customer"]);
+  await choose(page, "Add customer"); await page.click("Next"); await page.click("Back");
   assert.equal(page.buttons("Contact and address").length, 1);
 });

@@ -164,7 +164,7 @@ test.each([["250.00", true], ["0.00", false], ["", false]])("a saved discount of
 
 test("a row of Revisar opens its own line on its own field, and the correction goes back to Revisar", async () => {
   const page = await onRevisar({ record: draftWith([item(1), OIL]) }, given => given.on("review", (_, count) => count === 0 ? refusal(422, "invoice_not_ready", { field_errors: { "items.line-1.price": "decimal", "items.line-2.description": "provider_max_10", "items.line-2.tax": "unsupported_tax_rate" } }) : undefined));
-  await page.click("Concepto 2 · ITBISUsa 0, 16 o 18%.");
+  await page.click("Producto 2 · ITBISUsa 0, 16 o 18%.");
   assert.deepEqual([page.heading(), values()[0], notes("description"), noteOf(itbis()), focusIn()], ["Detalles", "Aceite de motor", ["Usa 10 caracteres o menos."], "Usa 0, 16 o 18%.", "18%"]);
   await page.click("16%");
   assert.deepEqual([noteOf(itbis()), itbis()?.getAttribute("aria-invalid") ?? null], ["", null], "the reason leaves with the value that it was about");
@@ -178,7 +178,7 @@ test("a row of Revisar opens its own line on its own field, and the correction g
 
 test("a folded line whose ITBIS was refused opens with it on the screen", async () => {
   const page = await onRevisar({ record: draftWith([item(1), OIL]) }, given => given.on("review", () => refusal(422, "invoice_not_ready", { field_errors: { "items.line-1.quantity": "quantity", "items.line-2.tax": "unsupported_tax_rate" } })));
-  await page.click("Concepto 1 · CantidadUsa de 0.01 a 1,000.");
+  await page.click("Producto 1 · CantidadUsa de 0.01 a 1,000.");
   await page.act(async () => form()?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]:not([id])')?.click()); await page.settle();
   assert.deepEqual([values()[0], chip()?.getAttribute("aria-expanded"), noteOf(itbis())], ["Aceite de motor", "true", "Usa 0, 16 o 18%."]);
 });

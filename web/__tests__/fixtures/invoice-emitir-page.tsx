@@ -172,7 +172,7 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
 export type Page = Awaited<ReturnType<typeof mount>>;
 export const LINE = {
   sent: "Esta factura ya se envió a la DGII. No se puede cambiar.",
-  certificate: "Falta un certificado digital vigente para emitir.", support: `Escríbenos a ${supportEmail} y te ayudamos.`,
+  certificate: "Falta un certificado digital vigente para emitir.", support: `Escríbenos y te ayudamos. Escribir a ${supportEmail}`,
   waiting: "Enviada a la DGII. Esperando su respuesta.", files: "Todavía no tenemos el archivo de la factura.", rejected: "La DGII rechazó esta factura. Edítala y emítela de nuevo. Llevará otro número.",
   notIssued: "No pudimos emitir esta factura. Sigue como borrador.", moment: "Inténtalo de nuevo en un momento.", number: "Otro sistema ya usó ese número. Emítela de nuevo y usaremos el siguiente.",
   unknown: "Todavía no sabemos si la DGII recibió esta factura. No hagas otra por la misma venta.",

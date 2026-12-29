@@ -265,7 +265,7 @@ test("the customer's RNC or cédula takes its hyphens when a person leaves the f
 test("an unfinished RNC stays in the draft as it was typed, with the server's reason at the field", async () => {
   const page = await mount({ record: { ...savedInvoice(), field_errors: { "customer_input.tax_id": "required" } }, checkTaxId: true });
   try {
-    await page.editDraft(); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add “Draft customer”"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
+    await page.editDraft(); await page.fill("#invoice-customer-search", "Draft customer"); await page.click("Add customer"); await page.fill("#invoice-taxId", "131-79389"); await page.click("Save draft");
     assert.equal(page.record()?.data.customer_input.tax_id, "131-79389");
     await page.openRow(); await page.click("Back"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.value, "131-79389"); assert.equal(document.querySelector<HTMLInputElement>("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
   } finally { await page.close(); }
@@ -538,7 +538,7 @@ const customerPosts = (page: Awaited<ReturnType<typeof mount>>) => page.calls.fi
 const invoicePosts = (page: Awaited<ReturnType<typeof mount>>) => page.calls.filter(call => call.method === "POST" && call.path.endsWith("/business/invoices"));
 async function addNewCustomer(page: Awaited<ReturnType<typeof mount>>, name: string) {
   await page.click("Create invoice"); await page.fill("#invoice-customer-search", name);
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === `Add “${name}”`); assert.ok(option, "add customer option");
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(node => node.textContent === "Add customer"); assert.ok(option, "add customer option");
   await page.act(async () => option.click());
 }
 test("Add customer in the editor saves a registry customer through an idempotent POST before the draft links to it", async () => {
