@@ -33,6 +33,8 @@ _ANSWERS = frozenset(b"RKSZTDCEINAt123nsGHWdcVv")
 #: A message's type byte and its length.
 _HEADER = 5
 LOST = "the hop lost its place in what the database answers"
+LISTED_SHARE = 0.02
+LISTED_BYTES = 1024
 _PLACEHOLDER = re.compile(r"\$\d+|%\(\w+\)[sbt]|%[sbt]")
 
 
@@ -77,8 +79,13 @@ class Read(Counted):
             return self.unowned
         return self.by_statement.setdefault(statement, Share())
 
-    def heaviest(self, count: int) -> list[tuple[str, Share]]:
-        return sorted(self.by_statement.items(), key=lambda item: -item[1].wire_bytes)[:count]
+    def listed(self) -> list[tuple[str, Share]]:
+        """The statements that sent ``LISTED_SHARE`` of these bytes and at least
+        ``LISTED_BYTES``, heaviest first, or the heaviest one when none did."""
+
+        ranked = sorted(self.by_statement.items(), key=lambda item: -item[1].wire_bytes)
+        floor = max(LISTED_BYTES, LISTED_SHARE * self.wire_bytes)
+        return [item for item in ranked if item[1].wire_bytes >= floor] or ranked[:1]
 
 
 class Owed(NamedTuple):
@@ -392,8 +399,8 @@ def _or_dash(value: int | None, width: int) -> str:
     return f"{'-' if value is None else value:>{width}}"
 
 
-def table(rows: list[Row], first_sites: dict[str, str], heaviest: int = 5) -> list[str]:
-    """One line a call, then its heaviest statements, each with its widest columns."""
+def table(rows: list[Row], first_sites: dict[str, str]) -> list[str]:
+    """One line a call, then the statements it lists, each with its widest columns."""
 
     lines = [HEADER]
     for row in rows:
@@ -404,7 +411,7 @@ def table(rows: list[Row], first_sites: dict[str, str], heaviest: int = 5) -> li
             f" {read.file_bytes:8d} {_or_dash(row.answer_bytes, 9)}"
             f" {_or_dash(row.logged_statements, 4)} {row.note}".rstrip()
         )
-        for statement, share in read.heaviest(heaviest):
+        for statement, share in read.listed():
             lines.append(
                 f"  > {share.statements:4d}x {share.rows:6d} rows {share.value_bytes:10d} B"
                 f" {share.wire_bytes:10d} wire  {first_sites.get(statement) or '?'}"
