@@ -23,6 +23,7 @@ from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractionBatch,
+    ListedRead,
     PreparationJob,
 )
 from argus.domain.ingestion.documents.objects import (
@@ -82,9 +83,14 @@ class DocumentStore(Protocol):
 
     def pair(self, *, user_id: str, connection_id: str) -> PairRead | None: ...
     def draft(self, *, user_id: str, connection_id: str) -> DocumentDraft | None: ...
-    def drafts_and_batches(
+    def listed_reads(
         self, *, user_id: str, connection_ids: Sequence[str]
-    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]: ...
+    ) -> dict[str, tuple[DocumentDraft | None, ListedRead | ExtractionBatch | None]]:
+        """Each upload's stored draft and what a list row uses of its reading.
+        The reading comes whole where the draft records an error: only such a
+        read can wait for its hand-off, and why it waits is read from all of it."""
+        ...
+
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None: ...
     def source(self, *, user_id: str, connection_id: str) -> bytes | None: ...
     def download_source(
@@ -298,15 +304,17 @@ class InMemoryDocumentStore:
             )
             return DocumentDraft.model_validate_json(raw) if raw is not None else None
 
-    def drafts_and_batches(
+    def listed_reads(
         self, *, user_id: str, connection_ids: Sequence[str]
-    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]:
+    ) -> dict[str, tuple[DocumentDraft | None, ListedRead | ExtractionBatch | None]]:
         found = {}
         for connection_id in connection_ids:
             draft = self.draft(user_id=user_id, connection_id=connection_id)
-            batch = self.get(user_id=user_id, connection_id=connection_id)
-            if draft is not None or batch is not None:
-                found[connection_id] = (draft, batch)
+            read = self.get(user_id=user_id, connection_id=connection_id)
+            if read is not None and (draft is None or draft.error_code is None):
+                read = ListedRead.model_validate(read, from_attributes=True)
+            if draft is not None or read is not None:
+                found[connection_id] = (draft, read)
         return found
 
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None:

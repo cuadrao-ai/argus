@@ -202,7 +202,8 @@ class BusinessService:
         self, scope: BusinessScope, ids: Sequence[str] | None = None
     ) -> list[Receipt]:
         """Every receipt of the Business, or only those of ``ids``, read
-        together whatever their number."""
+        together whatever their number. Each has its summary and no detail:
+        ``receipt`` reads one in full."""
 
         return self._read(scope, ids)[0]
 

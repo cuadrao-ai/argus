@@ -18,6 +18,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     DraftStatus,
     ExtractionBatch,
+    ListedRead,
 )
 from argus.domain.ingestion.documents.service import entered_by_owner, owner_entry_id
 from argus.domain.ingestion.documents.store import DocumentStore
@@ -110,7 +111,7 @@ class ReceiptReview:
     duplicate_of: str | None = None
 
 
-def _is_receipt(batch: ExtractionBatch | None) -> bool:
+def _is_receipt(batch: ExtractionBatch | ListedRead | None) -> bool:
     return batch is not None and batch.receipt is not None
 
 
@@ -132,10 +133,11 @@ def _from_receipt(
 
 def receipt_review(
     draft: DocumentDraft,
-    batch: ExtractionBatch | None,
+    batch: ExtractionBatch | ListedRead | None,
     events: Iterable[dict[str, Any]],
 ) -> ReceiptReview:
-    """``events`` are import event views listed with ``RECEIPT_EVENT_STATES``."""
+    """``events`` are import event views listed with ``RECEIPT_EVENT_STATES``.
+    The review's evidence holds as much of the receipt as ``batch`` does."""
 
     events = tuple(events)
     entry = owner_entry_id(draft.sha256)
@@ -243,7 +245,7 @@ def receipt_review(
     )
 
 
-def _handoff_failed(draft: DocumentDraft, batch: ExtractionBatch) -> bool:
+def _handoff_failed(draft: DocumentDraft, batch: ExtractionBatch | ListedRead) -> bool:
     """The draft carries an error the read itself did not produce."""
 
     code = draft.error_code

@@ -5,6 +5,7 @@ read twice for the month close, the canonical activity read twice for the
 overview, every RNC asked again for each line of the month close, and every
 reader under a whole-Business read reading its own stored rows.
 ``old_path`` swaps them in so a test compares both answers on the same data.
+``whole_reads`` swaps in only the list read that loaded every reading whole.
 Delete this module once that proof is no longer wanted."""
 
 from __future__ import annotations
@@ -24,7 +25,12 @@ from argus.domain.business.bandeja_group import listo_reason
 from argus.domain.business.contracts.facts import personal_mark_admits
 from argus.domain.business.receipts import Receipt, compose, read_date
 from argus.domain.business.service import BusinessService
+from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import DocumentServiceError
+from argus.domain.ingestion.documents.store_postgres import (
+    PostgresDocumentStore,
+    reading_sql,
+)
 from argus.domain.ingestion.email_intake import sender_policy
 from argus.domain.ingestion.email_intake.alignment import bare_address
 from argus.domain.ingestion.email_intake.routing import verdict_readable
@@ -214,6 +220,36 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
         [row for row in real if not row.get("fiscal_value")]
     )
     return data
+
+
+def _whole_reads(self, *, user_id, connection_ids):  # noqa: ANN001, ANN202
+    if not connection_ids:
+        return {}
+    with self._pool.connection() as connection:
+        rows = connection.execute(
+            f"select d.connection_id::text,d.draft,{reading_sql()} from public.financial_document_extractions d"
+            " join public.financial_source_connections c on c.id=d.connection_id"
+            " where d.user_id=%s and d.connection_id=any(%s::uuid[]) and c.user_id=%s"
+            " and c.source='statement' and c.status <> 'disconnected'",
+            (user_id, list(connection_ids), user_id),
+        ).fetchall()
+    return {
+        connection_id: (
+            DocumentDraft.model_validate(draft) if draft is not None else None,
+            ExtractionBatch.model_validate(batch) if batch is not None else None,
+        )
+        for connection_id, draft, batch in rows
+    }
+
+
+@contextmanager
+def whole_reads():
+    """A read of the whole Business loads every upload's whole reading, in
+    one statement as now."""
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(PostgresDocumentStore, "listed_reads", _whole_reads)
+        yield
 
 
 @contextmanager

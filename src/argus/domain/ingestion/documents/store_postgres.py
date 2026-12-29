@@ -27,6 +27,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     DocumentExtractionError,
     ExtractionBatch,
+    ListedRead,
     PreparationJob,
 )
 from argus.domain.ingestion.documents.objects import (
@@ -117,6 +118,17 @@ def reading_sql(alias: str = "d") -> str:
         f"(case when {alias}.pair_read is not null"
         f" then {alias}.pair_read->'batch' else {alias}.batch end)"
     )
+
+
+#: A ``ListedRead`` of the reading ``r.reading``, in SQL.
+_LISTED_READ = (
+    "jsonb_build_object("
+    "'receipt',case when jsonb_typeof(r.reading->'receipt')='object' then jsonb_build_object("
+    "'merchant',r.reading#>'{receipt,merchant}','occurred_on',r.reading#>'{receipt,occurred_on}') end,"
+    "'issues',(select coalesce(jsonb_agg(jsonb_build_object('code',issue->'code') order by place),'[]'::jsonb)"
+    " from jsonb_array_elements(r.reading->'issues') with ordinality as listed(issue,place)),"
+    "'entered_by',r.reading#>'{metadata,entered_by}')"
+)
 
 
 class PostgresDocumentStore:
@@ -214,15 +226,20 @@ class PostgresDocumentStore:
                 (user_id, connection_id, user_id),
             ).fetchone()
 
-    def drafts_and_batches(
+    def listed_reads(
         self, *, user_id: str, connection_ids: Sequence[str]
-    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]:
+    ) -> dict[str, tuple[DocumentDraft | None, ListedRead | ExtractionBatch | None]]:
         if not connection_ids:
             return {}
         with self._pool.connection() as connection:
             rows = connection.execute(
-                f"select d.connection_id::text,d.draft,{reading_sql()} from public.financial_document_extractions d"
+                "select d.connection_id::text,d.draft,"
+                "case when d.draft->>'error_code' is not null then r.reading end,"
+                "case when d.draft->>'error_code' is null and jsonb_typeof(r.reading)='object'"
+                f" then {_LISTED_READ} end"
+                " from public.financial_document_extractions d"
                 " join public.financial_source_connections c on c.id=d.connection_id"
+                f" cross join lateral (select {reading_sql()} as reading) r"
                 " where d.user_id=%s and d.connection_id=any(%s::uuid[]) and c.user_id=%s"
                 " and c.source='statement' and c.status <> 'disconnected'",
                 (user_id, list(connection_ids), user_id),
@@ -230,9 +247,13 @@ class PostgresDocumentStore:
         return {
             connection_id: (
                 DocumentDraft.model_validate(draft) if draft is not None else None,
-                ExtractionBatch.model_validate(batch) if batch is not None else None,
+                ExtractionBatch.model_validate(whole)
+                if whole is not None
+                else ListedRead.model_validate(listed)
+                if listed is not None
+                else None,
             )
-            for connection_id, draft, batch in rows
+            for connection_id, draft, whole, listed in rows
         }
 
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None:
