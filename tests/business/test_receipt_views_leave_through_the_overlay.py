@@ -215,9 +215,7 @@ def test_the_guard_reads_aliases_getattr_and_calls_with_arguments(snippet, expec
 
 def test_the_overlay_module_is_where_the_service_is_read():
     """The exemption is deliberate: the overlay reads the service's receipts
-    (``search_receipt_facts`` calls ``receipts()``; ``receipt_summaries`` and
-    ``updates_with_drafts`` call ``stored_receipts()``) and builds the views
-    it overlays."""
+    and builds the views it overlays."""
     names = {name for _, name in view_offenses(OVERLAY.read_text(encoding="utf-8"))}
     assert {
         "receipts",

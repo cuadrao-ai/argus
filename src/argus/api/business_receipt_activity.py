@@ -60,7 +60,7 @@ def project(
 ) -> list[dict]:
     """Each view with its activity, Bandeja place and seen mark. ``rows``:
     the stored rows of every receipt of the Business when the caller already
-    read them; marking a receipt seen reads its own."""
+    read them."""
 
     documents = context.service.documents
     store = context.service.imports.store
@@ -71,7 +71,7 @@ def project(
         opened = transaction if acknowledge_id else reading
         with opened(store.authority, store.context) as tx:
             ids = [UUID(view["id"]) for view in views]
-            if rows is None:
+            if rows is None or acknowledge_id:
                 states = {
                     str(row["connection_id"]): row
                     for row in tx.rows(

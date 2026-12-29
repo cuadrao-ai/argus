@@ -65,9 +65,11 @@ READS = (
         {"report": {**PREVIEW, "filters": {"record_families": ["sale"]}}},
     ),
 )
-#: The reads that also place each open draft in the Bandeja. Under rows of
-#: their own, that takes a read of the open drafts and one of their comprobantes.
+#: The reads that also place each open draft in the Bandeja.
 PLACING = ("/business/receipts", "/business/receipt-activity", "/business/overview")
+#: The statements placing them sends only under rows of its own: one for the
+#: open drafts and one for their comprobantes.
+PLACED_FROM_THE_HAND = 2
 
 
 class Standing(NamedTuple):
@@ -163,7 +165,7 @@ def _hand_lacks(draft_id: str) -> Iterator[None]:
 
     loaded = BusinessService.stored_receipts
 
-    def lacking(self, scope):  # noqa: ANN001, ANN202
+    def lacking(self, scope):
         receipts, rows = loaded(self, scope)
         events = {key: event for key, event in rows.events.items() if key != draft_id}
         assert len(events) < len(rows.events), draft_id
@@ -214,14 +216,13 @@ def test_the_reads_answer_as_the_reads_they_replaced(
             read_export_source(*args, **kwargs), observed_at=EXPORTED_AT
         ),
     )
-    # An open draft whose comprobante no other document is.
-    alone = next(receipt for receipt, kind in kinds.items() if kind == "usd")
+    twin = next(receipt for receipt, kind in kinds.items() if kind == "repeat")
     for headers in (rig.alice.headers, _as(rig.bob, rig.grant_a)):
         batched = _answers(rig, receipts, headers)
         with old_path():
             before = _answers(rig, receipts, headers)
         assert batched == before
-        with _hand_lacks(_dossier(rig, rig.alice, alone)["draft_id"]):
+        with _hand_lacks(_dossier(rig, rig.alice, twin)["draft_id"]):
             assert _answers(rig, receipts, headers) == batched
 
     _, listed = _answer(
@@ -261,7 +262,9 @@ def test_each_read_sends_the_same_statements_for_more_receipts(
         own = _statements(rig, monkeypatch)
     saved = {read: own[read] - sent for read, sent in fewer.items()}
     assert min(saved.values()) >= 0, saved
-    assert all(saved[read] >= 2 for read in saved if read.split()[1] in PLACING), saved
+    assert all(
+        saved[read] >= PLACED_FROM_THE_HAND for read in saved if read.split()[1] in PLACING
+    ), saved
     with old_path():
         fewer_before = _statements(rig, monkeypatch)
     seed(rig, rig.alice, len(KINDS), first=len(KINDS) + 1, workers=3)
@@ -271,7 +274,7 @@ def test_each_read_sends_the_same_statements_for_more_receipts(
     assert all(more_before[read] > fewer_before[read] for read in fewer_before)
 
 
-def test_handed_documents_are_the_comprobantes_the_database_finds(actions, faker) -> None:  # noqa: ANN001
+def test_handed_documents_are_the_comprobantes_the_database_finds(actions, faker) -> None:
     """Every standing against every writing of one number, each pair on a
     number of its own, then one number on three documents."""
 

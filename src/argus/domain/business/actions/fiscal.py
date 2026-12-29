@@ -232,11 +232,15 @@ class Twin(NamedTuple):
     recorded: bool
 
 
-def _holding(tx, numbers: list[str]) -> Iterable[tuple]:
+#: A listed document as ``same_comprobante`` judges it: its id, state,
+#: deletion marker and stored facts.
+_Document = tuple[UUID, str, Mapping[str, Any] | None, Mapping[str, Any] | None]
+
+
+def _holding(tx, numbers: list[str]) -> Iterable[_Document]:
     """The Business's listed documents whose stored number is or holds one of
-    ``numbers``, oldest first, as ``same_comprobante`` judges them. The stored
-    column is the number whenever it is set, so only the rest need their raw
-    text read."""
+    ``numbers``, oldest first. The stored column is the number whenever it is
+    set, so only the rest need their raw text read."""
 
     holding = [f"%{number}%" for number in numbers]
     rows = tx.rows(
@@ -288,11 +292,10 @@ def same_comprobante(
             wanted.setdefault(identity, []).append(draft_id)
     if not wanted:
         return {}
-    # The database only narrows by number; the rule decides on either source.
-    if every is None:
-        documents = _holding(tx, sorted({identity[-1] for identity in wanted}))
-    else:
-        documents = (
+    documents: Iterable[_Document] = (
+        _holding(tx, sorted({identity[-1] for identity in wanted}))
+        if every is None
+        else (
             (
                 UUID(event.id),
                 event.state,
@@ -301,6 +304,7 @@ def same_comprobante(
             )
             for event in every
         )
+    )
     found: dict[str, tuple[Twin, ...]] = {}
     for key, state, deleted, facts in documents:
         others = [

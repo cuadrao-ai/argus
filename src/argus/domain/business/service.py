@@ -80,11 +80,9 @@ class BusinessError(Exception):
 
 @dataclass(frozen=True)
 class ReceiptRows:
-    """The stored rows every receipt of a Business was composed from. A
-    request that reads them all hands these down, so no reader under it reads
-    one of them again."""
+    """The stored rows every receipt of a Business was composed from."""
 
-    #: Every listed import event of the Business by id, oldest first.
+    #: Every listed import event of the Business, by id.
     events: Mapping[str, ImportEvent]
     #: Each upload's stored draft by upload id. A read with no draft yet has none.
     drafts: Mapping[str, DocumentDraft]
@@ -210,7 +208,7 @@ class BusinessService:
 
     def stored_receipts(self, scope: BusinessScope) -> tuple[list[Receipt], ReceiptRows]:
         """Every receipt of the Business beside the stored rows it was
-        composed from: the one place a whole-Business request loads them."""
+        composed from."""
 
         return self._read(scope, None)
 
@@ -617,11 +615,9 @@ class BusinessService:
         }
 
     def updates(
-        self, scope: BusinessScope, views: Mapping[str, dict[str, Any]]
+        self, scope: BusinessScope, receipts: list[Receipt], views: Mapping[str, dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        return updates(
-            self.receipts(scope), ledger.recorded_at(self._activities(scope)), views
-        )
+        return updates(receipts, ledger.recorded_at(self._activities(scope)), views)
 
     def inbox(self, scope: BusinessScope) -> list[Receipt]:
         return [r for r in self.receipts(scope) if r.status not in CLOSED]

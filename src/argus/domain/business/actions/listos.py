@@ -291,9 +291,8 @@ def draft_standings(
     pending: Mapping[str, tuple[str, ...]] | None = None,
     every: Iterable[ImportEvent] | None = None,
 ) -> dict[str, DraftStanding]:
-    """The standing of each open Business draft, by id. ``every``: the
-    Business's listed events, oldest first, when the caller already read
-    them."""
+    """The standing of each open Business draft, by id. ``every`` as
+    ``same_comprobante`` takes it."""
 
     drafts = {UUID(event.id): event for event in events if "business" in event.resolution}
     if not drafts:
@@ -379,9 +378,10 @@ def linked_standings(
     }
     if not wanted:
         return {}
+    found = events_among(tx, ("open",), wanted, events)
     return bandeja_draft_standings(
         tx,
-        events_among(tx, ("open",), wanted, events),
+        found,
         {
             row["id"]: row["arrival"]
             for linked in drafts.values() for row in linked if row.get("arrival")
@@ -390,7 +390,11 @@ def linked_standings(
             str(row["id"]): row["pending_duplicates"]
             for linked in drafts.values() for row in linked
         },
-        every=None if events is None else events.values(),
+        # A draft linked after ``events`` were read is a document too.
+        every=None if events is None else sorted(
+            {**events, **{event.id: event for event in found}}.values(),
+            key=lambda event: (event.created_at, event.id),
+        ),
     )
 
 

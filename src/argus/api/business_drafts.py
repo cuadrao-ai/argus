@@ -515,7 +515,7 @@ def linked_drafts(
     return found
 
 
-def _take_events(tx, rows: list[dict], events: Mapping[str, ImportEvent]) -> None:  # noqa: ANN001
+def _take_events(tx, rows: list[dict], events: Mapping[str, ImportEvent]) -> None:
     """Give each linked row its event's columns from ``events``. A linked
     event they lack is read here."""
 
@@ -1113,7 +1113,7 @@ def updates_with_drafts(context: BusinessContext) -> list[dict]:
     views = {
         item["id"]: item for item in _receipt_views(context, receipts, rows=rows)
     }
-    return context.service.updates(context.scope, views)
+    return context.service.updates(context.scope, receipts, views)
 
 
 def receipt_detail(context: BusinessContext, receipt) -> dict:

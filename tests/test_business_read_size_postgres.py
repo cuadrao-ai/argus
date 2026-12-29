@@ -1,6 +1,6 @@
 """What the database sends for the Business screens, the owner's main actions
-and the worker's jobs, on a synthetic Business at three sizes. Each walk prints
-a table, and each call is held to a limit on the bytes it is sent."""
+and the worker's jobs, on a synthetic Business at each size of ``SEEDS``. Each
+walk prints a table, and each call is held to a limit on the bytes it is sent."""
 
 from __future__ import annotations
 
@@ -67,9 +67,16 @@ meter = support.meter
 production_env = switches.production_env
 production_rig = switches.production_rig
 
-#: Receipts seeded before each walk: every kind in turn, then accepted ones
-#: only, so growth with history shows apart from growth with backlog.
-SEEDS = {"20": (20, 0), "100": (100, 0), "20 and 30 accepted": (20, 30)}
+class Seed(NamedTuple):
+    """The receipts seeded before a walk."""
+
+    #: Every kind of ``PRINTED`` in turn.
+    mixed: int
+    #: Accepted purchases only, seeded after those.
+    accepted: int = 0
+
+
+SEEDS = {"20": Seed(20), "100": Seed(100), "20 and 30 accepted": Seed(20, 30)}
 SMALLEST = "20"
 #: Lines each synthetic receipt prints beyond the fixture's.
 LINES = 6
@@ -157,9 +164,9 @@ class Limit(NamedTuple):
 SHELL = Limit(4 * REQUEST_BYTES)
 ONE_RECEIPT = Limit(ONE_RECEIPT_BYTES)
 INBOX = Limit(REQUEST_BYTES, LISTED_ROW_BYTES, HEAD_ROW_BYTES)
-#: Each call's limit by its name in the walk; any other call is held to
-#: ``SHELL``. A record is a closed receipt, so what a report may read for each
-#: record it may read for each closed receipt.
+#: A record is a closed receipt.
+RECORDS = Limit(REQUEST_BYTES, 0, LISTED_ROW_BYTES)
+#: Each call's limit by its name in the walk; any other call is held to ``SHELL``.
 LIMITS = {
     name: limit
     for limit, names in (
@@ -181,7 +188,7 @@ LIMITS = {
             ("GET /business/month-close",),
         ),
         (
-            Limit(REQUEST_BYTES, 0, LISTED_ROW_BYTES),
+            RECORDS,
             (
                 "POST /business/reports/query",
                 "POST /business/reports/export/preview",
@@ -233,34 +240,33 @@ LIMITS = {
     )
     for name in names
 }
-#: The seed whose bytes ``OVER_TODAY`` records.
+#: The seed whose bytes ``OVER_LIMIT`` records.
 RECORDED_AT = "100"
-#: The calls over their limit today, each with the wire bytes it is sent at
-#: ``RECORDED_AT`` receipts. The list only shrinks: a call leaves it once it is
-#: within its limit, and none may be sent more than is recorded for it.
-OVER_TODAY = {
-    "GET /business/overview": 1_279_000,
-    "GET /business/receipts inbox": 1_020_000,
-    "GET /business/receipts all": 1_020_000,
-    "POST /business/reports/query": 638_581,
-    "POST /business/reports/export/preview": 1_563_000,
-    "GET /business/workspace": 19_611,
-    "GET /business/month-close": 1_572_000,
-    "GET /business/setup": 47_950,
-    "GET /business/receipt-activity": 1_020_000,
-    "GET /business/search": 342_417,
-    "GET /business/receipts inbox, one receipt changed": 1_041_000,
-    "POST /business/drafts/{id}/approve": 1_186_000,
-    "POST /business/drafts/{id}/delete": 1_078_000,
-    "POST /business/drafts/{id}/restore": 1_436_000,
-    "POST /business/reports/export": 653_105,
-    "worker: one uploaded receipt read and built": 429_745,
-    "PATCH /business/fiscal-profile, first RNC": 166_089,
-    "worker: one WhatsApp photo read and landed": 438_841,
+#: The calls over their limit, each with the wire bytes it is sent at
+#: ``RECORDED_AT`` receipts.
+OVER_LIMIT = {
+    "GET /business/overview": 1_279_315,
+    "GET /business/receipts inbox": 1_020_422,
+    "GET /business/receipts all": 1_020_422,
+    "POST /business/reports/query": 638_579,
+    "POST /business/reports/export/preview": 1_563_341,
+    "GET /business/workspace": 19_607,
+    "GET /business/month-close": 1_572_655,
+    "GET /business/setup": 47_941,
+    "GET /business/receipt-activity": 1_020_226,
+    "GET /business/search": 342_445,
+    "GET /business/receipts inbox, one receipt changed": 1_041_134,
+    "POST /business/drafts/{id}/approve": 1_181_597,
+    "POST /business/drafts/{id}/delete": 1_078_212,
+    "POST /business/drafts/{id}/restore": 1_435_911,
+    "POST /business/reports/export": 653_103,
+    "worker: one uploaded receipt read and built": 429_771,
+    "PATCH /business/fiscal-profile, first RNC": 166_078,
+    "worker: one WhatsApp photo read and landed": 438_848,
 }
-#: How far over its recorded bytes a named call may be sent: what the values
-#: of one synthetic receipt differ by from another's.
-SLACK = 0.02
+#: How far over its recorded bytes a named call may be sent. Two runs of one
+#: tree differ by less.
+SLACK = 0.005
 
 
 def printed(index: int) -> list[dict[str, Any]]:
@@ -705,12 +711,17 @@ def test_what_each_screen_action_and_job_is_sent(
     measured: dict[str, Walk],
     seeded: str,
 ) -> None:
-    (mixed, accepted), smallest = SEEDS[seeded], SEEDS[SMALLEST]
+    seeds, smallest = SEEDS[seeded], SEEDS[SMALLEST]
     walk, sizes = Walk(production_rig, meter), "the seed failed"
     try:
-        kinds = seed(walk.rig, walk.rig.alice, mixed, workers=3, kinds=PRINTED)
+        kinds = seed(walk.rig, walk.rig.alice, seeds.mixed, workers=3, kinds=PRINTED)
         seed(
-            walk.rig, walk.rig.alice, accepted, first=mixed + 1, workers=3, kinds=PRINTED[1:2]
+            walk.rig,
+            walk.rig.alice,
+            seeds.accepted,
+            first=seeds.mixed + 1,
+            workers=3,
+            kinds=PRINTED[1:2],
         )
         sizes = sized(walk.rig)
         with walk.step("screens"):
@@ -738,7 +749,7 @@ def test_what_each_screen_action_and_job_is_sent(
             show(
                 capsys,
                 f"from {SMALLEST} to {seeded} receipts",
-                growth(measured[SMALLEST].rows, walk.rows, mixed + accepted - sum(smallest)),
+                growth(measured[SMALLEST].rows, walk.rows, sum(seeds) - sum(smallest)),
             )
         if seeded == RECORDED_AT:
             show(capsys, "the JSON columns of a receipt", json_columns(walk.rig))
@@ -758,17 +769,17 @@ def test_each_call_is_sent_no_more_than_its_limit(measured: dict[str, Walk]) -> 
     sent = {row.name: row.read.wire_bytes for row in measured[RECORDED_AT].rows}
     problems = [
         *(
-            f"{name} is over its limit: bring it within, or name it in OVER_TODAY"
-            for name in sorted(over - OVER_TODAY.keys())
+            f"{name} is over its limit: bring it within, or name it in OVER_LIMIT"
+            for name in sorted(over - OVER_LIMIT.keys())
         ),
         *(
-            f"{name} is within its limit: take it out of OVER_TODAY"
-            for name in sorted(OVER_TODAY.keys() - over)
+            f"{name} is within its limit: take it out of OVER_LIMIT"
+            for name in sorted(OVER_LIMIT.keys() - over)
         ),
         *(
             f"{name} is sent {sent[name]} B at {RECORDED_AT} receipts,"
             f" more than the {recorded} B recorded for it"
-            for name, recorded in OVER_TODAY.items()
+            for name, recorded in OVER_LIMIT.items()
             if sent.get(name, 0) > recorded * (1 + SLACK)
         ),
     ]

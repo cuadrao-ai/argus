@@ -217,9 +217,9 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
 
 
 @contextmanager
-def each_reads_its_own():  # noqa: ANN201
+def each_reads_its_own():
     """A whole-Business read hands no stored rows down, so every reader under
-    it reads its own, as before the rows were handed down."""
+    it reads its own."""
 
     loaded = BusinessService.stored_receipts
     with pytest.MonkeyPatch.context() as patch:
