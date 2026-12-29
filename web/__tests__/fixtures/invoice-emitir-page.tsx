@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue, PanelGuard } from "@/components/business-app/BusinessWorkspace";
 import type { BusinessPermission } from "@/lib/business-api";
-import type { SavedCustomer, SavedInvoice } from "@/lib/business-invoices-api";
+import type { InvoiceScope, SavedCustomer, SavedInvoice } from "@/lib/business-invoices-api";
 import type { Clock } from "@/components/business-app/invoicing/use-invoice-reads";
 import { invoicePage, invoiceScope, reviewDigest, savedCustomer, sentInvoice, serverCopy } from "./business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
@@ -103,7 +103,8 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   /** Lets every answer that is already on its way reach the screen. */
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
-  await act(async () => { root.render(<StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><ToastBoundary>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</ToastBoundary></BusinessContext.Provider></I18nextProvider></StrictMode>); });
+  const screen = (scope: InvoiceScope) => <StrictMode><I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><ToastBoundary>{options.entry ? <BusinessPanel /> : <ConnectedInvoicingWorkspace scope={scope} business="Negocio sintético" capabilities={{ prepare: may("prepare"), download: may("download") }} currency="DOP" clock={time?.clock} />}</ToastBoundary></BusinessContext.Provider></I18nextProvider></StrictMode>;
+  await act(async () => { root.render(screen(invoiceScope)); });
   await settle();
   teardownWith(async () => {
     await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; HTMLAnchorElement.prototype.click = anchorClick; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2");
@@ -120,6 +121,8 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
   return {
     act, settle, click, press, release, fill, buttons, server, calls, reloads, opened, files, pass, resize,
     leave: () => act(async () => root.unmount()),
+    /** The same person chooses another Business, and the screen gets its scope. */
+    chooseBusiness: async (scope: InvoiceScope) => { setChosenGrant(scope.grantId); await act(async () => { root.render(screen(scope)); }); await settle(); },
     /** Another screen of the workspace is chosen: the open form answers first. */
     goElsewhere: async (proceed: () => void) => { await act(async () => { if (guard) guard({ kind: "overview" }, proceed); else proceed(); }); await settle(); },
     off: (text: string) => buttons(text).map(button => button.disabled || button.getAttribute("aria-disabled") === "true"),

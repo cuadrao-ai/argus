@@ -258,6 +258,31 @@ test("the review itself counts no tap before 600 ms, and a tap that comes earlie
   assert.deepEqual(sent, [1]);
 });
 
+test("the review itself drops an answer that comes after it was cut: no Emitir for it, and no send with its digest", async () => {
+  const { act } = await import("react"), { createRoot } = await import("react-dom/client");
+  const { useInvoiceReview } = await import("@/components/business-app/invoicing/use-invoice-review");
+  const time = movedClock(), draft = sentInvoice(), asked = [held(), held(), held()], sent: string[] = [], late = { digest: "0".repeat(64), representation: serverCopy() };
+  let review!: ReturnType<typeof useInvoiceReview>, reviews = 0;
+  function Probe() {
+    review = useInvoiceReview({ review: () => asked[reviews++].answer as Promise<typeof late>, issue: async (_, __, digest) => { sent.push(digest); return { invoice: sentInvoice("accepted") }; }, read: async () => draft, onSent: () => {}, onKept: () => {}, onRead: () => {}, onSentElsewhere: () => {}, onRefused: () => {} }, time.clock);
+    return null;
+  }
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  teardownWith(async () => { await act(async () => root.unmount()); host.remove(); });
+  await act(async () => root.render(<Probe />));
+  await act(async () => { void review.start(draft); });
+  await act(async () => { review.leave(); asked[0].release(late); });
+  assert.equal(review.view.kind, "idle", "the person left Revisar before the answer");
+  await act(async () => { void review.start(draft); });
+  await act(async () => { void review.start(draft); asked[1].release(late); });
+  await act(async () => { time.pass(0.6); await review.issue(); });
+  assert.deepEqual([review.view.kind, sent], ["checking", []], "the next review has no answer yet");
+  await act(async () => { asked[2].release({ ...late, digest: reviewDigest }); });
+  await act(async () => time.pass(0.6));
+  await act(async () => { await review.issue(); });
+  assert.deepEqual(sent, [reviewDigest], "Emitir sends the review that counts");
+});
+
 test("on Revisar only a tap on Emitir sends: no form is there for Enter to submit", async () => {
   const page = await onRevisar(); await page.pass(0.6);
   assert.deepEqual([document.querySelectorAll('[data-testid="invoice-editor"] :is(form,input,textarea)').length, page.buttons("Emitir factura").map(button => button.type)], [0, ["button"]]);

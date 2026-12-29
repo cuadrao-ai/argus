@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice } from "@/lib/business-invoices-api";
-import { readyInvoice, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { invoiceScope, readyInvoice, sentInvoice } from "./fixtures/business-invoice-fixture";
 import { LINE_INPUT, READER, SAYS, held, registerEmitirPage, lost, mount, onRevisar, unmount } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
@@ -210,4 +210,22 @@ test("a customer typed in the editor is created once, however many times the inv
   await page.click("Volver"); await page.click("Volver"); await page.fill(LINE_INPUT("description"), "Servicio de diciembre"); await page.click("Siguiente"); await page.click("Siguiente");
   await page.emitir();
   assert.deepEqual([posted(), page.routes().filter(route => route === "save").length, page.badge()?.[0]], [1, 2, "Emitida"]);
+});
+
+test("a reload asks while the invoice holds typed work that is not saved, and at no other time", async () => {
+  const page = await mount(), asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  await page.editDraft(); await page.click("Siguiente");
+  assert.equal(asks(), false, "an open draft with nothing typed");
+  await page.fill(LINE_INPUT("quantity"), "2");
+  assert.equal(asks(), true, "typed and not saved");
+  await page.click("Guardar borrador");
+  assert.deepEqual([page.routes().includes("save"), asks()], [true, false], "saved");
+});
+
+test("another Business drops the open form, and nothing typed for one shows in the next", async () => {
+  const page = await mount();
+  await page.editDraft(); await page.click("Siguiente"); await page.fill(LINE_INPUT("description"), "Solo de este negocio");
+  assert.deepEqual([page.editorOpen(), page.has("Solo de este negocio")], [true, true]);
+  await page.chooseBusiness({ ...invoiceScope, businessId: "20000000-0000-4000-8000-000000000009", grantId: "30000000-0000-4000-8000-000000000009" });
+  assert.deepEqual([page.editorOpen(), page.has("Solo de este negocio")], [false, false]);
 });
