@@ -263,6 +263,8 @@ class ReceiptRead:
     draft: DocumentDraft
     read_pending: bool
     batch: ExtractionBatch | None
+    #: False when ``draft`` stands in for a read that has no stored draft yet.
+    stored: bool
 
 
 class DocumentsService:
@@ -754,12 +756,13 @@ class DocumentsService:
         found = {}
         for connection in connections:
             draft, batch = stored.get(connection.id, (None, None))
-            if draft is None:
+            saved = draft is not None
+            if not saved:
                 if batch is None:
                     continue
                 draft = _read_without_draft(connection)
             found[connection.id] = ReceiptRead(
-                draft, self._read_pending(draft, connection, scope, permission, now), batch
+                draft, self._read_pending(draft, connection, scope, permission, now), batch, saved
             )
         return found
 

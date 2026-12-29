@@ -191,7 +191,7 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
             ids, listos.AttachmentRead("finished")
         ),
         "_upload_years": lambda tx, ids: {},
-        "repeated_comprobantes": lambda tx, events: {},
+        "repeated_comprobantes": lambda tx, events, every=None: {},
         "record_context": lambda tx: SimpleNamespace(accounts=()),
         "_registry": lambda *args: None,
         "review_flags": lambda *args, **more: (),
