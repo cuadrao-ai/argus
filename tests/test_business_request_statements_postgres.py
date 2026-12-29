@@ -36,12 +36,12 @@ rig = list_reads.rig
 #: delete 78, upload 63.
 CEILINGS = {
     "detail": 34,
-    "list": 39,
-    "overview": 46,
+    "list": 36,
+    "overview": 43,
     "mark_seen": 40,
     "review": 60,
     "approve": 193,
-    "delete": 71,
+    "delete": 68,
     "upload": 58,
 }
 _ACCESS = re.compile(r"status=(\d+) duration_ms=(\d+) .* db_queries=(\d+)")

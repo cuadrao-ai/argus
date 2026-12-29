@@ -159,17 +159,20 @@ class BusinessService:
         scope: BusinessScope,
         supporting: frozenset[str] | None = None,
         ids: Sequence[str] | None = None,
+        documents: DocumentsService | None = None,
     ) -> list[SourceConnection]:
         """The Business's live uploads that are receipts, or those of ``ids``.
         A supporting file is not one: only its record's dossier lists it.
         ``supporting`` are the supporting files when the caller already read
-        them."""
+        them. ``documents`` reads them when it is not the service's own."""
 
         if supporting is None:
             supporting = self._supporting(ids)
+        if documents is None:
+            documents = self.documents
         return [
             connection
-            for connection in self.documents.hub.connections.list(
+            for connection in documents.hub.connections.list(
                 user_id=scope.person_id, scope=scope.owner, ids=ids
             )
             if connection.source == "statement"
@@ -219,7 +222,13 @@ class BusinessService:
         from argus.domain.business.transactions import one_read
 
         person = scope.person_id
-        with one_read(self.imports.store):
+        with one_read(self.imports.store) as tx:
+            # Every row of the receipts comes from the one snapshot.
+            documents = (
+                self.documents
+                if tx is None
+                else self.documents.on_connection(tx.connection, recovers=False)
+            )
             views, events = self.imports.receipt_events(
                 user_id=person,
                 states=RECEIPT_EVENT_STATES,
@@ -227,11 +236,11 @@ class BusinessService:
                 connection_ids=ids,
             )
             supporting = self._supporting(ids)
-        reads = self.documents.receipt_reads(
-            user_id=person,
-            connections=self.uploads(scope, supporting, ids),
-            scope=scope.owner,
-        )
+            reads = documents.receipt_reads(
+                user_id=person,
+                connections=self.uploads(scope, supporting, ids, documents),
+                scope=scope.owner,
+            )
         found = [
             compose(
                 read.draft,
