@@ -1,7 +1,5 @@
-"""Over HTTP, on the real app, Auth and Postgres, under production's switches:
-what the database sends for each Business screen, each action and each worker
-job, on a synthetic Business at two sizes. A hop in front of Postgres counts
-it (``read_size_support``) and each run prints its table."""
+"""What the database sends for the Business screens, the owner's main actions
+and the worker's jobs, on a synthetic Business at two sizes. Each test prints a table."""
 
 from __future__ import annotations
 
@@ -12,6 +10,7 @@ import os
 import signal
 import sys
 import threading
+import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal
@@ -33,29 +32,19 @@ from argus.domain.ingestion.documents import objects
 from argus.domain.ingestion.documents.jobs import run_attempt
 from psycopg_pool import ConnectionPool
 
+from tests import business_production_switches as switches
+from tests import read_size_support as support
 from tests import test_business_receipt_uploader_routes_postgres as uploader
 from tests import test_business_request_statements_postgres as statements
 from tests import test_financial_accounts_postgres as shared
 from tests.business.receipt_stub import receipt_details
 from tests.business_accept_support import accepting
 from tests.business_list_mix import SCALING_KINDS, _dossier, _read, seed, stubbed
-from tests.business_production_switches import (  # noqa: F401
-    production_env,
-    production_rig,
-)
 from tests.business_statement_scaling import PURCHASES, SCREEN_READS
 from tests.document_reads_support import leave_reads_waiting, take
 from tests.ingestion import whatsapp_support as wa
 from tests.ingestion.test_whatsapp_idle_statements import Clock
-from tests.read_size_support import (  # noqa: F401
-    MeteredDatabase,
-    Read,
-    Row,
-    growth,
-    meter,
-    shape,
-    table,
-)
+from tests.read_size_support import MeteredDatabase, Read, Row, growth, shape, table
 from tests.tax_id_support import business_rnc
 from tests.test_business_request_statements_postgres import (
     access_lines,
@@ -73,10 +62,13 @@ people = statements.people
 listos_rig = statements.listos_rig
 rig = statements.rig
 phone = uploader.phone
+meter = support.meter
+production_env = switches.production_env
+production_rig = switches.production_rig
 
-#: Receipts the Business holds at each measurement.
-SIZES = (20, 100)
-#: Lines each synthetic receipt prints beyond the fixture's two.
+#: Receipts seeded before each walk.
+SEEDED = (20, 100)
+#: Lines each synthetic receipt prints beyond the fixture's.
 LINES = 6
 PRODUCTS = (
     "Cemento gris 42.5 kg",
@@ -86,21 +78,21 @@ PRODUCTS = (
     "Tornillo drywall 6 x 1",
     "Alambre dulce calibre 18",
 )
-#: The tables that hold a receipt, sized after the seed.
-RECEIPT_TABLES = (
-    "financial_source_connections",
-    "financial_document_extractions",
-    "financial_import_events",
-    "financial_import_observations",
-)
-#: A key of a JSON column is named when it holds this share of the column.
+#: Each table that holds a part of a receipt, with the column that names its owner.
+RECEIPT_TABLES = {
+    "financial_source_connections": "user_id",
+    "financial_document_extractions": "user_id",
+    "financial_import_events": "user_id",
+    "financial_import_observations": "user_id",
+    "business_draft_revisions": "space_id",
+}
 NAMED_SHARE = 0.05
-#: The first receipt uploaded after the seed. Its amount stays in the seed's range.
+#: The index of the first receipt uploaded after the seed.
 FRESH = 201
-#: An hour of the idle worker is measured after this long, in seconds.
-WARM = 300
-#: A test here that runs this long, in seconds, is stuck.
-STUCK_AFTER = 900
+WARM_UP_SECONDS = 300
+STUCK_AFTER_SECONDS = 900
+REPLIES_OFF = "replies off"
+PULL_NOT_COUNTED = "without the pull that takes it"
 READS = (
     *(read for read in SCREEN_READS if "/business/email" not in read[2]),
     ("GET /business/activity", "GET", "/business/activity", {}),
@@ -127,8 +119,7 @@ READS = (
 
 
 def printed(index: int) -> list[dict[str, Any]]:
-    """The fixture's lines and ``LINES`` of this receipt's own, each priced
-    under the receipt's total."""
+    """The fixture's lines and ``LINES`` more of this receipt's own."""
 
     lines = []
     for line in range(LINES):
@@ -150,13 +141,10 @@ def _printed(kind: tuple) -> tuple:
     return name, lambda i, d: {**read(i, d), "items": printed(i)}, actions
 
 
-#: ``SCALING_KINDS``, each receipt printing its lines.
 PRINTED = tuple(_printed(kind) for kind in SCALING_KINDS)
 
 
-def worker_settings() -> dict[str, str]:
-    """The document worker's job settings as production runs them."""
-
+def production_worker_settings() -> dict[str, str]:
     blueprint = yaml.safe_load((Path(__file__).parents[1] / "render.yaml").read_text())
     [worker] = [
         service
@@ -180,7 +168,7 @@ def stopped_when_stuck(capsys: pytest.CaptureFixture[str]) -> Iterator[None]:
             faulthandler.dump_traceback(all_threads=True)
             os._exit(1)
 
-    watch = threading.Timer(STUCK_AFTER, stop)
+    watch = threading.Timer(STUCK_AFTER_SECONDS, stop)
     watch.daemon = True
     watch.start()
     try:
@@ -190,7 +178,7 @@ def stopped_when_stuck(capsys: pytest.CaptureFixture[str]) -> Iterator[None]:
 
 
 @pytest.fixture
-def web(people):  # noqa: ANN001, ANN201
+def web(people):
     """The phone sends to the Business the rig seeded."""
 
     return people
@@ -208,28 +196,30 @@ def show(capsys: pytest.CaptureFixture[str], title: str, lines: list[str]) -> No
         sys.stdout.write("".join(f"\nread-size | {line}" for line in (title, *lines)) + "\n")
 
 
-def sized(owner: str) -> str:
-    """Rows this owner holds in each receipt table, and one row's average
-    bytes as text."""
+def _owned(rig) -> dict[str, tuple[str, str]]:
+    """Each receipt table with its owner column and this Business's value of it."""
 
+    owners = {"user_id": rig.alice.id, "space_id": rig.alice.space_id}
+    return {name: (column, owners[column]) for name, column in RECEIPT_TABLES.items()}
+
+
+def sized(rig) -> str:
     with psycopg.connect(shared.DSN) as db:
         found = [
             (
                 name,
                 *db.execute(
                     "select count(*), coalesce(avg(octet_length(t::text)), 0)::int"
-                    f" from public.{name} t where user_id = %s",
+                    f" from public.{name} t where {column} = %s",
                     (owner,),
                 ).fetchone(),
             )
-            for name in RECEIPT_TABLES
+            for name, (column, owner) in _owned(rig).items()
         ]
     return ", ".join(f"{name} {rows} rows of {size} B" for name, rows, size in found)
 
 
-def listed(rig) -> str:  # noqa: ANN001
-    """How many receipts each view of the list holds."""
-
+def listed(rig) -> str:
     held = {
         view: len(
             rig.client.get(
@@ -245,13 +235,13 @@ def _weight(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False).encode())
 
 
-def anatomy(owner: str) -> list[str]:
-    """Each JSON column of the receipt tables: about how many bytes a row of
-    this owner holds in it, and the keys that hold the most, two levels deep."""
+def json_columns(rig) -> list[str]:
+    """Each JSON column of the receipt tables: its average bytes where it is
+    set, and the keys that hold the most of it, two levels deep."""
 
     lines = []
     with psycopg.connect(shared.DSN) as db:
-        for name in RECEIPT_TABLES:
+        for name, (owner_column, owner) in _owned(rig).items():
             columns = db.execute(
                 "select column_name from information_schema.columns"
                 " where table_schema = 'public' and table_name = %s and data_type = 'jsonb'"
@@ -261,7 +251,7 @@ def anatomy(owner: str) -> list[str]:
             for (column,) in columns:
                 held = db.execute(
                     f"select {column} from public.{name}"
-                    f" where user_id = %s and {column} is not null",
+                    f" where {owner_column} = %s and {column} is not null",
                     (owner,),
                 ).fetchall()
                 if not held:
@@ -286,10 +276,7 @@ def anatomy(owner: str) -> list[str]:
 
 
 class Walk:
-    """The calls of one walk on a seeded Business, each with what the
-    database sent while it ran."""
-
-    def __init__(self, rig, hop: MeteredDatabase) -> None:  # noqa: ANN001
+    def __init__(self, rig, hop: MeteredDatabase) -> None:
         self.rig, self.meter = rig, hop
         self.rows: list[Row] = []
         self.failures: list[str] = []
@@ -300,8 +287,8 @@ class Walk:
 
         try:
             yield
-        except Exception as error:  # noqa: BLE001
-            self.failures.append(f"{name}: {type(error).__name__}: {error}"[:600])
+        except Exception:
+            self.failures.append(f"{name}: {traceback.format_exc(limit=-6)}")
 
     def _send(self, method: str, path: str, kwargs: dict) -> tuple[Read, httpx.Response, int]:
         kwargs = {"headers": self.rig.alice.headers, **kwargs}
@@ -319,14 +306,14 @@ class Walk:
         again: bool = False,
         **kwargs: Any,
     ) -> httpx.Response:
-        """One request. A read is sent twice and its second answer kept, as
-        the first may open a connection."""
+        """One request. With ``again`` it is sent twice and the second kept; a
+        first that was sent other counts is noted."""
 
         first = self._send(method, path, kwargs)[0] if again else None
         read, answer, app = self._send(method, path, kwargs)
         note = ""
         if first is not None and first.counts != read.counts:
-            note = f"first call: {first.statements} stmts, {first.values} B"
+            note = f"first call: {first.statements} stmts, {first.value_bytes} B"
         self.rows.append(Row(name, read, len(answer.content), app, note))
         if answer.status_code != expect:
             self.failures.append(f"{name}: {answer.status_code} {answer.text[:300]}")
@@ -335,14 +322,12 @@ class Walk:
         return answer
 
     @contextmanager
-    def work(self, name: str) -> Iterator[None]:
-        """Work outside a request, as the worker does it."""
-
+    def work(self, name: str, note: str = "") -> Iterator[None]:
         with self.meter.window() as read:
             try:
                 yield
             finally:
-                self.rows.append(Row(name, read))
+                self.rows.append(Row(name, read, note=note))
 
 
 def screens(walk: Walk, by_kind: dict[str, list[str]]) -> None:
@@ -390,8 +375,6 @@ def screens(walk: Walk, by_kind: dict[str, list[str]]) -> None:
 
 
 def changes(walk: Walk) -> None:
-    """The owner's actions, each on a receipt uploaded for it."""
-
     rig, owner = walk.rig, walk.rig.alice.headers
     fresh = iter(range(FRESH, FRESH + 50))
 
@@ -459,8 +442,8 @@ def changes(walk: Walk) -> None:
 
 
 def upload_and_read(walk: Walk) -> None:
-    """One upload as the API serves it, then its read as the worker runs it:
-    its own graph on a pool of its own."""
+    """One upload as the API serves it, then its read on a pool of its own,
+    as the worker holds one."""
 
     rig = walk.rig
     with pytest.MonkeyPatch.context() as patch:
@@ -478,21 +461,20 @@ def upload_and_read(walk: Walk) -> None:
             },
         )
     receipt = answer.json()["id"]
-    reads = int(worker_settings()["CUADRAO_DOCUMENT_JOBS_MAX_READS"])
+    reads = int(production_worker_settings()["CUADRAO_DOCUMENT_JOBS_MAX_READS"])
     with TimedConnectionPool(shared.DSN, budget_for(shared.DSN).worker(reads)) as own:
         own.wait()
         worker = postgres_documents_service(own, rig.documents.store.objects, rig.stub)
         attempt = take(worker, rig.alice.id, receipt)
         assert attempt is not None, "the upload left no read waiting"
-        with walk.work("worker: one uploaded receipt read and built"):
+        with walk.work("worker: one uploaded receipt read and built", PULL_NOT_COUNTED):
             outcome = asyncio.run(run_attempt(worker, receipt, attempt))
     assert outcome == "prepared", outcome
 
 
 def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
-    """The Business gets its RNC, then a linked person sends one photo: the
-    webhook takes the message, the download pass saves the file, and its read
-    lands it in the Business. Replies are off, as the phone fixture sets them."""
+    """The Business gets its RNC, then a linked person sends one photo, which
+    is saved, read and landed. The phone fixture turns replies off."""
 
     rig, owner = walk.rig, walk.rig.alice.headers
     send = request.getfixturevalue("phone")
@@ -517,10 +499,11 @@ def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
         with access_lines() as lines, walk.meter.window() as read:
             post(world, payload)
         name = next(names, "POST /webhooks/whatsapp, one more message")
-        walk.rows.append(Row(name, read, app=sum(counted(line)[0] for line in lines)))
+        logged = sum(counted(line)[0] for line in lines)
+        walk.rows.append(Row(name, read, logged_statements=logged, note=REPLIES_OFF))
 
     async def downloaded(**kwargs: Any) -> int:
-        with walk.work("worker: WhatsApp download pass, one photo"):
+        with walk.work("worker: WhatsApp download pass, one photo", REPLIES_OFF):
             return await download(**kwargs)
 
     with pytest.MonkeyPatch.context() as patch:
@@ -530,21 +513,22 @@ def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
     service = documents_service()
     attempt = take(service, rig.alice.id, source)
     assert attempt is not None, "the photo left no read waiting"
-    with walk.work("worker: one WhatsApp photo read and landed"):
+    note = f"{REPLIES_OFF}, on the API's document service, {PULL_NOT_COUNTED}"
+    with walk.work("worker: one WhatsApp photo read and landed", note):
         outcome = asyncio.run(run_attempt(service, source, attempt))
     assert outcome == "prepared", outcome
 
 
-def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> None:  # noqa: F811
+def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> None:
     with psycopg.connect(shared.DSN, autocommit=True) as db:
         wide = "select repeat('x', 1000) as wide, null::text as empty from generate_series(1, 3)"
         with meter.window() as read:
             db.execute(wide)
-        assert (read.counts, read.opened) == ((1, 3, 3000), 0)
-        assert read.by_statement[shape(wide)].columns == {"wide": 3000}
+        assert (read.counts, read.connections_opened) == ((1, 3, 3000), 0)
+        assert read.by_statement[shape(wide)].value_bytes_by_column == {"wide": 3000}
         # A row is its type, its length, a count of two values, their two
         # lengths and the one value that is not null.
-        assert 3 * 1015 < read.wire < 3 * 1015 + 400
+        assert 3 * 1015 < read.wire_bytes < 3 * 1015 + 400
         with meter.window() as read, db.pipeline():
             db.execute("select 'ab'")
             db.execute("select %s::text from generate_series(1, 2)", ("cde",))
@@ -553,14 +537,14 @@ def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> Non
             for _ in range(2):
                 db.execute("select %s::int + 1", (1,), prepare=True)
         assert read.by_statement[shape("select %s::int + 1")].counts == (2, 2, 2)
-    assert meter.lost is None, meter.lost
-    assert not meter.strays, meter.strays
+    assert meter.parse_error is None, meter.parse_error
+    assert not meter.bypassed_at, meter.bypassed_at
 
 
-@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("size", SEEDED)
 def test_what_each_screen_action_and_job_is_sent(
-    meter: MeteredDatabase,  # noqa: F811
-    production_rig,  # noqa: ANN001, F811
+    meter: MeteredDatabase,
+    production_rig,
     request: pytest.FixtureRequest,
     capsys: pytest.CaptureFixture[str],
     measured: dict[int, list[Row]],
@@ -569,7 +553,7 @@ def test_what_each_screen_action_and_job_is_sent(
     walk, seeded = Walk(production_rig, meter), "the seed failed"
     try:
         kinds = seed(walk.rig, walk.rig.alice, size, workers=3, kinds=PRINTED)
-        seeded = f"{listed(walk.rig)}; {sized(walk.rig.alice.id)}"
+        seeded = f"{listed(walk.rig)}; {sized(walk.rig)}"
         with walk.step("screens"):
             screens(walk, first_of_each_kind(kinds))
         with walk.step("changes"):
@@ -580,37 +564,34 @@ def test_what_each_screen_action_and_job_is_sent(
             whatsapp_arrival(walk, request)
     finally:
         measured[size] = walk.rows
-        title = f"{size} receipts, each printing {LINES + 2} lines; {seeded}"
-        show(capsys, title, table(walk.rows, meter.sites))
-        if size == SIZES[-1] and SIZES[0] in measured:
+        title = f"{size} receipts, each printing {len(printed(0))} lines; {seeded}"
+        show(capsys, title, table(walk.rows, meter.first_sites))
+        if size == SEEDED[-1] and SEEDED[0] in measured:
             show(
                 capsys,
-                f"from {SIZES[0]} to {SIZES[-1]} receipts",
-                growth(measured[SIZES[0]], walk.rows, SIZES[-1] - SIZES[0]),
+                f"from {SEEDED[0]} to {SEEDED[-1]} receipts",
+                growth(measured[SEEDED[0]], walk.rows, SEEDED[-1] - SEEDED[0]),
             )
-            show(capsys, "the JSON columns of a receipt", anatomy(walk.rig.alice.id))
-    assert meter.lost is None, meter.lost
-    assert not meter.strays, meter.strays
+            show(capsys, "the JSON columns of a receipt", json_columns(walk.rig))
+    assert meter.parse_error is None, meter.parse_error
+    assert not meter.bypassed_at, meter.bypassed_at
     assert not walk.failures, walk.failures
 
 
 @pytest.mark.asyncio
 async def test_what_an_idle_worker_is_sent_in_an_hour(
-    meter: MeteredDatabase,  # noqa: F811
-    production_env: dict[str, str],  # noqa: F811
+    meter: MeteredDatabase,
+    production_env: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The production worker with nothing to do, on a simulated clock. Nothing
-    it does may reach outside the database."""
-
     asked: list[str] = []
 
     def refuse(request: httpx.Request) -> httpx.Response:
         asked.append(str(request.url))
         raise AssertionError("the idle worker reached outside the database")
 
-    for name, value in worker_settings().items():
+    for name, value in production_worker_settings().items():
         monkeypatch.setenv(name, value)
     # Only the API holds the webhook credentials.
     monkeypatch.setenv("CUADRAO_WHATSAPP_VERIFY_TOKEN", "")
@@ -642,17 +623,18 @@ async def test_what_an_idle_worker_is_sent_in_an_hour(
     worker = asyncio.create_task(document_worker.serve())
     try:
         for name, until in (
-            (f"worker idle: its first {WARM} seconds", WARM),
-            ("worker idle: one hour after them", WARM + 3600),
+            (f"worker idle: its first {WARM_UP_SECONDS} seconds", WARM_UP_SECONDS),
+            ("worker idle: one hour after them", WARM_UP_SECONDS + 3600),
         ):
             with meter.window() as read:
                 await clock.advance_to(until)
             rows.append(Row(name, read))
     finally:
-        show(capsys, f"idle worker, settings {worker_settings()}", table(rows, meter.sites, 12))
+        settings = production_worker_settings()
+        show(capsys, f"idle worker, settings {settings}", table(rows, meter.first_sites, 12))
         handlers[signal.SIGTERM]()
         await worker
-    assert meter.lost is None, meter.lost
-    assert not meter.strays, meter.strays
+    assert meter.parse_error is None, meter.parse_error
+    assert not meter.bypassed_at, meter.bypassed_at
     assert not asked, asked
     assert rows[-1].read.statements and not rows[-1].read.files
