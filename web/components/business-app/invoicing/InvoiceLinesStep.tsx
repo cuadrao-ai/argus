@@ -11,7 +11,7 @@ import InvoiceNote from "./InvoiceNote";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
 import { LINE_FIELDS, hundredths, lineErrors, linePath, newLine, taxChoice, type InvoiceItem, type LineKind } from "./invoice-preview-model";
 import { printedUnit, quantityText } from "./invoice-units";
-import { fieldReason } from "./invoice-words";
+import { LINE_LIMITS, fieldReason } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 
 type StepProps = {
@@ -72,7 +72,7 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
     const gone = items[index].id, next = items[index === 0 ? 1 : index - 1].id;
     onItems(current => current.filter(item => item.id !== gone)); show(next, `invoice-item-${next}`);
   };
-  const wrong = reported("items");
+  const wrong = reported("items"), full = items.length >= limits.invoice.lines;
   return <form ref={form} id={id} noValidate onSubmit={event => { event.preventDefault(); if (!locked && complete()) onNext(); }}>
     <div>
       {items.map((item, index) => {
@@ -83,7 +83,8 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
       })}
     </div>
     {wrong ? <InvoiceNote tone="error">{wrong}</InvoiceNote> : null}
-    <button type="button" className={`${secondaryButtonClass} ${styles.another}`} disabled={items.length >= limits.invoice.lines} onClick={add}><Plus size={18} aria-hidden="true" />{word("add_item")}</button>
+    <button type="button" className={`${secondaryButtonClass} ${styles.another}`} disabled={full} aria-describedby={full ? `${id}-note` : undefined} onClick={add}><Plus size={18} aria-hidden="true" />{word("add_item")}</button>
+    {full ? <InvoiceNote id={`${id}-note`} tone="hint">{word("error_items", LINE_LIMITS)}</InvoiceNote> : null}
   </form>;
 }
 

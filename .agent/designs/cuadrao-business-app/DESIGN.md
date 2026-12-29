@@ -2815,7 +2815,8 @@ itself.
    selects its value when it takes the focus. One chip names the line («Producto · Litro · ITBIS
    18%») and opens Producto or Servicio, the unit and the ITBIS. Only a product has a unit, and
    `shared/cuadrao_shared/invoice_lines.json` owns the list. «+ Descuento» opens an amount. The
-   bin shows only when there is more than one line.
+   bin shows only when there is more than one line. With the most lines that an invoice takes,
+   «Agregar otro producto o servicio» is off and the line under it says how many it takes.
 3. **Condiciones.** Each type of invoice has one line of help. «RNC o cédula del cliente» shows
    for Crédito fiscal, or when the server asks for it. «A crédito» opens «Vence en» with 7, 15
    or 30 days or «Otra fecha», and writes the date in words. Fecha, Tipo de ingreso,
