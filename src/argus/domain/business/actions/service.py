@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -81,6 +80,15 @@ from argus.domain.request_reads import once
 
 if TYPE_CHECKING:
     from argus.domain.business.bandeja_group import BandejaReason
+
+#: What a take of a file's read is checked against. The stored file answers
+#: with its digest, never with its bytes.
+_CHECKED = (
+    "d.draft,d.preparation_binding,d.preparation_job,d.source_path,d.source_sha256,"
+    "encode(sha256(d.source_bytes),'hex') as inline_sha256"
+)
+#: What a file's read saved: its own reading and the one made with its pair.
+_SAVED = "d.batch,d.pair_read"
 
 
 class BusinessActions:
@@ -700,7 +708,7 @@ class BusinessActions:
         actor = context.actor.model_copy(update={"actor_kind": "extractor"})
         original = self.resolve_actor(actor, grant_id=context.grant_id)
         with transaction(self.authority, original, "prepare") as tx:
-            row = self._attachment_row(tx, connection_id)
+            row = self._attachment_row(tx, connection_id, "d.draft,d.preparation_binding")
             draft = DocumentDraft.model_validate(row["draft"])
             self._require_email_read(tx, connection_id)
             if not draft.consent or not draft.source_available:
@@ -754,7 +762,7 @@ class BusinessActions:
         with transaction(self.authority, context) as tx:
             if "assign_owner" not in tx.authorization.permissions:
                 raise ActionError("permission_denied", "business_owner_required")
-            row = self._attachment_row(tx, connection_id)
+            row = self._attachment_row(tx, connection_id, "d.preparation_binding")
             if row["preparation_binding"] is None:
                 raise ActionError("invalid_input", "business_preparation_binding_missing")
             binding = AttachmentPreparationBinding.model_validate(
@@ -821,9 +829,11 @@ class BusinessActions:
         return rebound
 
     @staticmethod
-    def _attachment_row(tx: ActionTransaction, connection_id: UUID) -> dict:
+    def _attachment_row(tx: ActionTransaction, connection_id: UUID, columns: str) -> dict:
+        """``columns`` of a receipt's stored file, with its lease as it stands now."""
+
         found = tx.ask(
-            "select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
+            f"select {columns},c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
             " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
             " where c.id=%s and c.user_id=%s and c.owner_space_id=%s"
             " and c.source='statement' and c.status<>'disconnected'"
@@ -924,8 +934,11 @@ class BusinessActions:
         binding: AttachmentPreparationBinding,
         holder: str,
         attempt_id: str | None,
+        *,
+        with_reading: bool = False,
     ) -> tuple[dict, DocumentDraft]:
-        row = self._attachment_row(tx, binding.connection_id)
+        columns = f"{_CHECKED},{_SAVED}" if with_reading else _CHECKED
+        row = self._attachment_row(tx, binding.connection_id, columns)
         draft = DocumentDraft.model_validate(row["draft"])
         self._require_email_read(tx, binding.connection_id)
         if draft.business_reading_consent_id is not None:
@@ -944,16 +957,12 @@ class BusinessActions:
                 "permission_denied", "business_preparation_authority_changed"
             )
         if (
-            (row["source_path"] is None and row["source_bytes"] is None)
+            (row["source_path"] is None and row["inline_sha256"] is None)
             or not draft.consent
             or not draft.source_available
             or draft.sha256 != binding.source_sha256
             or row["source_sha256"] not in (None, binding.source_sha256)
-            or (
-                row["source_bytes"] is not None
-                and hashlib.sha256(bytes(row["source_bytes"])).hexdigest()
-                != binding.source_sha256
-            )
+            or row["inline_sha256"] not in (None, binding.source_sha256)
         ):
             raise ActionError("invalid_input", "business_preparation_source_changed")
         if (
@@ -1013,7 +1022,9 @@ class BusinessActions:
         expected_batch_sha256: str,
     ) -> ActionOutcome:
         with self._attachment_write(user_id, connection_id, scope) as (binding, tx):
-            row, draft = self._checked_attachment(tx, binding, holder, attempt_id)
+            row, draft = self._checked_attachment(
+                tx, binding, holder, attempt_id, with_reading=True
+            )
             pair = row["pair_read"]
             batch = self._reading(row)
             if batch is None:
@@ -1071,7 +1082,9 @@ class BusinessActions:
             live = authorize(tx.connection, tx.context.actor, binding.actor.grant_id)
             live.require("prepare")
             final_tx = replace(tx, authorization=live)
-            final_row, _ = self._checked_attachment(final_tx, binding, holder, attempt_id)
+            final_row, _ = self._checked_attachment(
+                final_tx, binding, holder, attempt_id, with_reading=True
+            )
             final = self._reading(final_row)
             if (
                 (final_row["pair_read"] or {}).get("id") != (pair or {}).get("id")
@@ -1110,7 +1123,7 @@ class BusinessActions:
         from argus.domain.business.bandeja_group import draft_group, listo_reason
 
         with self._attachment_write(user_id, connection_id, scope) as (_, tx):
-            row = self._attachment_row(tx, UUID(connection_id))
+            row = self._attachment_row(tx, UUID(connection_id), "d.draft,d.preparation_job")
             document, job = row["draft"], row["preparation_job"]
             if (
                 document["version"] != document_version

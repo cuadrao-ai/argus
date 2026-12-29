@@ -20,6 +20,7 @@ from argus.domain.ingestion.contract import ImportCandidate, SourceRef
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 
+from tests.business import open_drafts
 from tests.business.test_venta import _actor, _draft
 from tests.dgii_qr_support import URL
 from tests.tax_id_support import business_rnc
@@ -77,11 +78,7 @@ class Draft:
         self.source = uuid4()
         self.own = own
         self.actor = _actor()
-        store = SimpleNamespace(
-            put_event=self._put,
-            event=lambda draft_id: self.event,
-            events=lambda states: [self.event],
-        )
+        store = SimpleNamespace(put_event=self._put, event=lambda draft_id: self.event)
         self.tx = SimpleNamespace(
             context=SimpleNamespace(
                 owner_id=str(uuid4()), actor=SimpleNamespace(space_id=uuid4())
@@ -108,6 +105,8 @@ class Draft:
             return [{"business_rnc": self.own}]
         if "select source_id from public.business_draft_sources" in sql:
             return [{"source_id": self.source}]
+        if "from public.financial_import_events" in sql:
+            return open_drafts.sent([self.event])
         return []
 
     def _newest(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
@@ -271,6 +270,28 @@ def test_the_first_business_number_reads_the_printed_issuer_not_an_edited_rnc(
 
     assert draft.event.resolution["business"]["document_type"] == document_type
     assert moved == (document_type == "venta")
+
+
+def test_the_first_business_number_reads_the_saved_pair_not_a_newer_read(monkeypatch):
+    draft = Draft(monkeypatch, own=None)
+    draft.read((Party("Emisor Ejemplo", OWN), Party("Cliente Ejemplo", CLIENT)))
+    draft.newest = _read(*BOUGHT)
+
+    draft.own = OWN
+    assert type_recheck.recheck_open_drafts(draft.tx) == 1
+    assert draft.event.resolution["business"]["document_type"] == "venta"
+
+
+def test_the_first_business_number_reads_the_issuer_the_qr_names(monkeypatch):
+    qr = parse_dgii_url(URL).model_copy(
+        update={"rnc_emisor": OWN, "rnc_comprador": CLIENT, "encf": "E310000000001"}
+    )
+    draft = Draft(monkeypatch, own=None)
+    draft.read((Party("Emisor Ejemplo", SUPPLIER), Party("Cliente Ejemplo", CLIENT)), qr=qr)
+
+    draft.own = OWN
+    assert type_recheck.recheck_open_drafts(draft.tx) == 1
+    assert draft.event.resolution["business"]["document_type"] == "venta"
 
 
 #: Another number one digit from the Business's, as an exact QR states it.

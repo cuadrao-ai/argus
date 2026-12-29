@@ -260,9 +260,7 @@ OVER_LIMIT = {
     "POST /business/drafts/{id}/delete": 1_078_212,
     "POST /business/drafts/{id}/restore": 1_435_911,
     "POST /business/reports/export": 653_103,
-    "worker: one uploaded receipt read and built": 429_771,
-    "PATCH /business/fiscal-profile, first RNC": 166_078,
-    "worker: one WhatsApp photo read and landed": 438_848,
+    "PATCH /business/fiscal-profile, first RNC": 49_952,
 }
 #: How far over its recorded bytes a named call may be sent. Two runs of one
 #: tree differ by less.
