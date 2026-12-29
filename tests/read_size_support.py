@@ -1,7 +1,5 @@
-"""What the database sends back while one piece of work runs, counted on the
-wire by a hop in front of Postgres, so no connection escapes: statements,
-rows, the bytes of the values in those rows by column, and every byte of
-every message. Files fetched from the source bucket are counted beside them."""
+"""What the database sends while one piece of work runs, counted on the wire
+by a hop in front of Postgres, with the files fetched from the source bucket."""
 
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 import psycopg
@@ -24,18 +22,16 @@ from argus.domain.ingestion.documents import objects
 
 from scripts.qa.hot_route_timings import DistantDatabase
 from tests import test_financial_accounts_postgres as shared
+from tests.round_trip_support import _ENCRYPTION, _PROTOCOL_3
 
 ROOT = str(Path(__file__).resolve().parents[1]) + "/"
 PRODUCT = ("src/argus/", "workflows/")
-#: A statement a test sends for itself is not the product's.
-TESTS = ("tests/", "scripts/")
-#: Requests that come before the startup message. The database answers each
-#: request to encrypt with one byte.
-_ENCRYPTION = (80877103, 80877104)
+HARNESS = ("tests/", "scripts/")
 _CANCEL = 80877102
-_PROTOCOL_3 = 3
 #: The type byte of every message a database sends.
 _ANSWERS = frozenset(b"RKSZTDCEINAt123nsGHWdcVv")
+#: A message's type byte and its length.
+_HEADER = 5
 LOST = "the hop lost its place in what the database answers"
 _PLACEHOLDER = re.compile(r"\$\d+|%\(\w+\)[sbt]|%[sbt]")
 
@@ -52,38 +48,45 @@ class Counted:
     #: Commands the database completed or refused, transaction boundaries too.
     statements: int = 0
     rows: int = 0
-    #: Bytes of the values in those rows, with no framing.
-    values: int = 0
+    value_bytes: int = 0
     #: Bytes of every message the database sent once the connection was open.
-    wire: int = 0
-    #: A statement's value bytes, by the column they came in.
-    columns: dict[str, int] = field(default_factory=dict)
+    wire_bytes: int = 0
 
     @property
     def counts(self) -> tuple[int, int, int]:
-        return self.statements, self.rows, self.values
+        return self.statements, self.rows, self.value_bytes
+
+
+@dataclass
+class Share(Counted):
+    """One statement's part of a read."""
+
+    value_bytes_by_column: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
 class Read(Counted):
-    """What one piece of work was sent."""
-
-    #: Connections opened meanwhile. Their opening is not in ``wire``.
-    opened: int = 0
+    connections_opened: int = 0
     files: int = 0
     file_bytes: int = 0
-    #: Each statement's share, by its shape. ``""`` holds what no statement owns.
-    by_statement: dict[str, Counted] = field(default_factory=dict)
+    by_statement: dict[str, Share] = field(default_factory=dict)
+    unowned: Share = field(default_factory=Share)
 
-    def of(self, statement: str | None) -> Counted:
-        found = self.by_statement.get(statement or "")
-        if found is None:
-            found = self.by_statement[statement or ""] = Counted()
-        return found
+    def of(self, statement: str | None) -> Share:
+        if not statement:
+            return self.unowned
+        return self.by_statement.setdefault(statement, Share())
 
-    def heaviest(self, count: int) -> list[tuple[str, Counted]]:
-        named = [item for item in self.by_statement.items() if item[0]]
-        return sorted(named, key=lambda item: -item[1].wire)[:count]
+    def heaviest(self, count: int) -> list[tuple[str, Share]]:
+        return sorted(self.by_statement.items(), key=lambda item: -item[1].wire_bytes)[:count]
+
+
+class Owed(NamedTuple):
+    """An answer the database owes."""
+
+    statement: str | None
+    #: The database says it is ready again after this answer.
+    ready_point: bool
 
 
 class Talk:
@@ -97,19 +100,17 @@ class Talk:
         self._refusals = 0
         self._named: dict[bytes, str] = {}
         self._bound = ""
-        #: Answers owed, oldest first: a statement to execute, or with ``True``
-        #: the point where the database says it is ready again.
-        self._owed: deque[tuple[str | None, bool]] = deque()
-        #: The piece of an answer in hand: its bytes so far, how many it has
-        #: and what reads it. The ``_skip`` bytes after it are not kept.
-        self._held, self._want, self._then = b"", 5, self._message
-        self._skip = 0
-        #: The columns of the rows that follow.
-        self._fields: tuple[str, ...] = ()
-        #: Who counts the message in hand: the read and its statement's share.
-        self._into: tuple[Read, Counted] | None = None
-        #: The row in hand: values to come, its bytes to come, the next column.
-        self._cells = self._left = self._column = 0
+        self._owed: deque[Owed] = deque()
+        self._held, self._skip = b"", 0
+        self._expect(_HEADER, self._message)
+        self._columns: tuple[str, ...] = ()
+        self._into: tuple[Read, Share] | None = None
+        self._cells_left = self._row_bytes_left = self._column_index = 0
+
+    def _expect(self, size: int, then: Callable[[bytes], None]) -> None:
+        """The next ``size`` bytes the database sends go to ``then``."""
+
+        self._want, self._then = size, then
 
     def asked(self, data: bytes) -> None:
         unsent, at = self._unsent + data, 0
@@ -145,16 +146,17 @@ class Talk:
             _, name, _ = body.split(b"\0", 2)
             self._bound = self._named.get(name, "")
         elif kind == b"E":
-            self._owed.append((self._bound, False))
+            self._owed.append(Owed(self._bound, False))
         elif kind == b"Q":
-            self._owed.append((shape(body[:-1].decode("utf-8", "replace")), True))
+            self._owed.append(Owed(shape(body[:-1].decode("utf-8", "replace")), True))
         elif kind == b"S":
-            self._owed.append((None, True))
+            self._owed.append(Owed(None, True))
 
     def answered(self, data: bytes) -> None:
         at = 0
         while at < len(data):
             if self._refusals:
+                # The database answers a request to encrypt with one byte.
                 if data[at : at + 1] != b"N":
                     raise ValueError("the hop cannot read an encrypted connection")
                 self._refusals -= 1
@@ -176,35 +178,36 @@ class Talk:
         # A row and a description of rows start with a count of two bytes.
         if head[0] not in _ANSWERS or size < (6 if kind in (b"D", b"T") else 4):
             raise ValueError(LOST)
-        statement, ready_point = self._owed[0] if self._owed else (None, True)
+        owed = self._owed[0] if self._owed else Owed(None, True)
         ended = kind in (b"C", b"I", b"s", b"E")
         self._into = None
         if self._ready:
             read: Read = self.hop.read
-            self._into = read, read.of(statement)
+            self._into = read, read.of(owed.statement)
             for counted in self._into:
-                counted.wire += size + 1
+                counted.wire_bytes += size + 1
                 counted.statements += int(ended)
         if kind == b"D":
-            self._left, self._want, self._then = size - 4, 2, self._row
+            self._row_bytes_left = size - 4
+            self._expect(2, self._row)
         elif kind == b"T":
-            self._want, self._then = size - 4, self._described
+            self._expect(size - 4, self._described)
         else:
             self._skip = size - 4
         if kind in (b"C", b"I", b"E"):
-            self._fields = ()
+            self._columns = ()
         if kind == b"E":
             # The database skips what follows a failure up to the next sync.
-            while self._owed and not self._owed[0][1]:
+            while self._owed and not self._owed[0].ready_point:
                 self._owed.popleft()
-        elif ended and not ready_point:
+        elif ended and not owed.ready_point:
             self._owed.popleft()
         elif kind == b"Z":
-            while self._owed and not self._owed.popleft()[1]:
+            while self._owed and not self._owed.popleft().ready_point:
                 pass
             if not self._ready:
                 self._ready = True
-                self.hop.read.opened += 1
+                self.hop.read.connections_opened += 1
 
     def _described(self, body: bytes) -> None:
         names, at = [], 2
@@ -213,35 +216,39 @@ class Talk:
             names.append(body[at:end].decode("utf-8", "replace"))
             # After a name come its table, column, type, size, modifier and format.
             at = end + 19
-        self._fields = tuple(names)
-        self._want, self._then = 5, self._message
+        self._columns = tuple(names)
+        self._expect(_HEADER, self._message)
 
     def _row(self, count: bytes) -> None:
-        self._cells, self._left, self._column = int.from_bytes(count, "big"), self._left - 2, 0
+        self._cells_left, self._column_index = int.from_bytes(count, "big"), 0
+        self._row_bytes_left -= 2
         for counted in self._into or ():
             counted.rows += 1
         self._cell()
 
     def _cell(self) -> None:
-        if self._left < 0 or (self._left and not self._cells):
+        if self._row_bytes_left < 0 or (self._row_bytes_left and not self._cells_left):
             raise ValueError(LOST)
-        if self._cells:
-            self._want, self._then = 4, self._value
+        if self._cells_left:
+            self._expect(4, self._value)
         else:
-            self._want, self._then = 5, self._message
+            self._expect(_HEADER, self._message)
 
     def _value(self, length: bytes) -> None:
         # A null has the length -1 and no bytes.
         size = max(int.from_bytes(length, "big", signed=True), 0)
-        self._cells, self._left, self._skip = self._cells - 1, self._left - 4 - size, size
+        self._cells_left -= 1
+        self._row_bytes_left -= 4 + size
+        self._skip = size
         if self._into is not None and size:
             read, share = self._into
-            named = self._column < len(self._fields)
-            name = self._fields[self._column] if named else f"#{self._column}"
-            read.values += size
-            share.values += size
-            share.columns[name] = share.columns.get(name, 0) + size
-        self._column += 1
+            described = self._column_index < len(self._columns)
+            name = self._columns[self._column_index] if described else f"#{self._column_index}"
+            read.value_bytes += size
+            share.value_bytes += size
+            by_column = share.value_bytes_by_column
+            by_column[name] = by_column.get(name, 0) + size
+        self._column_index += 1
         self._cell()
 
 
@@ -249,26 +256,22 @@ _talk: ContextVar[Talk] = ContextVar("talk")
 
 
 class MeteredDatabase(DistantDatabase):
-    """Meters what each connection through it is answered (``Talk``)."""
-
     def __init__(self, dsn: str) -> None:
         super().__init__(dsn)
         self.port = urlsplit(self.dsn).port
         self.read = Read()
-        #: Why a connection could not be read, when one could not.
-        self.lost: str | None = None
+        self.parse_error: str | None = None
         #: The product line that first sent each statement, by its shape.
-        self.sites: dict[str, str] = {}
-        #: Product lines that sent a statement on a connection that does not
-        #: pass here.
-        self.strays: set[str] = set()
+        self.first_sites: dict[str, str] = {}
+        #: Product lines that sent a statement on a connection outside the hop.
+        self.bypassed_at: set[str] = set()
 
-    async def _connect(self, client_reader, client_writer) -> None:  # noqa: ANN001
+    async def _connect(self, client_reader, client_writer) -> None:
         # Both pipes of this connection run in tasks that copy this context.
         _talk.set(Talk(self))
         await super()._connect(client_reader, client_writer)
 
-    async def _pipe(self, reader, writer, *, held: bool) -> None:  # noqa: ANN001
+    async def _pipe(self, reader, writer, *, held: bool) -> None:
         talk, read = _talk.get(), reader.read
         hear: Callable[[bytes], None] | None = talk.answered if held else talk.asked
 
@@ -278,19 +281,15 @@ class MeteredDatabase(DistantDatabase):
             if hear is not None:
                 try:
                     hear(data)
-                except Exception as error:  # noqa: BLE001
-                    hear, self.lost = None, self.lost or repr(error)
+                except Exception as error:
+                    hear, self.parse_error = None, self.parse_error or repr(error)
             return data
 
         reader.read = metered
         await super()._pipe(reader, writer, held=held)
 
     def carries(self, connection: psycopg.Connection[Any]) -> bool:
-        try:
-            return connection.info.port == self.port
-        except psycopg.Error:
-            # A closed connection sends nothing, so nothing escapes on it.
-            return True
+        return connection.closed or connection.info.port == self.port
 
     @contextmanager
     def window(self) -> Iterator[Read]:
@@ -346,11 +345,11 @@ def meter(monkeypatch: pytest.MonkeyPatch) -> Iterator[MeteredDatabase]:
             text = query.decode("utf-8", "replace")
         else:
             text = query if isinstance(query, str) else query.as_string(self.connection)
-        site = sender(query, (*PRODUCT, *TESTS))
+        site = sender(query, (*PRODUCT, *HARNESS))
         if site.startswith(PRODUCT):
-            hop.sites.setdefault(shape(text), site)
+            hop.first_sites.setdefault(shape(text), site)
             if not hop.carries(self.connection):
-                hop.strays.add(site)
+                hop.bypassed_at.add(site)
         return execute(self, query, *args, **kwargs)
 
     def fetched(get: Callable[[Any, str], bytes | None]) -> Callable[[Any, str], bytes | None]:
@@ -375,15 +374,14 @@ def meter(monkeypatch: pytest.MonkeyPatch) -> Iterator[MeteredDatabase]:
 class Row:
     name: str
     read: Read
-    #: Bytes of the answer the app sent for it, when it was a request.
-    answer: int | None = None
-    #: Statements the app's access line counted for it.
-    app: int | None = None
+    #: Bytes of the answer the app sent, when the call was a request.
+    answer_bytes: int | None = None
+    #: Statements the app's access line counted for the call.
+    logged_statements: int | None = None
     note: str = ""
 
 
-#: Columns named under each statement, widest first.
-COLUMNS = 5
+WIDEST_COLUMNS = 5
 HEADER = (
     f"{'call':60} {'stmts':>5} {'rows':>6} {'values B':>10} {'wire B':>10}"
     f" {'conns':>5} {'files':>5} {'file B':>8} {'answer B':>9} {'app':>4}"
@@ -394,33 +392,32 @@ def _or_dash(value: int | None, width: int) -> str:
     return f"{'-' if value is None else value:>{width}}"
 
 
-def table(rows: list[Row], sites: dict[str, str], heaviest: int = 5) -> list[str]:
-    """One line a call, then the statements that sent it the most bytes: how
-    often each ran, its rows, value bytes and wire bytes, where it is sent,
-    and its widest columns."""
+def table(rows: list[Row], first_sites: dict[str, str], heaviest: int = 5) -> list[str]:
+    """One line a call, then its heaviest statements, each with its widest columns."""
 
     lines = [HEADER]
     for row in rows:
         read = row.read
         lines.append(
-            f"{row.name[:60]:60} {read.statements:5d} {read.rows:6d} {read.values:10d}"
-            f" {read.wire:10d} {read.opened:5d} {read.files:5d} {read.file_bytes:8d}"
-            f" {_or_dash(row.answer, 9)} {_or_dash(row.app, 4)} {row.note}".rstrip()
+            f"{row.name[:60]:60} {read.statements:5d} {read.rows:6d} {read.value_bytes:10d}"
+            f" {read.wire_bytes:10d} {read.connections_opened:5d} {read.files:5d}"
+            f" {read.file_bytes:8d} {_or_dash(row.answer_bytes, 9)}"
+            f" {_or_dash(row.logged_statements, 4)} {row.note}".rstrip()
         )
-        for statement, counted in read.heaviest(heaviest):
+        for statement, share in read.heaviest(heaviest):
             lines.append(
-                f"  > {counted.statements:4d}x {counted.rows:6d} rows {counted.values:10d} B"
-                f" {counted.wire:10d} wire  {sites.get(statement) or '?'}  {statement[:150]}"
+                f"  > {share.statements:4d}x {share.rows:6d} rows {share.value_bytes:10d} B"
+                f" {share.wire_bytes:10d} wire  {first_sites.get(statement) or '?'}"
+                f"  {statement[:150]}"
             )
-            widest = sorted(counted.columns.items(), key=lambda column: -column[1])[:COLUMNS]
+            widest = sorted(share.value_bytes_by_column.items(), key=lambda column: -column[1])
             if widest:
-                lines.append("      " + ", ".join(f"{name} {size} B" for name, size in widest))
+                named = ", ".join(f"{name} {size} B" for name, size in widest[:WIDEST_COLUMNS])
+                lines.append(f"      {named}")
     return lines
 
 
 def growth(small: list[Row], large: list[Row], added: int) -> list[str]:
-    """Each call at both sizes, and the wire bytes one more receipt adds."""
-
     before = {row.name: row.read for row in small}
     lines = [
         f"{'call':60} {'values B':>10} {'-> values B':>11} {'wire B':>10}"
@@ -430,7 +427,8 @@ def growth(small: list[Row], large: list[Row], added: int) -> list[str]:
         was = before.get(row.name)
         if was is not None:
             lines.append(
-                f"{row.name[:60]:60} {was.values:10d} {row.read.values:11d} {was.wire:10d}"
-                f" {row.read.wire:10d} {(row.read.wire - was.wire) / added:11.0f}"
+                f"{row.name[:60]:60} {was.value_bytes:10d} {row.read.value_bytes:11d}"
+                f" {was.wire_bytes:10d} {row.read.wire_bytes:10d}"
+                f" {(row.read.wire_bytes - was.wire_bytes) / added:11.0f}"
             )
     return lines
