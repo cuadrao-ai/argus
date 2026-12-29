@@ -56,6 +56,7 @@ from argus.domain.ingestion.documents.models import (
     DraftProposal,
     DraftStatus,
     ExtractionBatch,
+    ListedRead,
     PreparationJob,
     ReceiptDetails,
 )
@@ -143,8 +144,8 @@ def _read_without_draft(connection: SourceConnection) -> DocumentDraft:
     )
 
 
-def entered_by_owner(batch: ExtractionBatch | None) -> bool:
-    return batch is not None and batch.metadata.get("entered_by") == "owner"
+def entered_by_owner(batch: ExtractionBatch | ListedRead | None) -> bool:
+    return batch is not None and batch.entered_by == "owner"
 
 
 def owner_entry_id(sha256: str) -> str:
@@ -262,7 +263,8 @@ class Written:
 class ReceiptRead:
     draft: DocumentDraft
     read_pending: bool
-    batch: ExtractionBatch | None
+    #: As ``DocumentStore.listed_reads`` returns it.
+    batch: ListedRead | ExtractionBatch | None
     #: False when ``draft`` stands in for a read that has no stored draft yet.
     stored: bool
 
@@ -744,11 +746,11 @@ class DocumentsService:
         connections: Sequence[SourceConnection],
         scope: OwnerScope,
     ) -> dict[str, ReceiptRead]:
-        """``get_with_read_pending`` and the read batch of every live upload
-        in ``connections``, from one store read. An upload whose source is
-        unavailable is left out."""
+        """``get_with_read_pending`` of every live upload in ``connections``
+        and what a list row uses of its read, from one store read. An upload
+        whose source is unavailable is left out."""
 
-        stored = self.store.drafts_and_batches(
+        stored = self.store.listed_reads(
             user_id=user_id, connection_ids=[connection.id for connection in connections]
         )
         permission = cache(lambda: self._business_permission(scope, user_id))

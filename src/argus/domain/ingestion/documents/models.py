@@ -331,6 +331,31 @@ class ExtractionBatch(_Frozen):
             raise ValueError("document page is outside the source")
         return self
 
+    @property
+    def entered_by(self) -> object:
+        """Who entered this batch by hand in place of a read, when someone did."""
+
+        return self.metadata.get("entered_by")
+
+
+class ListedReceipt(_Frozen):
+    merchant: str | None
+    occurred_on: date | None
+
+
+class ListedIssue(_Frozen):
+    code: str
+
+
+class ListedRead(_Frozen):
+    """What a list row uses of a stored read, under the names an
+    ``ExtractionBatch`` gives them. It holds nothing else of the read: a
+    caller that needs more takes the batch."""
+
+    receipt: ListedReceipt | None
+    issues: tuple[ListedIssue, ...]
+    entered_by: object
+
 
 ParticipantRef = Annotated[str, Field(min_length=1, max_length=100)]
 
