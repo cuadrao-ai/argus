@@ -5,7 +5,7 @@ import type { BusinessContextValue } from "@/components/business-app/BusinessWor
 import { invoiceForEditor } from "@/components/business-app/invoicing/invoice-editor-adapter";
 import { paperFromCopy, paperFromDraft, type Paper } from "@/components/business-app/invoicing/invoice-paper";
 import type { InvoicePaperProps } from "@/components/business-app/invoicing/InvoicePaper";
-import type { InvoiceDraft, InvoiceStage } from "@/lib/business-invoices-api";
+import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { creditCopy, incompleteInvoice, invoiceId, invoiceScope, readyInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 import { translate, type TestLanguage } from "./support/i18n-instance";
 
@@ -16,7 +16,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const typed = (data: Partial<InvoiceDraft> = {}) => invoiceForEditor({ ...readyInvoice(), ...data }, invoiceId);
 const draft = (data: Partial<InvoiceDraft> = {}, more: Partial<Parameters<typeof paperFromDraft>[1]> = {}) => paperFromDraft(typed(data), { business: "Colmado Sintético", seller: null, amounts: null, ...more });
-const sent = (copy: Parameters<typeof paperFromCopy>[0] = creditCopy(), stage: InvoiceStage = "issued", data: Partial<InvoiceDraft> = {}) => paperFromCopy(copy, typed(data), stage);
+const sent = (copy: Parameters<typeof paperFromCopy>[0] = creditCopy(), data: Partial<InvoiceDraft> = {}) => paperFromCopy(copy, typed(data));
 
 async function show(paper: Paper, props: Omit<InvoicePaperProps, "paper"> = {}, language: TestLanguage = "es-419") {
   const { act } = await import("react");
@@ -41,7 +41,7 @@ async function show(paper: Paper, props: Omit<InvoicePaperProps, "paper"> = {}, 
 }
 
 test("an issued invoice shows everything that the server printed", async () => {
-  const page = await show(sent(creditCopy(), "issued", { customer_input: { ...readyInvoice().customer_input, email: "compras@example.test" }, instructions: "Transferencia al Banco Sintético", notes: "Gracias por su compra" }));
+  const page = await show(sent(creditCopy(), { customer_input: { ...readyInvoice().customer_input, email: "compras@example.test" }, instructions: "Transferencia al Banco Sintético", notes: "Gracias por su compra" }));
   for (const text of ["Factura de Crédito Fiscal Electrónica", "e-NCF E310000006000", "Válido hasta 31 Dic 2028", "Colmado Sintético", "Comercial Sintética SRL", "RNC 1-31-00000-1", "Calle Uno 1, Santo Domingo de Guzmán, Distrito Nacional", "Ferretería Luna", "RNC 1-30-22841-8", "compras@example.test", "Av. Duarte 112, Santiago", "Código de seguridad: K7m2Qz", "Fecha de firma: 22-12-2026 11:27:53", "Transferencia al Banco Sintético", "Gracias por su compra", "Con tecnología de Cuadrao"]) assert.ok(page.has(text), `missing «${text}»`);
   assert.deepEqual(page.texts('[role="columnheader"]'), ["Descripción", "Cantidad", "Precio", "ITBIS", "Monto"]);
   assert.deepEqual(page.rows(), [

@@ -20,7 +20,7 @@ describe("the server's printed copy", () => {
   const own = typed({ customer_input: { ...readyInvoice().customer_input, name: "Typed name", tax_id: "001-0000001-1", address: "Typed address", email: "compras@example.test" }, instructions: "Transferencia al Banco Sintético", notes: "Gracias", terms: "30 días", issued_on: "2026-01-01", due_on: "2026-01-02" });
 
   test("everything is the copy's, except the customer's email and the texts", () => {
-    expect(paperFromCopy(creditCopy(), own, "issued")).toEqual({
+    expect(paperFromCopy(creditCopy(), own)).toEqual({
       documentType: "E31", number: "E310000006000", expiresOn: "2028-12-31",
       seller: { name: "Colmado Sintético", legalName: "Comercial Sintética SRL", rnc: "131000001", address },
       buyer: { name: "Ferretería Luna", taxId: "130228418", email: "compras@example.test", address: "Av. Duarte 112, Santiago" },
@@ -35,25 +35,25 @@ describe("the server's printed copy", () => {
       verification: { picture: "data:image/png;base64,iVBORw0KGgo=", code: "K7m2Qz", signedOn: "2026-12-22T11:27:53-04:00" },
     });
   });
-  test("the number's expiry is only on an issued Crédito fiscal", () => {
-    for (const stage of ["draft", "processing", "uncertain", "rejected"] as const) expect(paperFromCopy(creditCopy(), own, stage).expiresOn).toBeNull();
-    expect(paperFromCopy({ ...creditCopy(), document_type: "E32" }, own, "issued").expiresOn).toBeNull();
+  test("the last day of the number is on the sheet when the copy of the server has one, and the app decides nothing", () => {
+    expect(paperFromCopy({ ...creditCopy(), document_type: "E32" }, own).expiresOn).toBe("2028-12-31");
+    expect(paperFromCopy({ ...creditCopy(), sequence_expires_on: null }, own).expiresOn).toBeNull();
   });
   test("the copy of a review has no number, no QR and no code", () => {
-    expect(paperFromCopy(serverCopy(), own, "draft")).toMatchObject({ number: null, verification: null });
+    expect(paperFromCopy(serverCopy(), own)).toMatchObject({ number: null, verification: null });
   });
   test("the due date is only on a sale on credit", () => {
-    expect(paperFromCopy({ ...creditCopy(), payment_type: "cash" }, own, "issued").dueOn).toBeNull();
+    expect(paperFromCopy({ ...creditCopy(), payment_type: "cash" }, own).dueOn).toBeNull();
   });
   test("a subtotal, a discount and a tax of zero are not on the sheet", () => {
     const { totals } = serverCopy();
-    expect(paperFromCopy({ ...serverCopy(), tax_buckets: [{ indicator: 3, rate: "0", base: "1500.00", tax: "0.00" }] }, own, "draft")).toMatchObject({ taxable: "1500.00", exempt: null, taxes: [], lines: [{ discount: null }] });
-    expect(paperFromCopy({ ...serverCopy(), totals: { ...totals, taxable: "0.00", exempt: "0.50" } }, own, "draft")).toMatchObject({ taxable: null, exempt: "0.50" });
+    expect(paperFromCopy({ ...serverCopy(), tax_buckets: [{ indicator: 3, rate: "0", base: "1500.00", tax: "0.00" }] }, own)).toMatchObject({ taxable: "1500.00", exempt: null, taxes: [], lines: [{ discount: null }] });
+    expect(paperFromCopy({ ...serverCopy(), totals: { ...totals, taxable: "0.00", exempt: "0.50" } }, own)).toMatchObject({ taxable: null, exempt: "0.50" });
   });
   test("a copy from before the unit and the tax lines still opens", () => {
     const { subtotal, discount, tax, total } = serverCopy().totals;
     const before = { ...serverCopy("E320000000001"), sequence_expires_on: undefined, verification: undefined, tax_buckets: undefined, seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "" }, totals: { subtotal, discount, tax, total }, lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", net: "1500.00" }] };
-    expect(paperFromCopy(before, own, "issued")).toMatchObject({
+    expect(paperFromCopy(before, own)).toMatchObject({
       number: "E320000000001", expiresOn: null, seller: { name: "", address: "" }, taxable: null, exempt: null, taxes: [], total: "1770.00", verification: null,
       lines: [{ description: "Servicio mensual", quantity: "1", unit: null, price: "1500.00", discount: null, tax: null, net: "1500.00", exempt: false }],
     });
