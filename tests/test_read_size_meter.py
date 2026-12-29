@@ -160,6 +160,14 @@ def test_a_refused_statement_leaves_no_columns_to_the_next(chunk: int) -> None:
     assert read.by_statement[shape(OTHERS)].value_bytes_by_column == {"#0": 3}
 
 
+def test_a_call_lists_the_statements_that_sent_most_of_it() -> None:
+    wide, narrow, small = Share(wire_bytes=90_000), Share(wire_bytes=2_000), Share(wire_bytes=1_999)
+    read = Read(wire_bytes=100_000, by_statement={"small": small, "wide": wide, "narrow": narrow})
+    assert read.listed() == [("wide", wide), ("narrow", narrow)]
+    quiet = Read(wire_bytes=900, by_statement={"small": Share(wire_bytes=300), "wide": Share(wire_bytes=600)})
+    assert [statement for statement, _ in quiet.listed()] == ["wide"]
+
+
 @pytest.mark.parametrize("chunk", CHUNKS)
 def test_opening_a_connection_adds_no_bytes(chunk: int) -> None:
     read = heard(chunk)

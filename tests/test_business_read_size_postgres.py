@@ -631,7 +631,7 @@ async def test_what_an_idle_worker_is_sent_in_an_hour(
             rows.append(Row(name, read))
     finally:
         settings = production_worker_settings()
-        show(capsys, f"idle worker, settings {settings}", table(rows, meter.first_sites, 12))
+        show(capsys, f"idle worker, settings {settings}", table(rows, meter.first_sites))
         handlers[signal.SIGTERM]()
         await worker
     assert meter.parse_error is None, meter.parse_error
