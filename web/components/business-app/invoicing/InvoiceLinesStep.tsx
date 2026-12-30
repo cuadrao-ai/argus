@@ -45,7 +45,11 @@ export default function InvoiceLinesStep({ id, items, currency, open, locked, in
   for (const item of items) for (const field of LINE_FIELDS) {
     const path = linePath(item.id, field);
     values[path] = { ...item, tax_treatment: item.taxTreatment }[field] ?? "";
-    rules[path] = () => { const reason = lineErrors(item)[field]; return refused(item.id, field) ?? (reason ? fieldReason(t, path, reason, locale) : null); };
+    rules[path] = () => {
+      // The ITBIS answers for its rate too, as it does for what the server reports.
+      const reasons = lineErrors(item), from = field === "tax_treatment" && !reasons.tax_treatment ? "tax" : field, reason = reasons[from];
+      return refused(item.id, field) ?? (reason ? fieldReason(t, linePath(item.id, from), reason, locale) : null);
+    };
   }
   const checks = useFieldChecks(rules, values);
   const errorOf = (line: string, field: string) => refused(line, field) ?? checks.errorOf(linePath(line, field));

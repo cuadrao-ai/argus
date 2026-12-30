@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import type { InvoiceDraft, SavedCustomer } from "@/lib/business-invoices-api";
 import { readyInvoice, savedCustomer, savedInvoice } from "./fixtures/business-invoice-fixture";
 import { held, lost, mount, onRevisar, refusal, registerEmitirPage, type Page } from "./fixtures/invoice-emitir-page";
@@ -262,6 +263,18 @@ test("Siguiente goes to the first field that is missing, wherever the person was
   await choose(page, "Agregar cliente"); await page.act(async () => field("taxId")?.focus());
   await submit(page);
   assert.deepEqual([document.activeElement?.id, noteOf(field("name"))], ["invoice-name", "Completa este dato."]);
+});
+
+test("a new customer's name that an invoice has no room for says so when the person leaves it, and Siguiente waits until it fits", async () => {
+  const page = await creating(), name = "N".repeat(limits.customer.name_sent + 1);
+  await choose(page, "Agregar cliente"); await page.fill("#invoice-name", name);
+  assert.equal(noteOf(field("name")), "", "a field is quiet while the person types");
+  await page.act(async () => { field("name")?.focus(); field("name")?.blur(); });
+  assert.deepEqual([noteOf(field("name")), field("name")?.value.length], ["Usa 150 caracteres o menos.", name.length]);
+  await submit(page);
+  assert.deepEqual([page.heading(), document.activeElement?.id], ["¿Para quién es esta factura?", "invoice-name"]);
+  await page.fill("#invoice-name", name.slice(1)); await submit(page);
+  assert.equal(page.heading(), "Detalles");
 });
 
 test("Enter inside a field sends it as leaving the field does", async () => {
