@@ -8,7 +8,7 @@ import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
 import { useInvoiceWords } from "./InvoiceDocument";
 import { CustomerMark } from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import PanelFooter, { PanelButton } from "./PanelFooter";
 import styles from "./customers.module.css";

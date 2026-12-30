@@ -7,7 +7,7 @@ import { CustomerMark } from "./CustomerPicker";
 import InvoiceCustomerField from "./InvoiceCustomerField";
 import { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceNote from "./InvoiceNote";
-import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
+import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./business-customer";
 import { taxIdText } from "./customer-validation";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
 import type { InvoiceCustomer } from "./invoice-draft";

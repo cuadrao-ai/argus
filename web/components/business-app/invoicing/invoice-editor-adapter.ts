@@ -1,7 +1,7 @@
 import type { InvoiceDraft, SavedCustomer } from "@/lib/business-invoices-api";
 import { businessDay } from "@/lib/business-day";
 import { ONLY_IN_INVOICE, newLine, type InvoiceItem, type InvoicePreview, type LineKind } from "./invoice-draft";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { formatCustomerTaxId } from "./customer-validation";
 import { dueDate } from "./invoice-due-date";
 

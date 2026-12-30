@@ -9,7 +9,7 @@ import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import CustomerPicker from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit } from "./CustomerForm";
-import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
+import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./business-customer";
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceDateField from "./InvoiceDateField";
 import { hundredths, validDraft, type InvoicePreview } from "./invoice-draft";

@@ -6,7 +6,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
 import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { nextOccurrence, type InvoiceSchedule } from "./schedule-preview-model";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import styles from "./invoicing-preview.module.css";

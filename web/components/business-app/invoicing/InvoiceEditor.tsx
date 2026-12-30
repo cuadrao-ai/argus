@@ -32,7 +32,7 @@ import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useLiveAmounts } from "./use-live-amounts";
 import InvoiceCustomerStep, { NOBODY, showsForm } from "./InvoiceCustomerStep";
 import type { CustomerField, PhoneCheck } from "./CustomerFields";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import type { CustomerSearch } from "./use-customer-search";
 import { customerErrors, customerPath } from "./customer-validation";
 import frame from "./invoice-editor.module.css";

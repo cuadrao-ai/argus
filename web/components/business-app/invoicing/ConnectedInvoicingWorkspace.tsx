@@ -43,7 +43,7 @@ import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useInvoiceReads, type Clock, type ReadsSession } from "./use-invoice-reads";
 import { useInvoiceReview } from "./use-invoice-review";
 import { rowsWhileSearching, useListSearch } from "./use-list-search";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { invoiceKey, type InvoicePreview } from "./invoice-draft";
 import styles from "./invoicing-preview.module.css";
 

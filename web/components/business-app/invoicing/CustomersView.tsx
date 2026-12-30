@@ -9,7 +9,7 @@ import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
 import InvoicingListHead from "./InvoicingListHead";
 import { CustomerMark } from "./CustomerPicker";
 import type { CustomerColumnKey, CustomerColumnLayout } from "./customer-columns";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { useRowFocus } from "./use-row-focus";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import styles from "./lists.module.css";

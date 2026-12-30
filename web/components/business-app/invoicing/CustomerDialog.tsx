@@ -4,7 +4,7 @@ import { useId, useRef } from "react";
 import CenteredDialog from "@/components/ui/CenteredDialog";
 import { useInvoiceWords } from "./InvoiceDocument";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 
 /** Agregar cliente: one short task, so a centered dialog, and a sheet as tall as its content on a phone. */
 export default function CustomerDialog({ initial, onSave, onDirty, onClose, connection }: { initial: BusinessCustomer; onSave: (customer: BusinessCustomer) => void; onDirty: (dirty: boolean) => void; onClose: () => void; connection?: CustomerConnection }) {

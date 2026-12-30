@@ -9,7 +9,7 @@ import { quietButtonClass } from "../business-ui";
 import { CustomerMark } from "./CustomerPicker";
 import { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceNote from "./InvoiceNote";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { taxIdText } from "./customer-validation";
 import { useCustomerSearch, type CustomerSearch } from "./use-customer-search";
 import styles from "./invoice-editor.module.css";

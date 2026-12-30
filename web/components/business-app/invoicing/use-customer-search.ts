@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { matchesCustomer, type BusinessCustomer } from "./customer-preview-model";
+import { matchesCustomer, type BusinessCustomer } from "./business-customer";
 import { useListSearch } from "./use-list-search";
 
 export type CustomerSearch = (text: string, signal: AbortSignal) => Promise<BusinessCustomer[]>;
