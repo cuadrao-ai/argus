@@ -7,7 +7,7 @@ import emailAddress from "@cuadrao/shared/email-address.json";
 import emailCases from "@cuadrao/shared/email-address-cases.json";
 import { emailAddressValid } from "../lib/email-address";
 import { customerInputSchema, invoiceDraftSchema } from "../lib/business-invoices-api";
-import { invoiceEmailErrors, CC_LINE_LENGTH } from "../components/business-app/invoicing/invoice-preview-model";
+import { invoiceEmailErrors, CC_LINE_LENGTH } from "../components/business-app/invoicing/invoice-draft";
 import { RecoveryAttemptLimiter, handleRecoveryRequest } from "../lib/recovery-request";
 import { parseAuthMail } from "../server/emails/auth-actions";
 

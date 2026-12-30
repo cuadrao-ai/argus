@@ -6,7 +6,7 @@ import { moneyMessage } from "@/components/money/money-message";
 import { useMoneyEntry } from "@/components/money/useMoneyEntry";
 import { FormField } from "@/components/ui/FormField";
 import { currencySymbol, moneyPlaceholder, type MoneyProblem } from "@/lib/money-entry";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import { LINE_LIMITS } from "./invoice-words";
 
 const { whole_digits, decimals, max_quantity } = lines.numbers;

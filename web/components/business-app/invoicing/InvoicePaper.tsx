@@ -6,8 +6,8 @@ import { BUSINESS_TIME_ZONE } from "@/lib/business-day";
 import { useBusiness } from "../BusinessWorkspace";
 import { formatDay, UNKNOWN_VALUE } from "../business-format";
 import { FOCUS_RING } from "../foundation/presentation";
-import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
-import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
+import { taxIdText } from "./customer-validation";
+import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./invoice-display";
 import type { Paper } from "./invoice-paper";
 import styles from "./invoice-paper.module.css";
 import { quantityText } from "./invoice-units";
@@ -36,7 +36,6 @@ export default function InvoicePaper({ paper, room = null, active, onEdit }: Inv
   const name = seller.tradeName || seller.legalName || UNKNOWN_VALUE, itbis = t("business.terms.itbis");
   const amount = (value: string | null, was: string | null = null) => <InvoiceAmount numberOnly amount={value} was={was} currency={paper.currency} />;
   const typed = (text: string, example: string) => text.trim() ? text : <span className={styles.faint}>{example}</span>;
-  const taxId = (value: string) => { const kind = domesticTaxIdKind(value); return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value; };
   const part = (id: PaperPart) => ({ className: styles.part, "data-part": id, "data-active": active === id || undefined });
   const pencil = (id: PaperPart, label: string) => onEdit ? <button type="button" aria-label={label} className={`${styles.pencil} rounded-full ${FOCUS_RING}`} onClick={() => onEdit(id)}><Pencil size={17} aria-hidden="true" /></button> : null;
   const summed = room ?? paper;
@@ -49,7 +48,7 @@ export default function InvoicePaper({ paper, room = null, active, onEdit }: Inv
     <header className={styles.head}>
       <div className={styles.seller}>
         <SavedIdentityMark scope={`business:${chosen?.space_id ?? ""}`} name={name} business size={36} />
-        <div data-keeps-room={paper.number === null || undefined}><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxId(seller.rnc), seller.address]} /></div>
+        <div data-keeps-room={paper.number === null || undefined}><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxIdText(t, seller.rnc), seller.address]} /></div>
       </div>
       <div className={styles.kind}>
         <strong>{t(`business.invoicing.document_${paper.documentType}`)}</strong>
@@ -60,7 +59,7 @@ export default function InvoicePaper({ paper, room = null, active, onEdit }: Inv
       <section {...part("customer")}>
         <p className={styles.label}>{word("customer")}</p>
         <strong>{typed(buyer.name, word("customer_placeholder"))}</strong>
-        <Facts of={[taxId(buyer.taxId), buyer.email, buyer.address]} />
+        <Facts of={[taxIdText(t, buyer.taxId), buyer.email, buyer.address]} />
         {pencil("customer", word("customers_edit"))}
       </section>
       <section {...part("terms")}>

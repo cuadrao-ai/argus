@@ -1,4 +1,4 @@
-import { lineField, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
+import { lineField, type InvoiceItem, type InvoicePreview } from "./invoice-draft";
 
 const TEXTS = ["terms", "instructions", "notes"];
 const FIELDS: Record<string, (invoice: InvoicePreview) => unknown> = {

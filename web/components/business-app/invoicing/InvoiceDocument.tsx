@@ -1,37 +1,15 @@
 "use client";
 
-import { useTranslation } from "react-i18next";
-import { formatAmount, formatDate, UNKNOWN_VALUE } from "../business-format";
-import { currencySymbol } from "@/lib/money-entry";
 import { SavedIdentityMark } from "@/components/identity/IdentityMark";
 import { useBusiness } from "../BusinessWorkspace";
 import { BusinessMark } from "../BusinessSwitcher";
-import { invoiceAmounts, invoiceSettlement, validIsoDate, type InvoicePreview } from "./invoice-preview-model";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
+import type { InvoicePreview } from "./invoice-draft";
+import { invoiceAmounts, invoiceSettlement } from "./invoice-preview-model";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import styles from "./invoicing-preview.module.css";
 
-export function useInvoiceWords() {
-  const { t, i18n } = useTranslation();
-  return { word: (key: string, values?: Record<string, string | number>) => t(`business.invoicing_preview.${key}`, values), t, locale: i18n.language };
-}
-type Money = { currency: string; numberOnly?: boolean };
-/** A number is cents; a string is the server's exact amount. */
-const moneyText = (amount: number | string, { currency, numberOnly }: Money, locale: string) => `${numberOnly ? "" : `${currencySymbol(currency)} `}${formatAmount(typeof amount === "string" ? amount : (amount / 100).toFixed(2), currency, locale)}`;
-export function InvoiceMoney({ amount, ...money }: Money & { amount: number | string }) {
-  const { locale } = useInvoiceWords();
-  return <span className="cuadrao-amount whitespace-nowrap tabular-nums">{moneyText(amount, money, locale)}</span>;
-}
-/** An amount, or «-» while nobody knows it. «-» takes the room of `was`, the amount that showed before it, so nothing moves when they take turns. */
-export function InvoiceAmount({ amount, was = null, ...money }: Money & { amount: number | string | null; was?: number | string | null }) {
-  const { locale } = useInvoiceWords();
-  if (amount !== null) return <InvoiceMoney amount={amount} {...money} />;
-  return was === null ? UNKNOWN_VALUE : <span className={`${styles.room} tabular-nums`} data-room={moneyText(was, money, locale)}><span>{UNKNOWN_VALUE}</span></span>;
-}
-export function InvoiceDate({ date }: { date: string }) {
-  const { locale } = useInvoiceWords();
-  return <>{validIsoDate(date) ? formatDate(new Date(`${date}T12:00:00Z`), locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "-"}</>;
-}
-/** The invoice of the example with data. A real invoice is drawn by `InvoicePaper`. */
+/** The invoice of the full invoicing shell. A real invoice is drawn by `InvoicePaper`. */
 export default function InvoiceDocument({ invoice, business, activeSection }: { invoice: InvoicePreview; business: string; activeSection?: "customer" | "items" | "terms" | "review" }) {
   const { word } = useInvoiceWords();
   const { chosen } = useBusiness();

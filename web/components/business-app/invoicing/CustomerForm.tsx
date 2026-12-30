@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { CustomerInput } from "@/lib/business-invoices-api";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import CustomerFields, { CUSTOMER_FIELDS, useCustomerFields, type CustomerField, type PhoneCheck } from "./CustomerFields";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { formatCustomerTaxId, invoicingErrorText } from "./customer-validation";
 import { PanelButton } from "./PanelFooter";
 import styles from "./customers.module.css";

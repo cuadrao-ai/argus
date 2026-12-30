@@ -6,7 +6,7 @@ import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
 
 // The server's `invoicing_available` on GET /business/workspace is the one switch for Facturación. The real
 // workspace provider reads it: every entry point hides while it is false or unanswered, a deep link to an
-// unavailable Facturación lands on Inicio, and the design sample still answers `?invoicePreview` in development.
+// unavailable Facturación lands on Inicio, and the full invoicing shell still answers `?invoicePreview` in development.
 let search = "";
 mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
@@ -183,7 +183,7 @@ test("a failed workspace read leaves no Facturación heading on a deep link", as
   assert.ok(!page.text().includes("Facturación"), page.text().slice(0, 200));
 });
 
-test("the design sample answers ?invoicePreview in development with mock auth, whatever the server says", async () => {
+test("the full invoicing shell answers ?invoicePreview in development with mock auth, whatever the server says", async () => {
   Reflect.set(process.env, "NODE_ENV", "development"); process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const page = await mount({ available: false }, "/biz?view=invoicing&invoicePreview=seeded");
   await page.settle(() => page.api().invoicing === "sample");

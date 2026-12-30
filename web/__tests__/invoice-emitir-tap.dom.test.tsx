@@ -297,6 +297,10 @@ test.each<[string, number, (page: Page) => Promise<void>, SavedInvoice?]>([
   ["the read after a tap with no answer", 403, async page => { page.on("issue", lost); await page.openRow(); page.on("read", () => refusal(403, "business_permission_denied")); await page.emitir(); await page.pass(3); }],
   ["a read of the open invoice", 403, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(403, "business_permission_denied")); await page.openRow(); }, sentInvoice("unknown")],
   ["a read of the open invoice", 401, async page => { page.server.record = sentInvoice("waiting"); page.on("reconcile", () => refusal(401, "session_expired")); await page.openRow(); }, sentInvoice("unknown")],
+  ["a read of the list", 403, async page => { page.on("list", () => refusal(403, "business_permission_denied")); await page.tab("Borradores"); }],
+  ["the opening of an invoice", 403, async page => { page.on("read", () => refusal(403, "business_permission_denied")); await page.openRow(); }, sentInvoice("accepted")],
+  ["the reload of an invoice that changed", 403, async page => { await page.editDraft(); page.on("save", () => refusal(409, "invoice_version_conflict")); await page.click("Guardar borrador"); page.on("read", () => refusal(403, "business_permission_denied")); await page.click("Recargar datos"); }],
+  ["the reload of a customer that changed", 403, async page => { await page.click("Clientes"); await page.openRow(); await page.click("Editar"); page.on("customer", () => refusal(409, "customer_version_conflict")); await page.click("Guardar cliente"); page.on("customers", () => refusal(403, "business_permission_denied")); await page.click("Recargar datos"); }],
 ])("access that is lost during %s (%i) leaves only the line that says so, and nothing asks again", async (_, __, lose, record = sentInvoice()) => {
   const page = await mount({ record });
   await lose(page);

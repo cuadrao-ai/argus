@@ -7,7 +7,7 @@ import RecordsPreviewPopover from "../transacciones/RecordsPreviewPopover";
 import { RecordsRowHeightChoices, RecordsSettingsChoices } from "../transacciones/RecordsSettingsPreview";
 import type { Density } from "../transacciones/table-density";
 import styles from "../transacciones/records-filter-preview.module.css";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 
 type Props<S extends string> = {
   /** Asked when the menu opens: whether the list draws cards, which have no row height. */

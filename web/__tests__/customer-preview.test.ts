@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { customerActivity, customerReducer, customerSnapshot, matchesCustomer, seedCustomers, type BusinessCustomer } from "../components/business-app/invoicing/customer-preview-model";
+import { customerSnapshot, matchesCustomer, type BusinessCustomer } from "../components/business-app/invoicing/business-customer";
+import { customerActivity, customerReducer, seedCustomers } from "../components/business-app/invoicing/customer-preview-model";
 import { customerErrors, domesticTaxIdKind } from "../components/business-app/invoicing/customer-validation";
 import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
-import { invoiceDraftErrors, invoicePreviewSeed, invoiceReducer } from "../components/business-app/invoicing/invoice-preview-model";
+import { invoiceDraftErrors } from "../components/business-app/invoicing/invoice-draft";
+import { invoicePreviewSeed, invoiceReducer } from "../components/business-app/invoicing/invoice-preview-model";
 
 const customer = (): BusinessCustomer => ({ id: "customer-one", name: "Café Brisa", email: "brisa@example.test", phone: "", taxId: "123456789", address: "Calle de muestra 4", status: "active" });
 

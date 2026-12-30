@@ -1,6 +1,6 @@
 import lines from "@cuadrao/shared/invoice-lines.json";
 import type { DraftAmounts, InvoiceDraft, InvoiceIssuer, PrintedInvoice } from "@/lib/business-invoices-api";
-import { hundredths, type InvoiceItem, type InvoicePreview } from "./invoice-preview-model";
+import { hundredths, type InvoiceItem, type InvoicePreview } from "./invoice-draft";
 import { printedUnit } from "./invoice-units";
 
 type PaperLine = {

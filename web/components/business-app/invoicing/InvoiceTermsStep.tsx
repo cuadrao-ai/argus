@@ -5,12 +5,12 @@ import { formatDay } from "../business-format";
 import CustomerFields, { useCustomerFields } from "./CustomerFields";
 import InvoiceCalendar from "./InvoiceCalendar";
 import InvoiceChoice from "./InvoiceChoice";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceTermRows, { Opened, TERM_ROWS } from "./InvoiceTermRows";
 import { customerErrors, customerPath, domesticTaxIdKind } from "./customer-validation";
 import { controlId, focusField, focusInvalid } from "./focus-field";
 import { DUE_DAYS, dueAnswer, dueDate, type Due } from "./invoice-due-date";
-import { termsErrors, type InvoicePreview } from "./invoice-preview-model";
+import { termsErrors, type InvoicePreview } from "./invoice-draft";
 import { fieldReason } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 
@@ -21,8 +21,8 @@ type StepProps = {
   /** The id of the form that «Siguiente» submits from the foot. */
   id: string;
   invoice: InvoicePreview;
-  /** The practice example, where the text «Condiciones» always has its row. */
-  example: boolean;
+  /** The full invoicing shell, where the text «Condiciones» always has its row. */
+  shell: boolean;
   /** A save runs, so nothing changes. */
   locked: boolean;
   /** The invoice needs its customer's number: its type says it, or the server. */
@@ -36,11 +36,11 @@ type StepProps = {
 };
 
 /** Step 3 of Crear factura: the type of invoice, how it is paid, and the details that seldom change. */
-export default function InvoiceTermsStep({ id, invoice, example, locked, needsTaxId, field, reported, onChange, onNext }: StepProps) {
+export default function InvoiceTermsStep({ id, invoice, shell, locked, needsTaxId, field, reported, onChange, onNext }: StepProps) {
   const { t, locale } = useInvoiceWords(), form = useRef<HTMLFormElement>(null);
   const { documentType: type, customer, fiscalInput, issuedOn, dueOn } = invoice, credit = fiscalInput.payment_type === "credit";
   // A question that is here because of what the invoice held stays until the person leaves.
-  const [start] = useState({ type, customer, needsTaxId, named: reported(TAX_ID) !== null, included: fiscalInput.tax_inclusion !== "excluded", terms: example || invoice.terms.trim() !== "" });
+  const [start] = useState({ type, customer, needsTaxId, named: reported(TAX_ID) !== null, included: fiscalInput.tax_inclusion !== "excluded", terms: shell || invoice.terms.trim() !== "" });
   const [due, setDue] = useState(() => dueAnswer(invoice));
   const [open, setOpen] = useState(() => TERM_ROWS.find(row => row === field) ?? TERM_ROWS.find(reported) ?? null);
   const [attempt, setAttempt] = useState(0);
@@ -62,7 +62,7 @@ export default function InvoiceTermsStep({ id, invoice, example, locked, needsTa
     onChange(current => ({ ...current, documentType: next, customer: next === "E32" && customerErrors(current.customer).taxId ? { ...current.customer, taxId: start.customer.taxId } : current.customer }));
   };
   /** The full invoicing shell reads a due date on every invoice, so there one that is paid at once is due on its own date. */
-  const dueOf = (next: Pick<InvoicePreview, "issuedOn" | "fiscalInput">, answer: Due) => example && next.fiscalInput.payment_type !== "credit" ? next.issuedOn : dueDate(next, answer);
+  const dueOf = (next: Pick<InvoicePreview, "issuedOn" | "fiscalInput">, answer: Due) => shell && next.fiscalInput.payment_type !== "credit" ? next.issuedOn : dueDate(next, answer);
   /** The due date follows every change of what it comes from. */
   const change = (patch: Partial<Pick<InvoicePreview, "issuedOn" | "fiscalInput">>, answer: Due = due) => { setDue(answer); onChange(current => { const next = { ...current, ...patch }; return { ...next, dueOn: dueOf(next, answer) }; }); };
   const chooseDue = (key: string) => {

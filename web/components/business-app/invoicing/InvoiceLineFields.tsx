@@ -7,12 +7,12 @@ import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { FormField } from "@/components/ui/FormField";
 import { fieldLabelClass } from "@/components/ui/form-field";
 import { secondaryButtonClass, trashButtonClass } from "../business-ui";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceLineOptions from "./InvoiceLineOptions";
 import InvoiceNote from "./InvoiceNote";
 import InvoiceNumberField from "./InvoiceNumberField";
 import { controlId, useFocusNext } from "./focus-field";
-import { LINE_KINDS, hundredths, linePath, taxChoice, type InvoiceItem, type LineKind } from "./invoice-preview-model";
+import { LINE_KINDS, hundredths, linePath, taxChoice, type InvoiceItem, type LineKind } from "./invoice-draft";
 import { printedUnit, unitName } from "./invoice-units";
 import styles from "./invoice-editor.module.css";
 

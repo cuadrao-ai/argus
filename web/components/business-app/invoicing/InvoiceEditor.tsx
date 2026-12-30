@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import emailAddress from "@cuadrao/shared/email-address.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
@@ -9,9 +9,8 @@ import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import { useLeaveQuestion } from "../useLeaveQuestion";
-import InvoiceDocument, { InvoiceAmount, useInvoiceWords } from "./InvoiceDocument";
-import InvoiceEmailPreview from "./InvoiceEmailPreview";
-import { CC_LINE_LENGTH, CURRENCIES, ONLY_IN_INVOICE, invoiceAmounts, invoiceLineAmounts, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceKey, lineField, linePath, validDraft, type InvoicePreview, type LineKind } from "./invoice-preview-model";
+import { InvoiceAmount, useInvoiceWords } from "./invoice-display";
+import { CC_LINE_LENGTH, CURRENCIES, ONLY_IN_INVOICE, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceKey, lineField, linePath, validDraft, type InvoiceItem, type InvoicePreview, type LineKind } from "./invoice-draft";
 import type { DraftAmounts, InvoiceIssuer } from "@/lib/business-invoices-api";
 import InvoiceEditorFrame from "./InvoiceEditorFrame";
 import InvoiceLinesStep from "./InvoiceLinesStep";
@@ -31,7 +30,7 @@ import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useLiveAmounts } from "./use-live-amounts";
 import InvoiceCustomerStep, { NOBODY, showsForm } from "./InvoiceCustomerStep";
 import type { CustomerField, PhoneCheck } from "./CustomerFields";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import type { CustomerSearch } from "./use-customer-search";
 import { customerErrors, customerPath } from "./customer-validation";
 import frame from "./invoice-editor.module.css";
@@ -57,10 +56,19 @@ export type ConnectedInvoiceEditor = {
   onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void; onBusiness: () => void;
 };
 
+/** What the full invoicing shell gives its editor: its own sums in cents, its paper and its preview of the email. */
+export type ShellInvoiceEditor = {
+  lineNet: (item: InvoiceItem) => number | null;
+  total: (invoice: InvoicePreview) => number | null;
+  Paper: ComponentType<{ invoice: InvoicePreview; business: string; activeSection?: EditorStep }>;
+  EmailPreview: ComponentType<{ invoice: InvoicePreview; business: string }>;
+};
+type EditorSource = { connection: ConnectedInvoiceEditor; shell?: undefined } | { connection?: undefined; shell: ShellInvoiceEditor };
+
 /** `proceed` is the way out that waits for the save. */
 export type SaveOptions = { newCustomer: boolean; proceed?: () => void };
 
-export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: SaveOptions) => void; onClose: () => void }) {
+export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection, shell }: EditorSource & { initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: SaveOptions) => void; onClose: () => void }) {
   const { word, t, locale } = useInvoiceWords();
   const { isBelowDesktop } = useResponsiveLayout();
   const [draft, setDraft] = useState(initial);
@@ -78,7 +86,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   // Each arrival starts its step again, also when a refusal brings the person back to the same one. `field` is what they come for.
   const [arrival, setArrival] = useState<{ count: number; field: string | null }>({ count: 0, field: wrong?.field ?? null });
   const [chosenLine, setChosenLine] = useState(() => wrong && lineField(wrong.field)?.[0] || null);
-  // What the check of the example found, and the invoice that it read.
+  // What the check of the full invoicing shell found, and the invoice that it read.
   const [own, setOwn] = useState<{ errors: Record<string, string>; input: InvoicePreview } | null>(null);
   // The save in flight is on the way to Revisar.
   const [toReview, setToReview] = useState(false);
@@ -175,14 +183,10 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   // Nobody knows yet whether a lost send went out, so nothing offers a change. While a request runs the pencils stay and do nothing.
   const pencils = review && review.kind !== "lost" ? (part: FieldStep) => { if (!locked && !sending) goTo(part, true); } : undefined;
   const goesOut = review !== null && ["checking", "ready", "issuing"].includes(review.kind);
-  const paper = sheet ? <InvoicePaper paper={sheet} room={room} active={review && !goesOut ? undefined : step} onEdit={pencils} /> : <InvoiceDocument invoice={draft} business={business} activeSection={beside ? step : undefined} />;
+  const paper = sheet ? <InvoicePaper paper={sheet} room={room} active={review && !goesOut ? undefined : step} onEdit={pencils} /> : shell ? <shell.Paper invoice={draft} business={business} activeSection={beside ? step : undefined} /> : null;
   const netIn = (amounts: DraftAmounts | null, item: InvoicePreview["items"][number]) => amounts?.line_amounts.find(({ id }) => id === item.id)?.net ?? null;
-  const netOf = (item: InvoicePreview["items"][number]) => {
-    if (connection) return netIn(live.amounts, item);
-    const amounts = invoiceLineAmounts(item);
-    return amounts && amounts.subtotal - amounts.discount;
-  };
-  const total = sheet ? sheet.total : invoiceAmounts(draft)?.total ?? null;
+  const netOf = (item: InvoicePreview["items"][number]) => connection ? netIn(live.amounts, item) : shell?.lineNet(item) ?? null;
+  const total = sheet ? sheet.total : shell?.total(draft) ?? null;
   const taxed = draft.items.some(item => item.taxTreatment ? item.taxTreatment === "taxable" : Number(item.tax) > 0);
   const totalBlock = <p className={`mr-auto ${frame.total}`}><small>{taxed ? word("total_with_tax") : t("business.terms.total")}</small><strong><InvoiceAmount amount={total} was={room?.total} currency={draft.currency} /></strong></p>;
   const nextButton = <PanelButton type="submit" form={formId} blocked={locked} className={step === "customer" ? undefined : BESIDE_TOTAL}>{word("next")}</PanelButton>;
@@ -204,7 +208,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           setReviewView(next);
           document.getElementById(`review-tab-${next}`)?.focus();
         }}>{word(tab === "invoice" ? "invoice" : "email_preview")}</button>)}
-      </div> : null}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{tabbed && reviewView === "email" ? <InvoiceEmailPreview invoice={draft} business={business} /> : paper}</div></>}>
+      </div> : null}<div id="invoice-review-preview" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `review-tab-${reviewView}` : undefined}>{shell && tabbed && reviewView === "email" ? <shell.EmailPreview invoice={draft} business={business} /> : paper}</div></>}>
     <div ref={page} className={styles.formCard}>
       {connection?.status}
       <div key={`${step}-${arrival.count}`} className={review ? `${frame.step} ${frame.review}` : frame.step}>
@@ -217,7 +221,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           onField={(key, value) => edit(current => ({ ...current, customer: { ...current.customer, [key]: value } }))} onCustomer={(customer, isNew) => { edit(current => ({ ...current, customer })); setAddingCustomer(isNew); }} onNext={customer => { const chosen = { ...draft, customer }; setDraft(chosen); next(chosen); }} />
         : step === "items" ? <><InvoiceLinesStep id={formId} items={draft.items} currency={draft.currency} open={line?.id ?? ""} locked={locked} included={draft.fiscalInput.tax_inclusion === "included"} netOf={netOf} netBefore={item => netIn(live.room, item)} reported={reported}
           onOpen={setChosenLine} onItems={change => edit(current => ({ ...current, items: change(current.items) }))} onKind={kind => connection?.onKind(kind)} onNext={next} />{connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}</>
-        : step === "terms" ? <InvoiceTermsStep id={formId} invoice={draft} example={!connection} locked={locked} needsTaxId={needsTaxId} field={arrival.field} reported={reported} onChange={edit} onNext={invoice => { setDraft(invoice); next(invoice); }} />
+        : step === "terms" ? <InvoiceTermsStep id={formId} invoice={draft} shell={!connection} locked={locked} needsTaxId={needsTaxId} field={arrival.field} reported={reported} onChange={edit} onNext={invoice => { setDraft(invoice); next(invoice); }} />
         : connection && !invoicePieceShown("email") ? null : <form id={formId} noValidate onSubmit={event => { event.preventDefault(); if (!locked && !connection) prepareEmail(); }}><fieldset className={styles.formCard} disabled={locked}>
         {connection ? null : links}
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />

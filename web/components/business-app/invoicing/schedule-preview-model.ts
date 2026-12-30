@@ -1,6 +1,6 @@
 import { businessDay } from "@/lib/business-day";
-import { type InvoicePreview, validDraft, validIsoDate } from "./invoice-preview-model";
-import type { BusinessCustomer } from "./customer-preview-model";
+import { type InvoicePreview, validDraft, validIsoDate } from "./invoice-draft";
+import type { BusinessCustomer } from "./business-customer";
 
 export type InvoiceSchedule = {
   id: string;

@@ -5,7 +5,7 @@ import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { formatMoney } from "../business-format";
 import { dgiiOptionName } from "../receipt-fact-presentation";
 import { invoicingErrorText } from "./customer-validation";
-import { lineField } from "./invoice-preview-model";
+import { lineField } from "./invoice-draft";
 
 /** `unanswered`: no usable answer, so nobody knows what the server did. */
 export type Refusal = "fields" | "issuer" | "certificate" | "numbers" | "changed" | "sent" | "totals" | "conflict" | "file" | "stale" | "missing" | "access" | "off" | "other" | "unanswered";

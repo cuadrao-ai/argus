@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { invoiceForEditor, draftFromEditor, newInvoiceDraft } from "@/components/business-app/invoicing/invoice-editor-adapter";
-import { invoiceDraftErrors, invoiceKey, newLine } from "@/components/business-app/invoicing/invoice-preview-model";
+import { invoiceDraftErrors, invoiceKey, newLine } from "@/components/business-app/invoicing/invoice-draft";
 import { incompleteInvoice, invoiceId, readyInvoice } from "./fixtures/business-invoice-fixture";
 
 test("save/reload preserves draft decimal text, complete inputs and unknown fiscal choices", () => {

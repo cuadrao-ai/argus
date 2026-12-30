@@ -11,7 +11,7 @@ import { invoiceScope, savedCustomer, savedInvoice } from "./business-invoice-fi
 import { keepOwnListSearch } from "./own-list-search";
 import { translate, type TestLanguage } from "../support/i18n-instance";
 
-/** Clientes is one set of components on two screens: the sample and the one connected to the server. */
+/** Clientes is one set of components on two screens: the full invoicing shell (`sample`) and the one connected to the server. */
 export const SCREENS = ["sample", "connected"] as const;
 type Screen = typeof SCREENS[number];
 
