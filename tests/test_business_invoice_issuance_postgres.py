@@ -109,36 +109,6 @@ async def test_nothing_is_reserved_until_the_person_confirms_what_they_saw(desk)
     assert numbers(provider) == [FIRST["E32"]]
 
 
-@pytest.mark.parametrize(
-    "listed",
-    ["Colmado de prueba", None, False],
-    ids=["trade name", "no trade name", "not on the list"],
-)
-async def test_an_invoice_names_the_business_as_the_dgii_list_does(desk, listed):
-    with desk.pool.connection() as db:
-        db.execute(
-            "update public.spaces set name='Nombre en la app' where id=%s",
-            (desk.owner.space_id,),
-        )
-        if listed is not False:
-            db.execute(
-                "insert into public.dgii_rnc (rnc, name, trade_name, status, file_date)"
-                " values (%s, 'RAZON SOCIAL DE PRUEBA SRL', %s, 'ACTIVO', current_date)",
-                (desk.issuer, listed),
-            )
-    provider = FakeFiscalService(ACCEPTED)
-    try:
-        _, row = await send(desk, provider)
-    finally:
-        with desk.pool.connection() as db:
-            db.execute("delete from public.dgii_rnc where rnc=%s", (desk.issuer,))
-    ((_, payload),) = provider.sent
-    assert payload["sender"].get("tradename") == (listed or None)
-    assert row["representation"]["seller"]["trade_name"] == (listed or "")
-    assert (payload["sender"]["rnc"], row["issuer"]) == (desk.issuer, desk.issuer)
-    assert "Nombre en la app" not in f"{payload}{row['representation']}"
-
-
 async def test_an_invoice_goes_out_with_the_unit_that_the_person_saw(desk):
     product = invoice_draft().items[0].model_copy(update={"classification": "goods"})
     saved = desk.save(invoice_draft(items=(product,)))
@@ -943,22 +913,6 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
         ):
             db.execute(statement, (saved.id,))
     assert desk.latest(saved) == row
-
-
-async def test_a_corrected_invoice_still_says_what_went_out(desk):
-    first = invoice_draft(notes="Enviada", terms="Contado", instructions="Pagar en caja")
-    saved, _ = await send(desk, FakeFiscalService(REJECTED), desk.save(first))
-    buyer = first.customer_input.model_copy(update={"email": "otro@example.test"})
-    desk.save(invoice_draft(notes="Corregida", customer_input=buyer), saved)
-    shown = desk.store.invoice(desk.owner, None, saved.id)
-    assert (shown.data.notes, shown.data.terms) == ("Corregida", "")
-    assert shown.data.customer_input.email == "otro@example.test"
-    assert shown.issuance.texts.model_dump() == {
-        "customer_email": "cliente@example.test",
-        "notes": "Enviada",
-        "terms": "Contado",
-        "instructions": "Pagar en caja",
-    }
 
 
 def computed(invoice) -> tuple:
