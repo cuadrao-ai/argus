@@ -4769,8 +4769,10 @@ accept path recorded.
   `CUADRAO_BUSINESS_INVOICING_ENABLED` is on (default off) and the fiscal
   provider is wired in this process (the four settings of "Sending an invoice"), so
   a missing credential offers nothing rather than a broken screen. The same
-  function refuses every `/business/customers` and `/business/invoices` route
-  with 404 `business_invoicing_unavailable`. While it is false the web shows
+  function refuses every `/business/customers` route, and the list, read, save
+  and amounts routes of `/business/invoices`, with 404
+  `business_invoicing_unavailable`. The routes of "Sending an invoice" answer as
+  that section says. While it is false the web shows
   no Facturación entry point (sidebar, Inicio, search, Negocio, the top bar's
   heading) and a `?view=invoicing` link lands on Inicio. The web keeps no
   switch of its own.
