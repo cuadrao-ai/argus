@@ -9,6 +9,8 @@ const sent = (state: string, stage: Invoice["stage"]) => ({ stage, operation: nu
 test.each([
   ["2026-10-27T12:00:00Z", "business.invoicing.draft_reference|Oct 27, 2026"],
   ["2026-10-28T12:00:00Z", "business.invoicing.draft_reference|Oct 28, 2026"],
+  ["2026-10-28T01:30:00Z", "business.invoicing.draft_reference|Oct 27, 2026"],
+  ["2026-10-28T04:00:00Z", "business.invoicing.draft_reference|Oct 28, 2026"],
   ["not a date", "business.invoicing.draft_reference_undated"],
 ])("a draft saved at %s is named «%s»", (created_at, name) => {
   expect(draftReference({ created_at }, t, "en")).toBe(name);

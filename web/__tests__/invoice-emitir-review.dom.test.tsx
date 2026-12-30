@@ -24,12 +24,12 @@ test("an Editor issues with one tap on the screen that shows what goes out, in f
   assert.deepEqual(page.foot(), ["Más", "Descargar factura"]);
 });
 
-test("the copy has the name of the Business that the server printed, on Revisar and in the open invoice, and a draft has the name of today", async () => {
+test("the copy has the name of the Business that the server printed, on Revisar and in the open invoice, and no sheet has the name that the app has", async () => {
   const page = await mount(), review = held();
   page.on("review", () => review.answer);
   const names = () => ["Negocio sintético", "Colmado Sintético"].map(name => page.documentText().includes(name));
   await page.openRow();
-  assert.deepEqual(names(), [true, false], "a draft has no copy yet");
+  assert.deepEqual(names(), [false, false], "nobody knows the Business while the server checks");
   review.release(undefined); await page.settle();
   assert.deepEqual(names(), [false, true], "Revisar shows the name that goes out");
   await page.emitir();

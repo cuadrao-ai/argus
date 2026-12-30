@@ -121,7 +121,7 @@ test("the printed copy carries all that the paper shows, and its verification on
 });
 test("an answer from before the units, the tax lines and the verification still opens", async () => {
   const before = {
-    document_type: "E32", number: "E320000000001", issued_on: "2026-12-25", due_on: null, payment_type: "cash", income_type: 1,
+    document_type: "E32", currency: "DOP", number: "E320000000001", issued_on: "2026-12-25", due_on: null, payment_type: "cash", income_type: 1,
     seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético" }, buyer: { name: "Taller sintético", tax_id: "", address: "" },
     lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", net: "1500.00" }], totals: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" },
   };
@@ -138,7 +138,7 @@ test("an answer from before the units, the tax lines and the verification still 
 });
 test("the Business of an invoice that is not sent yet is read from the setup, as far as it is complete", async () => {
   const profile = { ...serverCopy().seller, legal_name: "", province_name: "", municipality_name: "" };
-  const calls = serve(() => Response.json({ profile, issuer_ready: false, email_configured: true, certificate: null, ranges: [], provider_ready: true, permissions: { configure: false, issue: false }, dispatch_available: false }));
+  const calls = serve(() => Response.json({ profile, certificate: null, ranges: [], provider_ready: true, permissions: { configure: false, issue: false } }));
   expect(await getInvoiceIssuer(invoiceScope)).toMatchObject({ rnc: "131000001", legal_name: "", trade_name: "Colmado Sintético", address: "Calle Uno 1" });
   expect(calls.map(call => [call.method, call.path, call.headers.get("X-Business-Grant")])).toEqual([["GET", "/business/invoices/setup", invoiceScope.grantId]]);
 });

@@ -164,11 +164,11 @@ test("a phone asks for the Business once, where Revisar has no copy of the serve
   assert.deepEqual([page.heading(), asked()], ["Tu factura está lista", 1]);
 });
 
-test("the paper keeps the name that the app has when the Business does not come", async () => {
+test("the paper has a dash for the Business that does not come, never the name that the app has", async () => {
   const page = await mount({ record: sentInvoice() });
   page.on("setup", lost);
   await page.editDraft();
-  assert.deepEqual([page.documentText().includes("Negocio sintético"), page.editorOpen(), document.querySelector('[role="alert"]') === null], [true, true, true]);
+  assert.deepEqual([document.querySelector('[data-testid="invoice-paper"] header strong')?.textContent, page.documentText().includes("Negocio sintético"), page.editorOpen(), document.querySelector('[role="alert"]') === null], ["-", false, true, true]);
 });
 
 for (const [what, answer] of [["never comes", () => held().answer], ["fails", lost]] as const) test(`the form takes typing and goes on to Revisar while the answer about the Business ${what}`, async () => {

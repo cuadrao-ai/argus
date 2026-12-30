@@ -376,7 +376,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       : <CustomerTray key={customerPanel.id} customer={customerForEditor(customerPanel)} editing={customerPanel.editing} onEditing={editing => { customerWork.setDirty(false); openCustomer({ ...customerPanel, editing }); }} onDirty={customerWork.setDirty} onSave={saveCustomer} onStatus={next => submitCustomer(customerPanel.data, next === "archived")} onClose={closeCustomer} connection={customerConnection} />
       : null}
     {customerWork.question}
-    {shown ? <InvoiceRecordPanel key={shown.id} record={shown} business={business} issuer={issuer} may={capabilities} reads={reads} files={files} locked={blocked || busy}
+    {shown ? <InvoiceRecordPanel key={shown.id} record={shown} issuer={issuer} may={capabilities} reads={reads} files={files} locked={blocked || busy}
       notes={status || alreadySent ? <>{status}{alreadySent ? <p>{t("business.invoicing.already_sent")}</p> : null}</> : null}
       onClose={() => setSelected(null)} onEdit={() => { edit(shown); void reviewer.open(shown); }} /> : null}
   </section>;

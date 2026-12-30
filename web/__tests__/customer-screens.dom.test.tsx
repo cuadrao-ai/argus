@@ -301,6 +301,13 @@ test("the connected list offers only the columns the server fills, read with the
   assert.deepEqual([...document.querySelectorAll<HTMLElement>("[data-column-setting]")].map(node => node.dataset.columnSetting), ["customer", "last_invoice", "created"]);
 });
 
+test("a customer added at night shows the Dominican day, not the next one", async () => {
+  const page = await mount("connected", { server: fakeServer([{ ...customer(1), created_at: "2026-12-05T01:30:00Z" }]) });
+  await page.act(async () => document.querySelector<HTMLButtonElement>('[data-testid="transacciones-view-options"]')!.click());
+  await page.act(async () => document.querySelector<HTMLInputElement>('[data-column-setting="created"] input[type="checkbox"]')!.click());
+  assert.ok(page.rows()[0].textContent?.includes("4 Dic 2026"), page.rows()[0].textContent ?? "");
+});
+
 test("an empty customer list shows one way to add and no count of nothing", async () => {
   const page = await mount("connected", { server: fakeServer([]) });
   assert.equal([...document.querySelectorAll("button")].filter(node => node.textContent?.trim() === "Agregar cliente").length, 1);

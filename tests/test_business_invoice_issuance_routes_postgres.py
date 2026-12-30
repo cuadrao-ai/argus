@@ -19,6 +19,7 @@ from argus.api.business_drafts import require_drafts
 from argus.api.routers import business_invoice_issuance as routes
 from argus.api.routers import business_invoices
 from argus.domain.business import ledger
+from argus.domain.business.authority import ActionError
 from argus.domain.business.invoicing.provider_client import (
     FiscalProvider,
     FiscalProviderError,
@@ -217,10 +218,16 @@ def test_the_product_mounts_every_route_and_setup_is_not_an_invoice(monkeypatch)
     assert first.endpoint is routes.read_setup
 
 
-def test_setup_says_what_is_missing_and_that_no_service_is_wired(client, desk):
+def test_setup_says_what_the_business_has_and_that_no_service_is_wired(client, desk):
     value = client.get("/business/invoices/setup").json()
-    assert (value["provider_ready"], value["dispatch_available"]) == (False, False)
-    assert value["issuer_ready"] and value["email_configured"]
+    assert set(value) == {
+        "profile",
+        "certificate",
+        "ranges",
+        "provider_ready",
+        "permissions",
+    }
+    assert value["provider_ready"] is False
     assert value["profile"]["rnc"] == desk.issuer
     assert value["certificate"] == {"expires_on": f"{ledger.today().year + 1}-12-31"}
     assert [(r["kind"], r["next_number"], r["remaining"]) for r in value["ranges"]] == [
@@ -228,27 +235,6 @@ def test_setup_says_what_is_missing_and_that_no_service_is_wired(client, desk):
         ("E32", FIRST["E32"], 50),
     ]
     assert desk.company not in str(value)
-
-
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "update public.business_invoice_setup set certificate_expires_on=current_date-2 where space_id=%s",
-        "update public.business_invoice_setup set certificate_claim=gen_random_uuid() where space_id=%s",
-        "delete from public.business_invoice_setup where space_id=%s",
-        "delete from argus_private.business_invoice_ranges where space_id=%s",
-        "update public.spaces set business_provided_details=business_provided_details-'email' where id=%s",
-        "update public.spaces set business_provided_details=business_provided_details-'address' where id=%s",
-        "update public.spaces set business_legal_name=null,business_legal_name_confirmed_at=null where id=%s",
-    ],
-)
-def test_ready_means_certificate_issuer_details_and_a_usable_range(client, desk, missing):
-    client.app.state.invoice_issuer = desk.service(FakeFiscalService())
-    ready = client.get("/business/invoices/setup").json()
-    assert ready["provider_ready"] and ready["dispatch_available"]
-    with desk.pool.connection() as db:
-        db.execute(missing, (desk.owner.space_id,))
-    assert not client.get("/business/invoices/setup").json()["dispatch_available"]
 
 
 @pytest.mark.parametrize(
@@ -266,7 +252,6 @@ def test_who_may_set_up_and_who_may_only_read(client, desk, role, configures, is
     client.context.actor_id = desk.role(role).actor_id
     value = client.get("/business/invoices/setup").json()
     assert value["permissions"] == {"configure": configures, "issue": issues}
-    assert value["dispatch_available"] is issues
     number = {"kind": "E32", "authorization_number": "nueva"}
     answers = (
         client.put("/business/invoices/setup", json={"branch": "Norte"}),
@@ -421,8 +406,13 @@ def test_an_upload_cut_off_by_a_restart_gives_way_after_its_time(
     _, response = upload(client, desk, desk.company)
     assert response.status_code == status, response.text
     assert ("invoice_certificate_pending" in response.text) is (status == 409)
-    ready = client.get("/business/invoices/setup").json()
-    assert ready["dispatch_available"] is (status == 200)
+    saved = desk.save()
+    if status == 200:
+        assert desk.reviewed(saved).digest
+        return
+    with pytest.raises(ActionError) as refusal:
+        desk.reviewed(saved)
+    assert refusal.value.code == "invoice_certificate_required"
 
 
 @pytest.mark.parametrize(

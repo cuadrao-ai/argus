@@ -19,6 +19,7 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceSetupWrite,
 )
 from argus.domain.business.ledger import today
+from argus.domain.business.rnc_registry import dgii_rnc_join
 from argus.domain.business.workspace import BusinessDetails
 from argus.domain.email_address import email_valid
 from argus.domain.idempotency import canonical_digest
@@ -30,14 +31,10 @@ from .store import InvoiceError
 
 class InvoiceSetup(Contract):
     profile: InvoiceIssuer
-    issuer_ready: bool
-    email_configured: bool
     certificate: InvoiceCertificate | None
     ranges: tuple[NumberRange, ...]
     provider_ready: bool
     permissions: InvoiceSetupPermissions
-    #: Every fact above holds, and this person may issue.
-    dispatch_available: bool
 
 
 def setup_row(db: Cursor, space_id: UUID, *, lock: bool = False) -> dict[str, Any]:
@@ -51,13 +48,14 @@ def setup_row(db: Cursor, space_id: UUID, *, lock: bool = False) -> dict[str, An
             (space_id,),
         )
     return db.execute(
-        "select s.name,s.country,s.business_rnc,s.business_tax_id_type,s.business_legal_name,"
+        "select s.country,s.business_rnc,s.business_legal_name,"
         " s.business_legal_name_confirmed_at,s.business_provided_details,"
         " f.branch,f.company_id,f.certificate_rnc,f.certificate_expires_on,f.certificate_claim,"
-        " f.certificate_create_rnc,"
+        " f.certificate_create_rnc,dgii.trade_name as dgii_trade_name,"
         " p.name as province_name,m.name as municipality_name"
         " from public.spaces s left join public.business_invoice_setup f on f.space_id=s.id"
-        " left join public.dominican_locations p on p.code=s.business_provided_details->>'province' and p.parent_code is null"
+        + dgii_rnc_join("s.business_rnc")
+        + " left join public.dominican_locations p on p.code=s.business_provided_details->>'province' and p.parent_code is null"
         " left join public.dominican_locations m on m.code=s.business_provided_details->>'municipality' and m.parent_code=p.code"
         " where s.id=%s",
         (space_id,),
@@ -88,12 +86,13 @@ def _details(row: dict[str, Any]) -> BusinessDetails:
 
 def issuer_view(row: dict[str, Any]) -> InvoiceIssuer:
     details = _details(row)
+    listed = row["dgii_trade_name"] or ""
     return InvoiceIssuer(
-        rnc=row["business_rnc"] if row["business_tax_id_type"] == "rnc" else "",
+        rnc=row["business_rnc"] or "",
         legal_name=row["business_legal_name"]
         if row["business_legal_name_confirmed_at"]
         else "",
-        trade_name=row["name"],
+        trade_name=listed if len(listed) <= NAME_LIMIT else "",
         branch=row["branch"] or "",
         address=details.address,
         province_code=details.province,
@@ -158,24 +157,14 @@ def setup_view(
     db: Cursor, auth: Authorization, row: dict[str, Any], *, provider_ready: bool
 ) -> InvoiceSetup:
     seller = issuer_view(row)
-    errors = _issuer_errors(row, seller)
-    allowed = permissions(auth)
-    ranges = (
-        list_ranges(db, auth.context.actor.space_id, seller.rnc) if seller.rnc else ()
-    )
     return InvoiceSetup(
         profile=seller,
-        issuer_ready=not errors,
-        email_configured="email" not in errors,
         certificate=certificate_on(row),
-        ranges=ranges,
+        ranges=list_ranges(db, auth.context.actor.space_id, seller.rnc)
+        if seller.rnc
+        else (),
         provider_ready=provider_ready,
-        permissions=allowed,
-        dispatch_available=provider_ready
-        and not errors
-        and certificate_usable(row)
-        and any(grant.next_number for grant in ranges)
-        and allowed.issue,
+        permissions=permissions(auth),
     )
 
 

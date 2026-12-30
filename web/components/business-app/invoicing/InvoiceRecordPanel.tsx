@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Download, FileCode2, Loader2, Share } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import { countedSend, editableStage, filesHere, type InvoiceIssuer, type InvoiceStage, type SavedInvoice, type SendState } from "@/lib/business-invoices-api";
+import { countedSend, filesHere, type InvoiceIssuer, type InvoiceStage, type SavedInvoice, type SendState } from "@/lib/business-invoices-api";
 import { supportEmail } from "@/lib/support-email";
 import DossierDocument from "../dossier/DossierDocument";
 import { StatusPill, type StatusChipTone } from "../foundation/StatusChip";
@@ -36,7 +36,6 @@ const SENDS: Partial<Record<SendState, string[]>> = { sending: ["business.invoic
 
 type Props = {
   record: SavedInvoice;
-  business: string;
   /** The Business as a draft prints it, when somebody knows it. */
   issuer: InvoiceIssuer | null;
   may: { prepare: boolean };
@@ -48,7 +47,7 @@ type Props = {
   onEdit: () => void;
 };
 /** One invoice beside the list: what happened to it, its sheet, and the one thing to do next. */
-export default function InvoiceRecordPanel({ record, business, issuer, may, reads, files, notes, locked, onClose, onEdit }: Props) {
+export default function InvoiceRecordPanel({ record, issuer, may, reads, files, notes, locked, onClose, onEdit }: Props) {
   const { word, t } = useInvoiceWords(), { isBelowDesktop: inSheet } = useResponsiveLayout(), say = (...keys: string[]) => keys.map(key => t(key)).join(" ");
   const said = useRef<HTMLElement | null>(null), hold = (node: HTMLElement | null) => { said.current = node; };
   const attempt = record.issuance, sent = countedSend(record), rejected = sent !== null && record.stage === "rejected", number = invoiceNumber(record);
@@ -69,10 +68,8 @@ export default function InvoiceRecordPanel({ record, business, issuer, may, read
     <MenuItem icon={FileCode2} label={t("business.invoicing.download_xml")} onSelect={() => files.download("xml")} />
   </Fragment>]} /> : null;
 
-  // While a send can count, the sheet is the copy that went out. A rejected invoice shows what is saved, which the person may have corrected.
-  const own = invoiceForEditor(record.data, record.id);
-  const paper = sent && !editableStage(record.stage) ? paperFromCopy(sent.representation, own)
-    : paperFromDraft(own, { business, seller: sent?.representation.seller ?? issuer, amounts: record, number });
+  const paper = sent ? paperFromCopy(sent.representation, { ...sent.texts, customer: { email: sent.texts.customer_email } })
+    : paperFromDraft(invoiceForEditor(record.data, record.id), { seller: issuer, amounts: record, number });
   const title = <>
     {word("invoice")}{number ? <span className="sr-only"> {number}</span> : null}
     <span ref={speaks ? undefined : hold} tabIndex={-1} role="status" className="ml-1.5 flex font-sans tracking-normal outline-none"><StageBadge stage={record.stage} /></span>
