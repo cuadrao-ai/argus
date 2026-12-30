@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
-import type { FiscalOperation, InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
+import type { InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
 import { invoiceId, invoicePage, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice, serverCopy, shown } from "./fixtures/business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
@@ -77,9 +77,6 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
   const reopen = async () => { await act(async () => root.unmount()); root = createRoot(host); await render(); };
   const openCustomer = async (name: string) => { const row = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="customers-view"] tbody button')].find(node => node.textContent?.includes(name)); assert.ok(row, `missing customer ${name}`); await act(async () => row.click()); };
   return { calls, click, fill, button, openCustomer, act, reopen, openRow, editDraft, customerRecords: () => createdCustomers, serverHas: (next: SavedInvoice) => { record = next; }, resolveDirectory: async () => { currentContext = { ...context, directoryStatus: "ready" }; await render(); }, release: () => releaseCreate?.(), signal: () => heldSignal, record: () => record, creates: () => creates, async close() { await act(async () => root.unmount()); host.remove(); globalThis.fetch = previousFetch; setChosenGrant(previousGrant); if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock; removeSessionStored("cuadrao:invoice_commands:v2"); } };
-}
-function preparedOperation(): FiscalOperation {
-  return { id: "60000000-0000-4000-8000-000000000006", invoice_id: invoiceId, invoice_revision_id: savedInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-saved-revision", kind: "E32", number: "E320000000001", payload_digest: "a".repeat(64), provider_id: null, state: { submission: "prepared", processing: "unreported", legal: "unreported", xml: "unreported", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
 }
 test("real editor Save draft saves a new draft with its starting choices and no customer creation", async () => {
   const page = await mount(); try {
@@ -494,12 +491,6 @@ test("a saved draft is named by its draft label and no UUID reaches the table, p
     await page.click("Back"); assert.equal(uuidText.test(document.body.textContent ?? ""), false, "a step");
     assert.ok(document.querySelector('[data-testid="invoice-paper"]')?.textContent?.includes("Draft"));
     assert.equal(uuidText.test(document.querySelector("button[data-row]")?.textContent ?? ""), false, "phone list");
-  } finally { await page.close(); }
-});
-test("a prepared invoice keeps its fiscal number as identity", async () => {
-  const page = await mount({ record: { ...savedInvoice(readyDraft()), field_errors: {}, operation: preparedOperation() } }); try {
-    assert.equal(document.querySelector("tbody tr td:first-child button")?.textContent, "E320000000001");
-    assert.equal(uuidText.test(document.body.textContent ?? ""), false);
   } finally { await page.close(); }
 });
 test("the connected first-use state offers the three setup cards as navigation only, with no readiness marks", async () => {

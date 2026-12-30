@@ -9,6 +9,6 @@ export function draftReference(record: Pick<ListedInvoice, "created_at">, t: TFu
   return t("business.invoicing.draft_reference", { date: formatDay(businessDay(instant), locale) });
 }
 /** The number of an invoice that went out; a draft has none. */
-export function invoiceNumber(record: Pick<ListedInvoice, "stage" | "operation" | "issuance">): string | null {
-  return (countedSend(record)?.number ?? record.operation?.number) || null;
+export function invoiceNumber(record: Pick<ListedInvoice, "stage" | "issuance">): string | null {
+  return countedSend(record)?.number || null;
 }

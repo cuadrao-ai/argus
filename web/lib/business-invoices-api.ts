@@ -25,10 +25,6 @@ export const invoiceDraftSchema = z.strictObject({
   delivery: z.strictObject({ to: text(emailAddress.max_length), cc: z.array(text(emailAddress.max_length)), message: text(limits.invoice.message) }),
   payment_type: z.enum(["cash", "credit", "free"]).nullable(), income_type: z.literal(INCOME_TYPES).nullable(), tax_inclusion: z.enum(["excluded", "included"]).nullable(),
 });
-export const operationSchema = z.object({
-  id: uuid, business_id: uuid, invoice_id: uuid.nullable(), invoice_revision_id: uuid.nullable(), case_id: z.string(), kind: z.enum(["E31", "E32"]), number: z.string(), payload_digest: z.string().regex(/^[a-f0-9]{64}$/), provider_id: z.string().nullable(),
-  state: z.object({ submission: z.enum(["prepared", "contacted", "unknown", "identified"]), processing: z.enum(["unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"]), legal: z.enum(["unreported", "ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS", "REJECTED"]), xml: z.enum(["unreported", "available", "unavailable", "retrieval_failed"]), pdf: z.enum(["unreported", "available", "unavailable", "retrieval_failed"]), delivery: z.literal("not_requested"), reconciliation: z.enum(["not_needed", "pending", "identity_missing", "exhausted", "conflict"]), diagnostics: z.array(z.string()), needs_review: z.boolean() }),
-});
 export const customerSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), data: customerInputSchema, archived: z.boolean(), created_at: z.string(), updated_at: z.string() });
 const amount = z.string().regex(/^\d+\.\d{2}$/);
 const totalsSchema = z.object({ subtotal: amount, discount: amount, tax: amount, total: amount });
@@ -51,13 +47,9 @@ const printedSchema = z.object({
 });
 /** What the row of an invoice shows. The server chooses each fact: what the DGII rejected, and otherwise the saved draft. */
 const rowSchema = z.object({ number: z.string().nullable(), customer_name: z.string(), issued_on: z.string(), due_on: z.string().nullable(), total: amount.nullable(), currency: recordsCurrencySchema });
-const listedInvoiceSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, stage: z.enum(["draft", "issued", "processing", "rejected", "uncertain"]), data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), row: rowSchema, amounts: totalsSchema.nullable(), operation: operationSchema.nullable(), issuance: attemptSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
+const listedInvoiceSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, stage: z.enum(["draft", "issued", "processing", "rejected", "uncertain"]), data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), row: rowSchema, amounts: totalsSchema.nullable(), issuance: attemptSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
 export const invoiceSchema = listedInvoiceSchema.extend({ ...draftAmountsSchema.shape, issuance: attemptSchema.extend({ representation: printedSchema, texts: z.object({ customer_email: z.string(), notes: z.string(), terms: z.string(), instructions: z.string() }), artifacts_ready: z.boolean(), authority_reason: z.object({ code: z.string(), message: z.string() }).nullable() }).nullable() });
 const reviewSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), representation: printedSchema });
-function invoiceIdentity<T extends ListedInvoice>(value: T): T {
-  if (value.operation && (value.operation.business_id !== value.business_id || value.operation.invoice_id !== value.id || value.operation.invoice_revision_id !== value.revision_id)) throw new InvoiceScopeChanged();
-  return value;
-}
 const pagination = { total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]) };
 const listedCustomerSchema = customerSchema.extend({ last_invoice: z.object({ number: z.string(), issued_on: z.string() }).nullable().default(null) });
 const customerPageSchema = z.object({ items: z.array(listedCustomerSchema), ...pagination });
@@ -74,7 +66,6 @@ export type DraftAmounts = z.infer<typeof draftAmountsSchema>;
 export type SavedCustomer = z.infer<typeof customerSchema>;
 export type ListedCustomer = z.infer<typeof listedCustomerSchema>;
 export type CustomerInput = z.infer<typeof customerInputSchema>;
-export type FiscalOperation = z.infer<typeof operationSchema>;
 export type InvoiceScope = Readonly<{ userId: string; businessId: string; grantId: string | null }>;
 export type InvoicePage = z.infer<typeof invoicePageSchema>;
 export type CustomerPage = z.infer<typeof customerPageSchema>;
@@ -83,7 +74,7 @@ export const customerWriteSchema = z.strictObject({ data: customerInputSchema, a
 export const invoiceWriteSchema = z.strictObject({ data: invoiceDraftSchema, expected_version: z.number().int().positive().nullable() });
 export type InvoiceWrite = z.infer<typeof invoiceWriteSchema>;
 export type CustomerWrite = z.infer<typeof customerWriteSchema>;
-/** The send that counts. The server says it with the stage: a draft has none, also when its last send did not go out. An invoice of the earlier flow has a stage and no send. */
+/** The send that counts. The server says it with the stage: a draft has none, also when its last send did not go out. */
 export function countedSend<Attempt>(invoice: { stage: InvoiceStage; issuance: Attempt | null }): Attempt | null {
   return invoice.stage === "draft" ? null : invoice.issuance;
 }
@@ -133,15 +124,15 @@ async function json<T>(scope: InvoiceScope, path: string, schema: z.ZodType<T>, 
 const queryString = (query: InvoiceQuery & { archived?: boolean }) => new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])).toString();
 export async function listInvoices(scope: InvoiceScope, query: InvoiceQuery, signal?: AbortSignal): Promise<InvoicePage> {
   const page = await json(scope, `/business/invoices?${queryString(query)}`, invoicePageSchema, { signal });
-  page.items.forEach(item => invoiceIdentity(scoped(scope, item))); return page;
+  page.items.forEach(item => scoped(scope, item)); return page;
 }
 export async function listCustomers(scope: InvoiceScope, query: Pick<InvoiceQuery, "page" | "page_size" | "search"> & { archived?: boolean }, signal?: AbortSignal): Promise<CustomerPage> {
   const page = await json(scope, `/business/customers?${queryString(query)}`, customerPageSchema, { signal });
   page.items.forEach(item => scoped(scope, item)); return page;
 }
-export async function getInvoice(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedInvoice> { return invoiceIdentity(scoped(scope, await json(scope, `/business/invoices/${idPath(id)}`, invoiceSchema, { signal }), id)); }
+export async function getInvoice(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedInvoice> { return scoped(scope, await json(scope, `/business/invoices/${idPath(id)}`, invoiceSchema, { signal }), id); }
 export async function saveInvoice(scope: InvoiceScope, id: string | null, key: string, body: InvoiceWrite, signal?: AbortSignal): Promise<SavedInvoice> {
-  return invoiceIdentity(scoped(scope, await json(scope, `/business/invoices${id ? `/${idPath(id)}` : ""}`, invoiceSchema, { method: id ? "PUT" : "POST", headers: { "Idempotency-Key": z.string().min(1).max(200).parse(key) }, body: JSON.stringify(invoiceWriteSchema.parse(body)), signal }), id));
+  return scoped(scope, await json(scope, `/business/invoices${id ? `/${idPath(id)}` : ""}`, invoiceSchema, { method: id ? "PUT" : "POST", headers: { "Idempotency-Key": z.string().min(1).max(200).parse(key) }, body: JSON.stringify(invoiceWriteSchema.parse(body)), signal }), id);
 }
 export async function getCustomer(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedCustomer> { return scoped(scope, await json(scope, `/business/customers/${idPath(id)}`, customerSchema, { signal }), id); }
 export async function saveCustomer(scope: InvoiceScope, id: string | null, key: string, body: CustomerWrite, signal?: AbortSignal): Promise<SavedCustomer> {
@@ -161,11 +152,11 @@ export async function reviewInvoice(scope: InvoiceScope, id: string, version: nu
 /** The outcome is `issuance.state`: a 202 can still be `not_sent`. `reference` is the id of the answer, for support. */
 export async function issueInvoice(scope: InvoiceScope, id: string, version: number, digest: string, signal?: AbortSignal): Promise<{ invoice: SavedInvoice; reference?: string }> {
   const body = JSON.stringify({ expected_version: expectedVersion(version), digest: reviewSchema.shape.digest.parse(digest) });
-  return request(scope, invoicePath(id, "issue"), { method: "POST", body, signal }, async response => ({ invoice: invoiceIdentity(scoped(scope, invoiceSchema.parse(await response.json()), id)), reference: serverRequestId(response, {}) }), 60_000);
+  return request(scope, invoicePath(id, "issue"), { method: "POST", body, signal }, async response => ({ invoice: scoped(scope, invoiceSchema.parse(await response.json()), id), reference: serverRequestId(response, {}) }), 60_000);
 }
 /** One read of the sent invoice's status. A failed read answers with the invoice unchanged. */
 export async function reconcileInvoice(scope: InvoiceScope, id: string, signal?: AbortSignal): Promise<SavedInvoice> {
-  return invoiceIdentity(scoped(scope, await json(scope, invoicePath(id, "reconcile"), invoiceSchema, { method: "POST", signal }), id));
+  return scoped(scope, await json(scope, invoicePath(id, "reconcile"), invoiceSchema, { method: "POST", signal }), id);
 }
 /** The Business as an invoice prints it, before the invoice has a copy of its own. */
 export async function getInvoiceIssuer(scope: InvoiceScope, signal?: AbortSignal): Promise<InvoiceIssuer> {
