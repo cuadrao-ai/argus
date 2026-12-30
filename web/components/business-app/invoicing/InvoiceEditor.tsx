@@ -63,7 +63,6 @@ export type ShellInvoiceEditor = {
   Paper: ComponentType<{ invoice: InvoicePreview; business: string; activeSection?: EditorStep }>;
   EmailPreview: ComponentType<{ invoice: InvoicePreview; business: string }>;
 };
-/** An editor has exactly one of the two. */
 type EditorSource = { connection: ConnectedInvoiceEditor; shell?: undefined } | { connection?: undefined; shell: ShellInvoiceEditor };
 
 /** `proceed` is the way out that waits for the save. */

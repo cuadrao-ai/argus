@@ -2,7 +2,6 @@ import { businessDay } from "@/lib/business-day";
 import { emailAddressValid } from "@/lib/email-address";
 import { lineBase, newLine, validDraft, validIsoDate, type InvoiceCorrection, type InvoiceFiscalStatus, type InvoiceItem, type InvoicePayment, type InvoicePreview } from "./invoice-draft";
 
-// What only the full invoicing shell runs: its own sums, its states and its made-up invoices. The connected screens take nothing from here.
 export type InvoiceFilter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "void";
 export function invoiceLineAmounts(item: InvoiceItem) {
   const base = lineBase(item);

@@ -6,7 +6,6 @@ import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-repo
 import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors, customerPath, letters, tooLong } from "./customer-validation";
 
-// The draft of an invoice and the rules of its fields. Nothing here comes from the full invoicing shell.
 export type InvoiceCurrency = RecordsCurrency;
 /** The id of a customer that is only in its invoice: Clientes has no copy. */
 export const ONLY_IN_INVOICE = "inline-customer";
@@ -89,7 +88,7 @@ export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>
   else if (quantityFits(quantity) && price && rate !== null && rate <= 10000 && discount > timesPrice(quantity, price)) errors.discount = "amount";
   return errors;
 }
-/** The subtotal and the discount of a line in cents, with its rate in hundredths. Null while one of its numbers is wrong. */
+/** The subtotal and the discount of a line in cents, with its rate in hundredths. Null when a number cannot be read or is out of range, or when the discount is more than the subtotal. */
 export function lineBase(item: InvoiceItem) {
   const qty = hundredths(item.quantity), price = hundredths(item.price), rate = hundredths(item.tax);
   const discount = hundredths(item.discount?.trim() || "0");

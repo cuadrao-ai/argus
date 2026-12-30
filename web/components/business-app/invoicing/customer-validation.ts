@@ -19,7 +19,7 @@ export function formatCustomerTaxId(value: string): string {
   return domesticTaxIdKind(value) ? formatRnc(value) : value;
 }
 
-/** A customer's number as a person reads it, with its kind: «RNC 1-31-79389-1». */
+/** A tax number as a person reads it, with its kind: «RNC 1-31-79389-1». */
 export function taxIdText(t: TFunction, value: string): string {
   const kind = domesticTaxIdKind(value);
   return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value;

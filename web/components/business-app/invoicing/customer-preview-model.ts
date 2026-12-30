@@ -3,7 +3,6 @@ import { customerErrors } from "./customer-validation";
 import type { InvoiceCurrency, InvoicePreview } from "./invoice-draft";
 import { invoiceSettlement } from "./invoice-preview-model";
 
-// What only the full invoicing shell runs for its customers: its saves, its made-up list and what each one was billed.
 export type CustomerCommand = { type: "save"; customer: BusinessCustomer } | { type: "status"; id: string; status: BusinessCustomer["status"] };
 
 export function customerReducer(customers: BusinessCustomer[], action: CustomerCommand): BusinessCustomer[] {

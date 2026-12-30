@@ -1,7 +1,7 @@
 import { formatCustomerTaxId } from "./customer-validation";
 import type { InvoiceCustomer } from "./invoice-draft";
 
-// A customer of Clientes as the screens hold it. Nothing here comes from the full invoicing shell.
+/** A customer of Clientes as the screens hold it. */
 export type BusinessCustomer = InvoiceCustomer & { status: "active" | "archived"; createdAt?: string; updatedAt?: string };
 
 export const blankCustomer = (id: string): BusinessCustomer => ({ id, name: "", email: "", phone: "", taxId: "", address: "", status: "active" });

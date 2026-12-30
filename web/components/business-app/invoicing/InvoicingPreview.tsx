@@ -47,7 +47,6 @@ const sessionInvoices = new Map<string, { invoices: InvoicePreview[]; customers:
 const subscribeLocation = (notify: () => void) => { window.addEventListener("popstate", notify); return () => window.removeEventListener("popstate", notify); };
 const locationSnapshot = () => new URLSearchParams(window.location.search).get("invoicePreview") ?? "";
 const serverLocation = () => "";
-/** The editor of the full invoicing shell adds up with the shell's own sums and shows the shell's own papers. */
 const EDITOR_SHELL: ShellInvoiceEditor = {
   lineNet: item => { const amounts = invoiceLineAmounts(item); return amounts && amounts.subtotal - amounts.discount; },
   total: invoice => invoiceAmounts(invoice)?.total ?? null,

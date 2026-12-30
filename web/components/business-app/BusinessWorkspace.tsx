@@ -163,7 +163,7 @@ export type BusinessDirectoryStatus = "loading" | "ready" | "failed";
 
 /**
  * What Facturación is here. The server's workspace answer decides (`available` or `unavailable`); `null` until it
- * answers, when no entry point shows. `sample` is the design sample, asked for with `?invoicePreview` in development
+ * answers, when no entry point shows. `sample` is the full invoicing shell, asked for with `?invoicePreview` in development
  * with mock auth only.
  */
 export type InvoicingState = "available" | "unavailable" | "sample" | null;
