@@ -1644,6 +1644,23 @@ on another server connection.
   `tests/test_business_one_read_postgres.py` proves the answers stay the same,
   and `tests/test_business_one_snapshot_postgres.py` runs each read on a pool
   of one connection.
+- **Closed receipts by their head.** The inbox list, the counts and the
+  Bandeja days read the receipts with `BusinessService.open_receipts`. One
+  statement reads a head of every upload. A receipt that its one linked draft
+  closed is not read further: its status, deleted mark and place in the
+  counts come from that head, through the same owners that a whole receipt
+  uses (`_closed_views` in `src/argus/api/business_drafts.py`). Every other
+  receipt is read whole. `_closed_head` in
+  `src/argus/domain/business/receipts.py` is the one owner of the rule: a
+  receipt is read whole when it does not link exactly one closed draft, when
+  it is not a live upload with a stored draft, when its draft is joined into
+  another record, or when a legacy review reads its draft. A reader that
+  needs a fact that a head does not hold adds a condition there and never
+  reads a head as a receipt. The whole list (`view=all`), the overview and
+  one receipt read every receipt whole.
+  `tests/business/test_receipt_heads.py` holds the rule, and
+  `tests/test_business_open_receipts_postgres.py` proves that each read
+  answers as it does from whole receipts (#3098).
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only
   transaction that sets its own statement timeout, because the pooler drops a

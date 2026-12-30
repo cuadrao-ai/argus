@@ -27,6 +27,7 @@ import yaml
 from argus.api import whatsapp as whatsapp_api
 from argus.api.business_schemas import CONSENT_VERSIONS
 from argus.api.documents import documents_service
+from argus.domain.business.receipts import CLOSED
 from argus.domain.connection_budget import budget_for
 from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents import objects
@@ -41,6 +42,7 @@ from tests import test_financial_accounts_postgres as shared
 from tests.business.receipt_stub import receipt_details
 from tests.business_accept_support import accepting
 from tests.business_list_mix import SCALING_KINDS, _dossier, _read, seed, stubbed
+from tests.business_list_old_path import whole_receipts
 from tests.business_statement_scaling import PURCHASES, SCREEN_READS
 from tests.document_reads_support import leave_reads_waiting, take
 from tests.ingestion import whatsapp_support as wa
@@ -240,23 +242,24 @@ LIMITS = {
     )
     for name in names
 }
+#: The reads that take a closed receipt by its head alone. The export preview
+#: does too: it names its files to the minute, so two of its answers may differ.
+BY_HEAD = (
+    "GET /business/receipts inbox",
+    "GET /business/receipt-activity",
+    "GET /business/month-close",
+)
 #: The seed whose bytes ``OVER_LIMIT`` records.
 RECORDED_AT = "100"
 #: The calls over their limit, each with the wire bytes it is sent at
 #: ``RECORDED_AT`` receipts.
 OVER_LIMIT = {
     "GET /business/overview": 911_191,
-    "GET /business/receipts inbox": 652_293,
-    "POST /business/reports/export/preview": 895_932,
+    "POST /business/reports/export/preview": 601_591,
     "GET /business/workspace": 19_607,
-    "GET /business/month-close": 896_734,
     "GET /business/setup": 47_941,
-    "GET /business/receipt-activity": 652_097,
     "GET /business/search": 251_302,
-    "GET /business/receipts inbox, one receipt changed": 665_623,
-    "POST /business/drafts/{id}/approve": 794_573,
-    "POST /business/drafts/{id}/delete": 695_324,
-    "POST /business/drafts/{id}/restore": 710_672,
+    "POST /business/drafts/{id}/approve": 489_765,
     "PATCH /business/fiscal-profile, first RNC": 49_952,
 }
 #: How far over its recorded bytes a named call may be sent. Two runs of one
@@ -429,6 +432,8 @@ class Walk:
         #: What the Business held when each row was counted, row by row.
         self.held: list[Held] = []
         self.failures: list[str] = []
+        #: The closed receipts as the whole list last showed them, by id.
+        self.closed: dict[str, dict] | None = None
 
     def counted(self) -> None:
         """Each row measured since the last count is held to what the
@@ -475,7 +480,39 @@ class Walk:
             self.failures.append(f"{name}: {answer.status_code} {answer.text[:300]}")
         if app > read.statements:
             self.failures.append(f"{name}: the app sent {app}, the hop saw {read.statements}")
+        if method != "GET":
+            self.agreed(name, receipt=path.startswith(("/business/drafts/", "/business/receipts")))
         return answer
+
+    def agreed(self, after: str, *, receipt: bool = True) -> None:
+        """After a write, each read of ``BY_HEAD`` answers as when every
+        receipt is read whole. After a write to a ``receipt``, no receipt that
+        was closed before it and is closed after it has changed."""
+
+        client, owner = self.rig.client, self.rig.alice.headers
+
+        def answers() -> dict[str, Any]:
+            return {
+                name: client.request(method, f"{API}{path}", headers=owner, **kwargs).json()
+                for name, method, path, kwargs in READS
+                if name in BY_HEAD
+            }
+
+        from_heads = answers()
+        with whole_receipts():
+            whole = answers()
+        self.failures += [
+            f"after {after}: {name} by heads differs from whole receipts"
+            for name in BY_HEAD
+            if from_heads[name] != whole[name]
+        ]
+        listed = client.get(f"{API}/business/receipts", params={"view": "all"}, headers=owner)
+        closed = {row["id"]: row for row in listed.json()["items"] if row["status"] in CLOSED}
+        before = self.closed if receipt and self.closed is not None else closed
+        changed = sorted(key for key in closed.keys() & before.keys() if closed[key] != before[key])
+        if changed:
+            self.failures.append(f"after {after}: closed receipts changed: {changed}")
+        self.closed = closed
 
     @contextmanager
     def work(self, name: str, note: str = "") -> Iterator[None]:
@@ -626,6 +663,7 @@ def upload_and_read(walk: Walk) -> None:
         with walk.work("worker: one uploaded receipt read and built", PULL_NOT_COUNTED):
             outcome = asyncio.run(run_attempt(worker, receipt, attempt))
     assert outcome == "prepared", outcome
+    walk.agreed("worker: one uploaded receipt read and built")
 
 
 def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
@@ -673,6 +711,7 @@ def whatsapp_arrival(walk: Walk, request: pytest.FixtureRequest) -> None:
     with walk.work("worker: one WhatsApp photo read and landed", note):
         outcome = asyncio.run(run_attempt(service, source, attempt))
     assert outcome == "prepared", outcome
+    walk.agreed("worker: one WhatsApp photo read and landed")
 
 
 def test_the_meter_counts_what_the_database_sends(meter: MeteredDatabase) -> None:

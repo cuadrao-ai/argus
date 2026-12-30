@@ -46,7 +46,7 @@ from argus.domain.business.rnc_registry import (
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.models import several_receipts
 from argus.domain.ingestion.email_intake.store import email_draft_standings
-from argus.domain.ingestion.reconcile.model import ImportEvent
+from argus.domain.ingestion.reconcile.model import ImportEvent, ListedDocument
 
 
 class AttachmentRead(NamedTuple):
@@ -289,7 +289,7 @@ def draft_standings(
     live_siblings: bool = False,
     arrivals: Mapping[UUID, DraftArrival] | None = None,
     pending: Mapping[str, tuple[str, ...]] | None = None,
-    every: Iterable[ImportEvent] | None = None,
+    every: Iterable[ListedDocument] | None = None,
 ) -> dict[str, DraftStanding]:
     """The standing of each open Business draft, by id. ``every`` as
     ``same_comprobante`` takes it."""
@@ -365,10 +365,11 @@ def linked_standings(
     tx: ActionTransaction,
     drafts: Mapping[str, list[dict[str, Any]]],
     events: Mapping[str, ImportEvent] | None = None,
+    unread: Iterable[ListedDocument] = (),
 ) -> dict[str, DraftStanding]:
     """The standings of the open drafts these receipt rows link. Each carries
     its sender, which the join check reads. ``events`` as ``events_among``
-    takes them."""
+    takes them. ``unread``: the listed documents ``events`` leave out."""
 
     wanted = {
         str(row["id"])
@@ -392,15 +393,18 @@ def linked_standings(
         },
         # A draft linked after ``events`` were read is a document too.
         every=None if events is None else sorted(
-            {**events, **{event.id: event for event in found}}.values(),
-            key=lambda event: (event.created_at, event.id),
+            {
+                **{document.id: document for document in unread},
+                **{event.id: event.document for event in (*events.values(), *found)},
+            }.values(),
+            key=lambda document: (document.created_at, document.id),
         ),
     )
 
 
 def bandeja_draft_standings(
     tx: ActionTransaction, events: Iterable[ImportEvent], arrivals: Mapping[UUID, DraftArrival],
-    *, pending: Mapping[str, tuple[str, ...]], every: Iterable[ImportEvent] | None = None,
+    *, pending: Mapping[str, tuple[str, ...]], every: Iterable[ListedDocument] | None = None,
 ) -> dict[str, DraftStanding]:
     """The standing shown by Bandeja and by a parent listing its documents.
     ``every`` as ``draft_standings`` takes it."""

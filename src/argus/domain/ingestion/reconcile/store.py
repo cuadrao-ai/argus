@@ -30,7 +30,12 @@ class ImportTx(Protocol):
     def connection_observations(self, connection_id: str) -> list[Observation]: ...
     def event(self, event_id: str) -> ImportEvent: ...
     def nearby(self, start: date, end: date) -> list[ImportEvent]: ...
-    def events(self, states: tuple[str, ...]) -> list[ImportEvent]: ...
+    def events(
+        self, states: tuple[str, ...], without: Sequence[str] = ()
+    ) -> list[ImportEvent]:
+        """The listed events in ``states``, oldest first, but those of
+        ``without``."""
+
     def events_dated(self, states: tuple[str, ...], day: str) -> list[ImportEvent]:
         """The events in ``states`` whose Business draft stores ``day`` as its
         date, and the ones with no Business draft, whose date is in their
@@ -110,9 +115,13 @@ class _MemoryTx:
             if self._mine(e) and e.anchor_on is not None and start <= e.anchor_on <= end
         ]
 
-    def events(self, states: tuple[str, ...]) -> list[ImportEvent]:
+    def events(
+        self, states: tuple[str, ...], without: Sequence[str] = ()
+    ) -> list[ImportEvent]:
         found = [
-            e for e in self._s.events.values() if self._mine(e) and e.state in states
+            e
+            for e in self._s.events.values()
+            if self._mine(e) and e.state in states and e.id not in without
         ]
         return sorted(found, key=lambda e: (e.created_at, e.id))
 

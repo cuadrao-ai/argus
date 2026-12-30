@@ -138,15 +138,17 @@ class ReconciliationService(Recording):
         states: tuple[str, ...],
         scope: OwnerScope,
         connection_ids: Sequence[str] | None = None,
+        without: Sequence[str] = (),
     ) -> tuple[list[dict[str, Any]], list[ImportEvent]]:
         """``list`` as a receipt's review reads it: every event, or these
         documents', with no money context, which no receipt reads. Beside the
-        views, the stored events they were built from, oldest first."""
+        views, the stored events they were built from, oldest first.
+        ``without``: events of every event's read that are left out."""
 
         with self.store.reading(user_id, scope=scope) as tx:
             context = _ViewContext(tx.links(), {}, [])
             events = (
-                tx.events(states)
+                tx.events(states, without)
                 if connection_ids is None
                 else tx.receipt_events(states, connection_ids)
             )

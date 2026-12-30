@@ -26,7 +26,7 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.document_type import PURCHASE, SALE
 from argus.domain.business.fiscal_identity import document_identity
-from argus.domain.ingestion.reconcile.model import ImportEvent
+from argus.domain.ingestion.reconcile.model import ImportEvent, ListedDocument
 from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 
@@ -223,6 +223,20 @@ def comprobante_identity(facts: Mapping[str, Any]) -> tuple[str, ...] | None:
     return identity
 
 
+#: The stored facts of the event ``e`` that ``comprobante_identity`` reads, as
+#: stored and in their stored shape, and none of the rest.
+COMPROBANTE_FACTS_SQL = (
+    "jsonb_build_object("
+    "'kind',jsonb_build_object('value',e.resolution#>'{business,facts,kind,value}'),"
+    "'fiscal',jsonb_build_object("
+    + ",".join(
+        f"'{part}',jsonb_build_object('value',e.resolution#>'{{business,facts,fiscal,{part},value}}')"
+        for part in ("rnc", "ecf", "ncf")
+    )
+    + "))"
+)
+
+
 class Twin(NamedTuple):
     """Another document of the Business that is a draft's comprobante.
     ``recorded``: approval refuses the draft over it, because it is accepting
@@ -276,7 +290,7 @@ def _keeps_comprobante(state: str, deleted: Mapping[str, Any] | None) -> bool:
 def same_comprobante(
     tx,
     drafts: Mapping[str, Mapping[str, Any]],
-    every: Iterable[ImportEvent] | None = None,
+    every: Iterable[ListedDocument] | None = None,
 ) -> dict[str, tuple[Twin, ...]]:
     """For each draft, by id, the other documents of this Business that are
     its comprobante, oldest first: open, recorded, or deleted and still
@@ -296,13 +310,8 @@ def same_comprobante(
         _holding(tx, sorted({identity[-1] for identity in wanted}))
         if every is None
         else (
-            (
-                UUID(event.id),
-                event.state,
-                event.resolution.get("deleted"),
-                event.resolution.get("business", {}).get("facts"),
-            )
-            for event in every
+            (UUID(document.id), document.state, document.deleted, document.facts)
+            for document in every
         )
     )
     found: dict[str, tuple[Twin, ...]] = {}
@@ -319,7 +328,7 @@ def same_comprobante(
 
 
 def repeated_comprobantes(
-    tx, events: Iterable[ImportEvent], every: Iterable[ImportEvent] | None = None
+    tx, events: Iterable[ImportEvent], every: Iterable[ListedDocument] | None = None
 ) -> dict[UUID, tuple[Twin, ...]]:
     """For each draft, the other documents that are its comprobante, found
     among ``every`` as ``same_comprobante`` reads it. Only one can be approved,

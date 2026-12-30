@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal
@@ -85,6 +86,32 @@ class ImportEvent:
     created_at: datetime
     updated_at: datetime
     version: int
+
+    @property
+    def document(self) -> ListedDocument:
+        return ListedDocument(
+            self.id,
+            self.state,
+            self.created_at,
+            self.resolution.get("deleted"),
+            self.resolution.get("business", {}).get("facts"),
+        )
+
+
+@dataclass(frozen=True)
+class ListedDocument:
+    """What a listed event says of the comprobante it is. Nothing else of the
+    event can be asked of it, so a reader that holds only this never takes it
+    for the event."""
+
+    id: str
+    state: EventState
+    created_at: datetime
+    #: The event's stored deletion marker, when it has one.
+    deleted: Mapping[str, Any] | None
+    #: The event's stored Business facts that name its comprobante, when it
+    #: has any.
+    facts: Mapping[str, Any] | None
 
 
 @dataclass(frozen=True)
