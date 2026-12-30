@@ -164,14 +164,17 @@ class _PostgresTx:
             )
         ]
 
-    def events(self, states: tuple[str, ...]) -> list[ImportEvent]:
+    def events(
+        self, states: tuple[str, ...], without: Sequence[str] = ()
+    ) -> list[ImportEvent]:
         return [
             _event(r)
             for r in self._rows(
                 f"""select {_EVENT} from public.financial_import_events
                 where user_id = %s and state = any(%s) and {self._in_scope} and {listed_event()}
+                and id <> all(%s::uuid[])
                 order by created_at, id""",
-                (self._user, list(states), *self._scope_params),
+                (self._user, list(states), *self._scope_params, list(without)),
             )
         ]
 

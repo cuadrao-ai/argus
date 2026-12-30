@@ -19,7 +19,12 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 from argus.domain.business import reporting_file
-from argus.domain.business.actions.fiscal import Twin, same_comprobante
+from argus.domain.business.actions.fiscal import (
+    COMPROBANTE_FACTS_SQL,
+    Twin,
+    comprobante_identity,
+    same_comprobante,
+)
 from argus.domain.business.contracts.deletion import (
     PURGE_AFTER,
     DeletedDocument,
@@ -30,6 +35,7 @@ from argus.domain.business.service import BusinessService
 from argus.domain.business.transactions import transaction
 from argus.domain.ingestion.email_intake.store import email_connection_standing
 from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES
+from argus.domain.ingestion.reconcile.model import ListedDocument
 from psycopg.types.json import Jsonb
 
 from tests import test_business_actions_postgres as acting
@@ -84,18 +90,25 @@ class Standing(NamedTuple):
 
 class Writing(NamedTuple):
     """How a document writes a number, and whether that is the comprobante of
-    a purchase from ``listos.SUPPLIER`` with that number in the Business asked."""
+    a purchase from ``listos.SUPPLIER`` with that number in the Business asked.
+    ``same`` is None where ``comprobante_identity`` says so."""
 
     facts: Callable[[str], dict]
-    same: bool
+    same: bool | None
     here: bool = True
 
 
-def _facts(number: str, *, rnc: str = listos.SUPPLIER, kind: str = "expense") -> dict:
+def _facts(
+    number: str | None,
+    *,
+    rnc: str = listos.SUPPLIER,
+    kind: str = "expense",
+    under: str = "ncf",
+) -> dict:
     known = {"state": "known"}
     return {
         "kind": {**known, "value": kind},
-        "fiscal": {"rnc": {**known, "value": rnc}, "ncf": {**known, "value": number}},
+        "fiscal": {"rnc": {**known, "value": rnc}, under: {**known, "value": number}},
     }
 
 
@@ -129,6 +142,13 @@ WRITINGS = (
     Writing(lambda number: _facts(number, rnc=listos.OTHER_SUPPLIER), False),
     Writing(lambda number: _facts(number, kind="income"), False),
     Writing(_facts, False, here=False),
+    # No fiscal part, no number, an empty one, and a number and an RNC as a
+    # read may store them.
+    Writing(lambda number: {"kind": _facts(number)["kind"]}, None),
+    Writing(lambda number: _facts(None), None),
+    Writing(lambda number: _facts(""), None),
+    Writing(lambda number: _facts(f"  {number}  ", rnc=f" {listos.SUPPLIER} "), None),
+    Writing(lambda number: _facts(number.lower(), under="ecf"), None),
 )
 
 
@@ -163,16 +183,18 @@ def _hand_lacks(draft_id: str) -> Iterator[None]:
     """The rows a read of the whole Business hands down lack this draft, as
     when it was linked after they were read."""
 
-    loaded = BusinessService.stored_receipts
+    def lacking(loaded):  # noqa: ANN001, ANN202
+        def read(self, scope):  # noqa: ANN001, ANN202
+            receipts, rows = loaded(self, scope)
+            events = {key: event for key, event in rows.events.items() if key != draft_id}
+            assert len(events) < len(rows.events), draft_id
+            return receipts, replace(rows, events=events)
 
-    def lacking(self, scope):
-        receipts, rows = loaded(self, scope)
-        events = {key: event for key, event in rows.events.items() if key != draft_id}
-        assert len(events) < len(rows.events), draft_id
-        return receipts, replace(rows, events=events)
+        return read
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(BusinessService, "stored_receipts", lacking)
+        for name in ("stored_receipts", "open_receipts"):
+            patch.setattr(BusinessService, name, lacking(getattr(BusinessService, name)))
         yield
 
 
@@ -315,7 +337,12 @@ def test_handed_documents_are_the_comprobantes_the_database_finds(actions, faker
                 number = faker.unique.numerify("B01########")
                 asked = document(STANDINGS[0], _facts(number))
                 other = document(standing, writing.facts(number), writing.here)
-                if not (writing.same and writing.here):
+                same = writing.same
+                if same is None:
+                    same = comprobante_identity(writing.facts(number)) == (
+                        comprobante_identity(_facts(number))
+                    )
+                if not (same and writing.here):
                     continue
                 if standing.holds:
                     expected[asked] = (Twin(UUID(other), standing.state != "open"),)
@@ -336,6 +363,27 @@ def test_handed_documents_are_the_comprobantes_the_database_finds(actions, faker
         every = tx.imports.events(RECEIPT_EVENT_STATES)
         drafts = {event.id: event.resolution["business"]["facts"] for event in every}
         queried = same_comprobante(tx, drafts)
-        handed = same_comprobante(tx, drafts, every)
+        whole = [event.document for event in every]
+        # Each document as a read of the heads holds it.
+        narrow = [
+            ListedDocument(
+                str(row["id"]), row["state"], row["created_at"], row["deleted"], row["facts"]
+            )
+            for row in tx.rows(
+                "select e.id,e.state,e.created_at,e.resolution->'deleted' as deleted,"
+                f"{COMPROBANTE_FACTS_SQL} as facts from public.financial_import_events e"
+                " where e.owner_space_id=%s and e.id=any(%s::uuid[]) order by e.created_at,e.id",
+                (own, [event.id for event in every]),
+            )
+        ]
+        handed = same_comprobante(tx, drafts, whole)
+        from_heads = same_comprobante(tx, drafts, narrow)
+    assert [comprobante_identity(document.facts) for document in narrow] == [
+        comprobante_identity(document.facts) for document in whole
+    ]
+    assert [(document.id, document.state, document.deleted) for document in narrow] == [
+        (document.id, document.state, document.deleted) for document in whole
+    ]
     assert handed == queried
+    assert from_heads == queried
     assert queried == expected

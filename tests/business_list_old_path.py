@@ -3,9 +3,11 @@ were batched: one read of each receipt's connection, draft and read, one
 observations query per import event, one sender lookup per draft, the receipts
 read twice for the month close, the canonical activity read twice for the
 overview, every reader under a whole-Business read reading its own stored
-rows, and the receipts read before the transaction their summaries share.
+rows, the receipts read before the transaction their summaries share, and
+every closed receipt read whole.
 ``old_path`` swaps them in so a test compares both answers on the same data.
-``whole_reads`` swaps in only the list read that loaded every reading whole.
+``whole_reads`` swaps in only the list read that loaded every reading whole,
+and ``whole_receipts`` only the read of every closed receipt.
 Delete this module once that proof is no longer wanted."""
 
 from __future__ import annotations
@@ -223,10 +225,10 @@ def _overview_with_drafts(context, start, end) -> dict:  # noqa: ANN001
     return data
 
 
-def _summaries_and(context, also):  # noqa: ANN001, ANN202
+def _summaries_and(context, also, *, whole=True):  # noqa: ANN001, ANN202
     receipts, rows = context.service.stored_receipts(context.scope)
     with one_read(context.service.imports.store):
-        return business_drafts._summaries(context, receipts, rows, "all"), also()
+        return business_drafts._summaries(context, receipts, rows, "all"), [], also()
 
 
 def _whole_reads(self, *, user_id, connection_ids):  # noqa: ANN001, ANN202
@@ -260,15 +262,28 @@ def whole_reads():
 
 
 @contextmanager
+def whole_receipts():
+    """A read of the open receipts reads every receipt whole, the closed ones
+    too."""
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(BusinessService, "open_receipts", BusinessService.stored_receipts)
+        yield
+
+
+@contextmanager
 def each_reads_its_own():
     """A whole-Business read hands no stored rows down, so every reader under
     it reads its own."""
 
     loaded = BusinessService.stored_receipts
+
+    def alone(self, scope):  # noqa: ANN001, ANN202
+        return loaded(self, scope)[0], None
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            BusinessService, "stored_receipts", lambda self, scope: (loaded(self, scope)[0], None)
-        )
+        patch.setattr(BusinessService, "stored_receipts", alone)
+        patch.setattr(BusinessService, "open_receipts", alone)
         yield
 
 
@@ -279,9 +294,10 @@ def old_path():  # noqa: ANN201
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(ReconciliationService, "list", _imports_list)
         patch.setattr(BusinessService, "receipts", _receipts)
-        patch.setattr(
-            BusinessService, "stored_receipts", lambda self, scope: (_receipts(self, scope), None)
-        )
+        for read in ("stored_receipts", "open_receipts"):
+            patch.setattr(
+                BusinessService, read, lambda self, scope: (_receipts(self, scope), None)
+            )
         patch.setattr(BusinessService, "overview", _overview)
         patch.setattr(listos, "_with_senders", _with_senders)
         patch.setattr(business_receipt_activity, "bandeja_days", _bandeja_days)

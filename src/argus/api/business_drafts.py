@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -55,7 +55,13 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.people import named_deletion, people
 from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
-from argus.domain.business.receipts import Receipt, draft_row, record_title
+from argus.domain.business.receipts import (
+    Receipt,
+    ReceiptHead,
+    draft_row,
+    draft_status,
+    record_title,
+)
 from argus.domain.business.record_origin import (
     OriginUpload,
     UploadIntake,
@@ -769,19 +775,53 @@ def _receipt_views(
     detail: bool = False,
     list_only: bool = False,
     rows: ReceiptRows | None = None,
+    intake: UploadIntake | None = None,
 ) -> list[dict]:
     if not receipts:
         return []
     with one_read(context.service.imports.store):
         items = bridged(
-            context, *_origin_views(context, receipts, detail=detail), rows=rows
+            context,
+            *_origin_views(context, receipts, detail=detail, intake=intake),
+            rows=rows,
         )
+    return _kept(items, list_only=list_only)
+
+
+def _kept(items: list[dict], *, list_only: bool) -> list[dict]:
+    """The views a reader answers with: none whose purge is due, and in a list
+    neither a second part nor an original its documents replaced."""
+
     return [
         item for item in items
         if (not list_only or not item.get("_converted_parent"))
         and (not item.pop("_secondary_part", False) or not list_only)
         and not (item.get("deleted") and item["deleted"].expired())
     ]
+
+
+def _closed_views(heads: Iterable[ReceiptHead], intake: UploadIntake) -> list[dict]:
+    """Each closed receipt that was read by its head alone, as ``counts``
+    reads a receipt. Its status, deleted mark, activity and group come from
+    the owners that give them to the row of a receipt read whole."""
+
+    from argus.domain.business.bandeja_group import group_of
+    from argus.domain.business.receipt_activity import project_activity
+
+    views = []
+    for head in heads:
+        email = intake.emails.get(head.upload_id)
+        view = {
+            "id": head.upload_id,
+            "email_original": bool(email and email[1]),
+            "status": draft_status(head.draft.state),
+            "deleted": deletion(head.draft.state, {"deleted": head.draft.deleted}),
+            "_secondary_part": head.receipt_part,
+        }
+        view["activity"] = project_activity(view, completion=None, seen=None).wire()
+        view["bandeja_group"] = group_of(view, None)
+        views.append(view)
+    return _kept(views, list_only=True)
 
 
 def _one_receipt_view(context: BusinessContext, receipt: Receipt, *, detail: bool = False) -> dict:
@@ -798,10 +838,11 @@ def _origin_views(
     *,
     detail: bool,
     senders: bool = True,
+    intake: UploadIntake | None = None,
 ) -> tuple[list[dict], UploadIntake]:
     """Each receipt as its upload arrived, before a draft overlays it, and the
-    Business's arrivals it was read with. Without ``senders`` no origin names
-    who sent it."""
+    Business's arrivals it was read with: ``intake`` when the caller already
+    read them. Without ``senders`` no origin names who sent it."""
 
     from argus.api.email_intake import email_receipt_flags
 
@@ -809,7 +850,7 @@ def _origin_views(
     store = context.service.imports.store
     if isinstance(store, GrantImportStore):
         with reading(store.authority, store.context) as tx:
-            intake = UploadIntake.stored(tx)
+            intake = intake or UploadIntake.stored(tx)
             origins = record_origins(tx if senders else None, uploads, intake)
     else:
         intake = UploadIntake(
@@ -854,26 +895,42 @@ def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
 
 
 def _summaries(
-    context: BusinessContext, receipts: list[Receipt], rows: ReceiptRows | None, view: str
+    context: BusinessContext,
+    receipts: list[Receipt],
+    rows: ReceiptRows | None,
+    view: str,
+    intake: UploadIntake | None = None,
 ) -> list[dict]:
     from argus.domain.business.receipts import CLOSED
 
-    items = _receipt_views(context, receipts, list_only=True, rows=rows)
+    items = _receipt_views(context, receipts, list_only=True, rows=rows, intake=intake)
     if view == "inbox":
         items = [item for item in items if item["status"] not in CLOSED]
     return sorted(items, key=lambda row: row["received_at"], reverse=True)
 
 
 def summaries_and(
-    context: BusinessContext, also: Callable[[], Also]
-) -> tuple[list[dict], Also]:
-    """Every receipt's summary, and what ``also`` reads of the same Business
-    in the one read transaction the summaries are read in. ``also`` borrows
-    no connection of its own."""
+    context: BusinessContext, also: Callable[[], Also], *, whole: bool = True
+) -> tuple[list[dict], list[dict], Also]:
+    """Every receipt's summary, the closed receipts that have none, and what
+    ``also`` reads of the same Business in the one read transaction the
+    summaries are read in. ``also`` borrows no connection of its own. Unless
+    ``whole``, a receipt its one linked draft closed has no summary: it is
+    read by its head alone and is one of the closed receipts
+    (``_closed_views``)."""
 
-    with one_read(context.service.imports.store):
-        receipts, rows = context.service.stored_receipts(context.scope)
-        return _summaries(context, receipts, rows, "all"), also()
+    service = context.service
+    with one_read(service.imports.store) as tx:
+        receipts, rows = (
+            service.stored_receipts if whole else service.open_receipts
+        )(context.scope)
+        closed = rows.heads.closed if rows is not None and rows.heads is not None else ()
+        intake = UploadIntake.stored(tx) if closed else None
+        return (
+            _summaries(context, receipts, rows, "all", intake),
+            _closed_views(closed, intake) if intake is not None else [],
+            also(),
+        )
 
 
 def _listed_summaries(
@@ -906,7 +963,8 @@ def summaries_and_read_dates(
     from argus.domain.business.receipts import read_date
 
     with one_read(context.service.imports.store):
-        receipts, rows = context.service.stored_receipts(context.scope)
+        # The month close counts only what the Bandeja still lists.
+        receipts, rows = context.service.open_receipts(context.scope)
         dates = {
             receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
         }

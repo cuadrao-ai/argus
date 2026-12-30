@@ -557,10 +557,10 @@ def test_a_write_while_the_list_is_built_shows_on_the_next_check(
     step = getattr(owner, name)
     written: list[str] = []
 
-    def write_first(*args):  # noqa: ANN002, ANN202
+    def write_first(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         monkeypatch.setattr(owner, name, step)
         written.extend(_uploaded_meanwhile(web))
-        return step(*args)
+        return step(*args, **kwargs)
 
     monkeypatch.setattr(owner, name, write_first)
     first = Response()
@@ -571,6 +571,32 @@ def test_a_write_while_the_list_is_built_shows_on_the_next_check(
     shown = sent if isinstance(checked, Response) else checked
     assert {item["id"] for item in shown["items"]} == {cid, *written}
     assert ({item["id"] for item in sent["items"]} == {cid, *written}) == in_the_rows
+
+
+def test_a_receipt_that_closes_or_reopens_shows_on_the_next_inbox_check(actions):
+    service, context, cid, draft, web = deleting._ready(actions)
+    client = deleting._client(service, context)
+
+    def checked(held: str | None) -> tuple[dict, str]:
+        answer = Response()
+        page = list_receipts(_request(held), answer, "inbox", held, web)
+        assert not isinstance(page, Response), "the list answered no change"
+        return page, answer.headers["etag"]
+
+    page, held = checked(None)
+    for action, listed, deleted in (
+        (None, [cid], 0),
+        ("delete", [], 1),
+        ("restore", [cid], 0),
+    ):
+        if action:
+            assert deleting._act(client, draft, action).status_code == 200
+            page, held = checked(held)
+        assert [item["id"] for item in page["items"]] == listed, action
+        assert page["activity"]["pending_review_count"] == len(listed), action
+        assert page["activity"]["bandeja_eliminados_count"] == deleted, action
+        same = list_receipts(_request(held), Response(), "inbox", held, web)
+        assert isinstance(same, Response) and same.status_code == 304, action
 
 
 def test_the_statement_reads_only_the_tables_it_names():

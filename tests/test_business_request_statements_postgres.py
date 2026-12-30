@@ -41,7 +41,7 @@ CEILINGS = {
     "mark_seen": 40,
     "review": 60,
     "approve": 193,
-    "delete": 68,
+    "delete": 66,
     "upload": 58,
 }
 _ACCESS = re.compile(r"status=(\d+) duration_ms=(\d+) .* db_queries=(\d+)")

@@ -1117,7 +1117,8 @@ def list_receipts(
         stored = versions.stored_version(context)
         if stored and versions.unchanged(if_none_match, stored.version):
             return versions.not_modified(stored.version)
-        items, activity = receipts_now(context)
+        # The inbox lists no closed receipt, so it reads none of them whole.
+        items, activity = receipts_now(context, whole=view != "inbox")
         items = [item for item in items if listed(item)]
         if view == "inbox":
             items = [item for item in items if item["status"] not in CLOSED]

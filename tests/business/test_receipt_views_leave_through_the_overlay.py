@@ -2,8 +2,8 @@
 overlay in ``argus.api.business_drafts``. A module that reached
 ``receipt.summary``, ``receipt.detail``,
 ``service.updates``, ``service.overview``, ``service.inbox``,
-``service.receipts``, ``service.stored_receipts``, ``service.expenses`` or
-``service.expense`` on its own
+``service.receipts``, ``service.stored_receipts``, ``service.open_receipts``,
+``service.expenses`` or ``service.expense`` on its own
 would show a receipt's legacy state although a bridge draft is linked, which
 is what the inbox did on staging, or a saved expense with no receipt to open.
 
@@ -32,7 +32,16 @@ OVERLAY = SOURCE / "api" / "business_drafts.py"
 DEFINITIONS = SOURCE / "domain" / "business"
 VIEW_BUILDERS = frozenset({"summary", "detail"})
 SERVICE_READS = frozenset(
-    {"updates", "overview", "inbox", "receipts", "stored_receipts", "expenses", "expense"}
+    {
+        "updates",
+        "overview",
+        "inbox",
+        "receipts",
+        "stored_receipts",
+        "open_receipts",
+        "expenses",
+        "expense",
+    }
 )
 RECEIPT_READS = frozenset({"receipt", "receipts", "inbox"})
 SERVICE, RECEIPT = "service", "receipt"
@@ -220,6 +229,7 @@ def test_the_overlay_module_is_where_the_service_is_read():
     assert {
         "receipts",
         "stored_receipts",
+        "open_receipts",
         "updates",
         "overview",
         "expenses",

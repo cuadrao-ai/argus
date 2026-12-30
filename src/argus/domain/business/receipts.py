@@ -7,7 +7,7 @@ stores nothing.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, TypedDict
@@ -34,6 +34,7 @@ from argus.domain.ingestion.receipt_review import (
     ReceiptStatus,
     receipt_review,
 )
+from argus.domain.ingestion.reconcile.model import ListedDocument
 
 REVIEW_FIELDS = (
     "merchant",
@@ -329,6 +330,103 @@ _DRAFT_STATUS = {
 }
 
 
+def draft_status(state: str) -> ReceiptStatus:
+    """The status a draft in ``state`` gives its row before what its read
+    left. Only an open draft's read changes it."""
+
+    return _DRAFT_STATUS.get(state, "review_ready")
+
+
+def live_upload(source: str, status: str) -> bool:
+    """An upload that can be a receipt: a document nobody disconnected."""
+
+    return source == "statement" and status != "disconnected"
+
+
+@dataclass(frozen=True)
+class ReceiptHead:
+    """A receipt its one linked draft closed, as the heads read holds it. No
+    row of its upload, its read or its draft's event was read."""
+
+    upload_id: str
+    draft: ListedDocument
+    #: The upload is the second part of its receipt.
+    receipt_part: bool
+
+
+@dataclass(frozen=True)
+class ReceiptHeads:
+    """What one read of every upload's head says of a Business's receipts."""
+
+    #: The receipts read by their head alone.
+    closed: tuple[ReceiptHead, ...]
+    #: Every other receipt's upload: its rows are read whole.
+    whole: tuple[str, ...]
+    #: The uploads that are supporting files and nothing else.
+    supporting: frozenset[str]
+    #: The acting person's seen mark by upload.
+    seen: Mapping[str, str | None]
+    #: The drafts of ``closed`` that no upload of ``whole`` links.
+    unread: tuple[str, ...]
+
+    @classmethod
+    def of(cls, rows: Iterable[Mapping[str, Any]]) -> ReceiptHeads:
+        """From the heads read: one row for each draft an upload links, or
+        one with no draft."""
+
+        linked: dict[str, list[Mapping[str, Any]]] = {}
+        for row in rows:
+            linked.setdefault(row["upload_id"], []).append(row)
+        supporting = frozenset(
+            upload for upload, found in linked.items() if found[0]["supporting"]
+        )
+        closed = {
+            upload: head
+            for upload, found in linked.items()
+            if upload not in supporting and (head := _closed_head(found)) is not None
+        }
+        whole = tuple(
+            upload for upload in linked if upload not in closed and upload not in supporting
+        )
+        held = {row["draft_id"] for upload in whole for row in linked[upload]}
+        return cls(
+            tuple(closed.values()),
+            whole,
+            supporting,
+            {upload: found[0]["completion_cursor"] for upload, found in linked.items()},
+            tuple(sorted({head.draft.id for head in closed.values()} - held)),
+        )
+
+
+def _closed_head(linked: Sequence[Mapping[str, Any]]) -> ReceiptHead | None:
+    """The head of an upload its one linked draft closed. None when a rule
+    could read more of it than a head holds: it is not a live receipt with a
+    stored draft, it does not link one closed draft and no other, that draft
+    is not a listed event, or a legacy review reads it, as the event a file
+    observed or a possible duplicate an event names. Its rows are read whole
+    then."""
+
+    if len(linked) != 1:
+        return None
+    row = linked[0]
+    if (
+        not row["saved"]
+        or not live_upload(row["source"], row["status"])
+        or draft_status(row["state"]) not in CLOSED
+        or not row["listed"]
+        or row["observed"]
+        or row["named"]
+    ):
+        return None
+    return ReceiptHead(
+        row["upload_id"],
+        ListedDocument(
+            row["draft_id"], row["state"], row["created_at"], row["deleted"], row["facts"]
+        ),
+        bool(row["receipt_part"]),
+    )
+
+
 def draft_row(event, *, duplicate: bool, document_parent: bool = False) -> dict[str, Any]:  # noqa: ANN001
     """The status, attention and error code a draft gives the receipt row
     linked to it alone. The receipt list and the dossier both read the row
@@ -336,7 +434,7 @@ def draft_row(event, *, duplicate: bool, document_parent: bool = False) -> dict[
     an open draft says that before anything its read left."""
 
     row = {
-        "status": _DRAFT_STATUS.get(event.state, "review_ready"),
+        "status": draft_status(event.state),
         "attention": None,
         "error_code": None,
         **read_attention(event, document_parent=document_parent),

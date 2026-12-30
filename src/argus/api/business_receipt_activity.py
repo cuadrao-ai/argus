@@ -84,7 +84,7 @@ def project(
                     )
                 }
             else:
-                cursors = {
+                cursors = rows.heads.seen if rows.heads is not None else {
                     str(row["connection_id"]): row["completion_cursor"]
                     for row in tx.rows(
                         "select connection_id,completion_cursor from public.business_receipt_read_states"
@@ -126,7 +126,12 @@ def project(
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
-            standings = linked_standings(tx, drafts, events)
+            standings = linked_standings(
+                tx,
+                drafts,
+                events,
+                [head.draft for head in rows.heads.closed] if rows and rows.heads else (),
+            )
             result = _project(
                 views,
                 states,
@@ -364,28 +369,32 @@ def counts(
     }
 
 
-def receipts_now(context) -> tuple[list[dict], dict]:  # noqa: ANN001
+def receipts_now(context, *, whole: bool = True) -> tuple[list[dict], dict]:  # noqa: ANN001
     """Every receipt of the Business as it stands now, and ``counts`` over
-    them, from one read."""
+    them, from one read. ``whole`` as ``receipts_and`` takes it."""
 
-    views, found, _ = receipts_and(context, lambda: None)
+    views, found, _ = receipts_and(context, lambda: None, whole=whole)
     return views, found
 
 
-def receipts_and(context, also: Callable[[], Also]) -> tuple[list[dict], dict, Also]:  # noqa: ANN001
+def receipts_and(
+    context, also: Callable[[], Also], *, whole: bool = True  # noqa: ANN001
+) -> tuple[list[dict], dict, Also]:
     """``receipts_now`` and what ``also`` reads of the same Business, in the
-    one read transaction the receipts are read in."""
+    one read transaction the receipts are read in. Unless ``whole``, the
+    views leave out a receipt its one linked draft closed. The counts are
+    over every receipt either way."""
 
     from argus.api.business_drafts import summaries_and
 
-    views, (notes, more) = summaries_and(
-        context, lambda: (note_counts(context), also())
+    views, closed, (notes, more) = summaries_and(
+        context, lambda: (note_counts(context), also()), whole=whole
     )
-    return views, counts(context, views, notes), more
+    return views, counts(context, [*views, *closed], notes), more
 
 
 def counts_now(context) -> dict:  # noqa: ANN001
-    """The counts of the Business as it stands now: what the counts read,
-    the home overview and an action that has moved a row answer with."""
+    """The counts of the Business as it stands now: what the counts read
+    and an action that has moved a row answer with."""
 
-    return receipts_now(context)[1]
+    return receipts_now(context, whole=False)[1]

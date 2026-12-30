@@ -40,7 +40,7 @@ rig = statements.rig
 #: receipt-activity 43, receipt 39, workspace 14.
 CEILINGS = {
     "GET /business/overview": 42,
-    "GET /business/receipts inbox": 35,
+    "GET /business/receipts inbox": 34,
     "GET /business/receipts all": 35,
     "POST /business/reports/query": 23,
     "POST /business/reports/export/preview": 38,
@@ -49,7 +49,7 @@ CEILINGS = {
     "GET /business/captures": 7,
     "GET /business/month-close": 40,
     "GET /business/setup": 15,
-    "GET /business/receipt-activity": 34,
+    "GET /business/receipt-activity": 33,
     "GET /business/notifications": 3,
     "GET /business/receipts/{id}": 36,
     "GET /business/drafts/{id}/dossier": 47,
