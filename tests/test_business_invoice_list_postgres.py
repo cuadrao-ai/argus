@@ -47,7 +47,7 @@ async def test_every_state_has_one_stage():
 
 
 def listed(desk, **query):
-    return invoices(desk.store, desk.owner, None, Query(**query), issuance_available=True)
+    return invoices(desk.store, desk.owner, None, Query(**query))
 
 
 async def sent(desk, state, saved=None):
@@ -87,7 +87,6 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     (item,) = page.items
     assert (item.issuance.state, item.issuance.number) == (state, FIRST["E32"])
     assert page.stage_counts == {stage: 1} | ({"to_resolve": 1} if to_resolve else {})
-    assert page.query_version != before.query_version
     billed = [(row.currency, row.billed) for row in page.summaries]
     assert billed == ([("DOP", saved.amounts.total)] if stage == "issued" else [])
     assert listed(desk, stage=stage, search=FIRST["E32"]).total == 1
@@ -143,15 +142,17 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
 
 
 async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(desk):
-    """Its saved answer can be older than the facts that an invoice has now."""
+    """Its saved answer can be older than the facts that an invoice has now: it
+    lacks the newer ones and still holds one that no answer has any more."""
     key, body = uuid4().hex, InvoiceWrite(data=invoice_draft())
     saved = desk.store.save_invoice(desk.owner, None, None, body, key)
     with psycopg.connect(shared.DSN) as db:
         db.execute("set local session_replication_role=replica")
         db.execute(
             "update public.business_invoice_commands set result="
-            "(result-array['stage','taxable','exempt','tax_buckets'])"
-            "#-'{line_amounts,0,tax}' where command_key=%s",
+            "((result-array['stage','taxable','exempt','tax_buckets'])"
+            "#-'{line_amounts,0,tax}')||'{\"fiscal_blockers\":[]}'::jsonb"
+            " where command_key=%s",
             (key,),
         )
     assert desk.store.save_invoice(desk.owner, None, None, body, key) == saved

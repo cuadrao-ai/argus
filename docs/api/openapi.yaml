@@ -15671,12 +15671,6 @@ components:
           additionalProperties:
             type: string
           type: object
-        fiscal_blockers:
-          items:
-            type: string
-            const: foreign_currency_pending_rate
-          type: array
-          default: []
         amounts:
           anyOf:
           - $ref: '#/components/schemas/InvoiceAmounts'
@@ -16115,10 +16109,6 @@ components:
           items:
             $ref: '#/components/schemas/InvoiceSummary'
           type: array
-        query_version:
-          type: string
-        issuance_available:
-          type: boolean
       additionalProperties: false
       type: object
       required:
@@ -16128,8 +16118,6 @@ components:
       - page_size
       - stage_counts
       - summaries
-      - query_version
-      - issuance_available
     InvoicePrepare:
       properties:
         expected_version:
@@ -17010,12 +16998,6 @@ components:
           additionalProperties:
             type: string
           type: object
-        fiscal_blockers:
-          items:
-            type: string
-            const: foreign_currency_pending_rate
-          type: array
-          default: []
         amounts:
           anyOf:
           - $ref: '#/components/schemas/InvoiceAmounts'

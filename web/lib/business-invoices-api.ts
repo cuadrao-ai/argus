@@ -58,7 +58,7 @@ function invoiceIdentity<T extends ListedInvoice>(value: T): T {
 const pagination = { total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]) };
 const listedCustomerSchema = customerSchema.extend({ last_invoice: z.object({ number: z.string(), issued_on: text(10) }).nullable().default(null) });
 const customerPageSchema = z.object({ items: z.array(listedCustomerSchema), ...pagination });
-const invoicePageSchema = z.object({ items: z.array(listedInvoiceSchema), ...pagination, stage_counts: z.record(z.string(), z.number().int().nonnegative()), summaries: z.array(z.object({ currency: recordsCurrencySchema, billed: amount, collected: z.null(), outstanding: z.null() })), query_version: z.string() });
+const invoicePageSchema = z.object({ items: z.array(listedInvoiceSchema), ...pagination, stage_counts: z.record(z.string(), z.number().int().nonnegative()), summaries: z.array(z.object({ currency: recordsCurrencySchema, billed: amount, collected: z.null(), outstanding: z.null() })) });
 export type InvoiceDraft = z.infer<typeof invoiceDraftSchema>;
 export type SavedInvoice = z.infer<typeof invoiceSchema>;
 export type ListedInvoice = z.infer<typeof listedInvoiceSchema>;

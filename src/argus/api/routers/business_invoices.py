@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from argus.api.business_invoicing import issuance_available, require_invoicing
+from argus.api.business_invoicing import require_invoicing
 from argus.api.fiscal_operations import require_fiscal
 from argus.api.routers.business_customers import Context, Key, invoice_problem
 from argus.api.routers.business_drafts import _key
@@ -41,7 +41,6 @@ def list_invoices(
             _actor(context),
             context.grant_id,
             query,
-            issuance_available=issuance_available(request),
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None

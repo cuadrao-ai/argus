@@ -216,8 +216,6 @@ class ListedInvoice(Contract):
     stage: Stage
     data: InvoiceDraft
     field_errors: dict[str, str]
-    # Why issue is refused while the draft itself stays valid and saved.
-    fiscal_blockers: list[Literal["foreign_currency_pending_rate"]] = []
     amounts: InvoiceAmounts | None
     operation: FiscalOperation | None = None
     issuance: InvoiceAttempt | None = None
@@ -251,8 +249,6 @@ class InvoicePage(Contract):
     page_size: Literal[25, 50, 100]
     stage_counts: dict[str, int]
     summaries: tuple[InvoiceSummary, ...]
-    query_version: str
-    issuance_available: bool
 
 
 class CustomerPage(Contract):

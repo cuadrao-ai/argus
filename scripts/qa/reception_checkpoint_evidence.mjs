@@ -111,7 +111,7 @@ try {
           const response = await reports.request(request.url(), { method, headers: request.headers(), body: request.postData() ?? undefined });
           return route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
         }
-        if (path.endsWith("/invoices")) { assert.equal(method, "GET"); assert.equal(request.headers()["x-business-grant"], fixtureId(3001)); return json({ items: [], total: 0, page: 1, page_size: 25, stage_counts: { draft: 0, issued: 0, processing: 0, rejected: 0, uncertain: 0 }, summaries: [], query_version: "synthetic-query" }); }
+        if (path.endsWith("/invoices")) { assert.equal(method, "GET"); assert.equal(request.headers()["x-business-grant"], fixtureId(3001)); return json({ items: [], total: 0, page: 1, page_size: 25, stage_counts: { draft: 0, issued: 0, processing: 0, rejected: 0, uncertain: 0 }, summaries: [] }); }
         if (path.endsWith("/customers")) { assert.equal(method, "GET"); return json({ items: [], total: 0, page: 1, page_size: 25 }); }
         if (path.endsWith("/invitations")) return json([]);
         if (path.endsWith("/consent")) return route.fallback();

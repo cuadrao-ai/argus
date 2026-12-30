@@ -28,7 +28,7 @@ from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
 from .queries import CURRENT, STAGE
-from .validation import customer_to_save, draft_errors, fiscal_blockers
+from .validation import customer_to_save, draft_errors
 
 
 class InvoiceError(ActionError):
@@ -246,7 +246,6 @@ class Store:
             "stage": row["stage"],
             "data": data,
             "field_errors": draft_errors(data),
-            "fiscal_blockers": fiscal_blockers(data),
             "amounts": InvoiceAmounts.model_validate(row["amounts"])
             if row["amounts"]
             else None,
@@ -282,10 +281,11 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                # It is about a draft, and can be older than what a draft shows now.
+                # It is about a draft, and can be older than what an invoice answers now.
                 data = InvoiceDraft.model_validate(replay["data"])
+                kept = {k: v for k, v in replay.items() if k in Invoice.model_fields}
                 return Invoice.model_validate(
-                    {"stage": "draft", **replay, **_computed(data)}
+                    {"stage": "draft", **kept, **_computed(data)}
                 )
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)

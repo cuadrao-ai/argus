@@ -71,18 +71,13 @@ def test_reload_partial_draft_keeps_every_field_and_no_customer_side_effect(edit
     assert customers(editor, lane.owner, lane.grant, Query()).total == 0
 
 
-def test_dollar_draft_saves_reloads_and_shows_the_pending_rate_before_issue(
-    editor, lane, draft
-):
+def test_dollar_draft_saves_and_reloads_as_a_valid_draft(editor, lane, draft):
     dollar = draft.model_copy(update={"currency": "USD"})
     saved = create(editor, lane, dollar)
     reloaded = Store(lane.store.pool).invoice(lane.owner, lane.grant, saved.id)
     assert reloaded == saved
     assert reloaded.data == dollar
-    assert reloaded.fiscal_blockers == ["foreign_currency_pending_rate"]
     assert "currency" not in reloaded.field_errors
-    peso = create(editor, lane, draft)
-    assert peso.fiscal_blockers == []
 
 
 @pytest.mark.parametrize(
@@ -151,9 +146,7 @@ def test_read_snapshot_survives_concurrent_committed_save(
         )
     else:
         observed = (
-            invoices(
-                editor, lane.owner, lane.grant, Query(), issuance_available=False
-            ).items[0]
+            invoices(editor, lane.owner, lane.grant, Query()).items[0]
             if target == "operation_list"
             else editor.invoice(lane.owner, lane.grant, saved.id)
         )
@@ -396,16 +389,12 @@ async def test_query_counts_and_totals_share_filters_but_stage_counts_are_period
     await lane.service.submit(
         lane.owner, lane.grant, prepared.operation.id, prepared.operation.payload_digest
     )
-    page = invoices(
-        editor, lane.owner, lane.grant, Query(currency="DOP"), issuance_available=False
-    )
+    page = invoices(editor, lane.owner, lane.grant, Query(currency="DOP"))
     assert page.total == 1
     assert page.stage_counts == {"draft": 1, "issued": 1}
     assert page.summaries[0].billed == "35.40"
     assert page.summaries[0].outstanding is None
-    empty = invoices(
-        editor, lane.owner, lane.grant, Query(search="no match"), issuance_available=False
-    )
+    empty = invoices(editor, lane.owner, lane.grant, Query(search="no match"))
     assert empty.total == 0
     assert empty.stage_counts == page.stage_counts
 
@@ -426,9 +415,7 @@ def test_closed_business_denies_every_editor_boundary(editor, lane, draft):
     )
     calls = [
         lambda: editor.invoice(lane.owner, lane.grant, saved.id),
-        lambda: invoices(
-            editor, lane.owner, lane.grant, Query(), issuance_available=False
-        ),
+        lambda: invoices(editor, lane.owner, lane.grant, Query()),
         lambda: create(editor, lane, draft),
         lambda: prepare(editor, lane.service, lane.owner, lane.grant, saved.id, 1),
     ]
@@ -485,24 +472,11 @@ async def test_cancelled_saved_invoice_contact_cannot_be_repeated(editor, lane, 
     )
 
 
-def test_preparation_changes_query_version_and_foreign_customer_is_not_linkable(
-    editor, lane, draft, users
-):
+def test_foreign_customer_is_not_linkable(editor, lane, draft, users):
     from psycopg.types.json import Jsonb
 
     from tests.test_business_spaces_migration_postgres import space
 
-    saved = create(editor, lane, draft)
-    before = invoices(
-        editor, lane.owner, lane.grant, Query(), issuance_available=False
-    ).query_version
-    prepare(editor, lane.service, lane.owner, lane.grant, saved.id, 1)
-    assert (
-        invoices(
-            editor, lane.owner, lane.grant, Query(), issuance_available=False
-        ).query_version
-        != before
-    )
     with lane.store.pool.connection() as db:
         other_business = space(db, users["other"])
         other_customer = db.execute(
@@ -524,7 +498,7 @@ async def test_conflicting_legal_evidence_is_excluded_from_billed_summary(
         lane.owner, lane.grant, operation.id, operation.payload_digest
     )
     lane.store.record(operation.id, lane.provider.event("callback", legal="REJECTED"))
-    page = invoices(editor, lane.owner, lane.grant, Query(), issuance_available=False)
+    page = invoices(editor, lane.owner, lane.grant, Query())
     assert page.stage_counts == {"uncertain": 1, "to_resolve": 1}
     assert page.items[0].stage == "uncertain"
     assert page.summaries == ()

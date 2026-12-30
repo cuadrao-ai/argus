@@ -62,7 +62,7 @@ export function invoicePage(saved: readonly SavedInvoice[], stage = "all") {
   const counts: Record<string, number> = {};
   for (const record of saved) for (const held of TO_RESOLVE.includes(record.stage) ? [record.stage, "to_resolve"] : [record.stage]) counts[held] = (counts[held] ?? 0) + 1;
   const items = saved.filter(record => stage === "all" || (stage === "to_resolve" ? TO_RESOLVE.includes(record.stage) : record.stage === stage));
-  return { items, total: items.length, page: 1, page_size: 25 as const, stage_counts: counts, summaries: [], query_version: "synthetic" };
+  return { items, total: items.length, page: 1, page_size: 25 as const, stage_counts: counts, summaries: [] };
 }
 /** The same invoice as another one of the list, with what differs in its data. */
 export function another(record: SavedInvoice, n: number, data: Partial<InvoiceDraft> = {}): SavedInvoice {

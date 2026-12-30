@@ -73,8 +73,7 @@ _BASE = f"""
 with base as (
  select i.*,r.id as revision_id,r.data,r.amounts,{_NUMBER} as number,
    case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance,
-   {STAGE} as stage,
-   coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
+   {STAGE} as stage
  from {CURRENT}
  where i.space_id=%s
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
@@ -92,8 +91,6 @@ def invoices(
     actor: TrustedActor,
     grant: UUID | None,
     query: Query,
-    *,
-    issuance_available: bool,
 ) -> InvoicePage:
     start = query.date_from.isoformat() if query.date_from else None
     end = query.date_to.isoformat() if query.date_to else None
@@ -126,8 +123,7 @@ def invoices(
  coalesce((select jsonb_agg(s) from (
   select data->>'currency' as currency,to_char(sum((amounts->>'total')::numeric),'FM999999999999999999990.00') as billed
   from filtered where stage='issued' group by data->>'currency' order by data->>'currency'
- ) s),'[]'::jsonb) as summaries,
- coalesce((select md5(string_agg(id::text||':'||version::text||':'||coalesce(operation_id::text,'')||':'||evidence_version::text||':'||coalesce(issuance::text,''),',' order by id)) from base),md5('')) as query_version
+ ) s),'[]'::jsonb) as summaries
  """,
             args,
         ).fetchone()
@@ -143,7 +139,6 @@ def invoices(
             ),
             page=query.page,
             page_size=query.page_size,
-            issuance_available=issuance_available,
             **metadata,
         )
 

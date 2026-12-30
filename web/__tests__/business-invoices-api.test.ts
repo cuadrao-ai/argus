@@ -80,10 +80,9 @@ test("an invoice carries its stage and its last attempt, a sent one has its line
   serve(() => Response.json(sentInvoice("rejected")));
   expect((await getInvoice(invoiceScope, invoiceId)).line_amounts).toEqual([{ id: "line-1", net: "1500.00", total: "1770.00" }]);
   const { issuance, ...row } = sentInvoice("waiting");
-  serve(() => Response.json({ items: [{ ...row, line_amounts: undefined, issuance: { state: issuance!.state, number: issuance!.number, diagnostic: null } }], total: 1, page: 1, page_size: 25, stage_counts: { processing: 1 }, summaries: [], query_version: "v", issuance_available: true }));
+  serve(() => Response.json({ items: [{ ...row, line_amounts: undefined, issuance: { state: issuance!.state, number: issuance!.number, diagnostic: null } }], total: 1, page: 1, page_size: 25, stage_counts: { processing: 1 }, summaries: [] }));
   const page = await listInvoices(invoiceScope, { page: 1, page_size: 25, search: "" });
   expect([page.items[0].stage, page.items[0].issuance]).toEqual(["processing", { state: "waiting", number: "E320000000001", diagnostic: null }]);
-  expect("issuance_available" in page).toBe(false);
 });
 /** What a draft of one taxed line and one exempt line adds up to, as the server says it. */
 const draftAmounts = () => ({
