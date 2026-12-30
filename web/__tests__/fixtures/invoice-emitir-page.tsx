@@ -5,7 +5,7 @@ import type { BusinessContextValue, PanelGuard } from "@/components/business-app
 import type { BusinessPermission } from "@/lib/business-api";
 import type { InvoiceScope, SavedCustomer, SavedInvoice } from "@/lib/business-invoices-api";
 import type { Clock } from "@/components/business-app/invoicing/use-invoice-reads";
-import { invoicePage, invoiceScope, reviewDigest, savedCustomer, sentInvoice, serverCopy } from "./business-invoice-fixture";
+import { invoicePage, invoiceScope, reviewDigest, savedCustomer, sentInvoice, serverCopy, shown } from "./business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
 import { supportEmail } from "@/lib/support-email";
@@ -90,7 +90,10 @@ export async function mount(options: { record?: SavedInvoice | null; others?: Sa
     if (calls.length >= CALLS_OF_A_LOOP) throw new Error("the stand-in stopped answering");
     const count = calls.filter(call => call.route === route).length; calls.push({ route, method, query, body, cut: () => init?.signal?.aborted === true });
     const scripted = await script[route]?.(body, count, url.pathname), answer = scripted === undefined ? own[route](body, url.pathname, query) : scripted;
-    return answer instanceof Response ? answer : Response.json(answer, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
+    if (answer instanceof Response) return answer;
+    // Each invoice that the stand-in answers has the row of its own facts.
+    const served = typeof answer === "object" && answer !== null && "revision_id" in answer ? shown(answer as SavedInvoice) : answer;
+    return Response.json(served, { status: route === "issue" ? 202 : 200, headers: { "X-Request-Id": "synthetic-answer-0001" } });
   };
   const source = createFixtureBusinessDataSource(), reloads = { count: 0 }, opened: unknown[] = [];
   let guard: PanelGuard | null = null;

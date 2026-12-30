@@ -14,7 +14,7 @@ import { StageBadge } from "./InvoiceRecordPanel";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import InvoicingListHead from "./InvoicingListHead";
 import { invoicePieceShown } from "./invoice-hidden-pieces";
-import { draftReference, invoiceNumber } from "./invoice-reference";
+import { draftReference } from "./invoice-reference";
 import { focusLost, useRowFocus } from "./use-row-focus";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import styles from "./lists.module.css";
@@ -62,24 +62,25 @@ export default function InvoicesView({ page, counted, pending, query, onQuery, p
   });
   const list = useRowFocus(selectedId);
   const inCards = () => list.ref.current !== null && getComputedStyle(list.ref.current).getPropertyValue("--cards").trim() === "1";
-  const total = (record: ListedInvoice, inColumn = false) => record.amounts ? <InvoiceMoney amount={record.amounts.total} currency={record.data.currency} numberOnly={inColumn && record.data.currency === "DOP"} /> : "-";
+  // A row shows the facts that the server chose for it, and never reads the draft.
+  const total = ({ row }: ListedInvoice, inColumn = false) => row.total === null ? "-" : <InvoiceMoney amount={row.total} currency={row.currency} numberOnly={inColumn && row.currency === "DOP"} />;
   const row = (record: ListedInvoice) => {
-    const { data } = record, number = invoiceNumber(record), name = data.customer_input.name;
+    const { number, customer_name: name, issued_on: issued, due_on: due } = record.row;
     return <tr key={record.id} data-row={record.id} data-selected={selectedId === record.id} onClick={() => onSelect(record.id)}>
       <td><button type="button" aria-label={number ? undefined : draftReference(record, t, locale)} onClick={event => { event.stopPropagation(); onSelect(record.id); }}>{number ?? "-"}</button></td>
       <td title={name || undefined}>{name || "-"}</td>
-      <td><InvoiceDate date={data.issued_on} /></td>
-      <td>{data.payment_type === "credit" ? <InvoiceDate date={data.due_on} /> : "-"}</td>
+      <td><InvoiceDate date={issued} /></td>
+      <td>{due === null ? "-" : <InvoiceDate date={due} />}</td>
       <td className={styles.numeric}>{total(record, true)}</td>
       {invoicePieceShown("balance") ? <td className={styles.numeric}>-</td> : null}
       <td><StageBadge stage={record.stage} /></td>
     </tr>;
   };
   const card = (record: ListedInvoice) => <button key={record.id} data-row={record.id} type="button" className={styles.invoice} onClick={() => onSelect(record.id)}>
-    <strong>{record.data.customer_input.name || word("customer_placeholder")}</strong>
+    <strong>{record.row.customer_name || word("customer_placeholder")}</strong>
     <span className={styles.numeric}>{total(record)}</span>
     <span><StageBadge stage={record.stage} /></span>
-    <small><InvoiceDate date={record.data.issued_on} /></small>
+    <small><InvoiceDate date={record.row.issued_on} /></small>
   </button>;
   const first = create ? <>{setup}<WorkspaceEmptyState title={word("first_invoice")} description={word("first_invoice_help")} action={create} /></> : <WorkspaceEmptyState title={t("business.invoicing.empty")} />;
   const none = <WorkspaceEmptyState compact title={word("no_results")} description={word("no_results_help")} action={onClear ? <button type="button" className={quietButtonClass} onClick={onClear}>{word("clear_filters")}</button> : undefined} />;

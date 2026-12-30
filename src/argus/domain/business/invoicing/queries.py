@@ -70,6 +70,30 @@ CURRENT = f"""public.business_invoices i
  left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
    where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true"""
 
+# The columns of the current revision that an invoice answers from. Nobody edits a
+# draft while its send can count, so only a rejected send has a copy that differs.
+LISTED = f"""r.id as revision_id,r.data,r.amounts,{STAGE} as stage,{_NUMBER} as number,
+   case when f.state='rejected' then f.representation end as sent_copy"""
+
+
+def _shown(sent: str, saved: str) -> str:
+    return f"case when sent_copy is null then {saved} else sent_copy{sent} end"
+
+
+# Each fact that a row shows: what the DGII rejected, and otherwise the saved draft.
+_FACTS = {
+    "customer_name": _shown("->'buyer'->>'name'", "data->'customer_input'->>'name'"),
+    "issued_on": _shown("->>'issued_on'", "data->>'issued_on'"),
+    "due_on": _shown(
+        "->>'due_on'", "case when data->>'payment_type'='credit' then data->>'due_on' end"
+    ),
+    "total": _shown("->'totals'->>'total'", "amounts->>'total'"),
+    "currency": _shown("->>'currency'", "data->>'currency'"),
+}
+ROW = "jsonb_build_object('number',number,{})".format(
+    ",".join(f"'{name}',{fact}" for name, fact in _FACTS.items())
+)
+
 
 def _has_text(text: str) -> str:
     """SQL that is true when ``text`` has the search, its one value. Search owns
@@ -84,7 +108,7 @@ def _text_or_number(search: str) -> tuple[str, tuple[str, ...]]:
 
     if not search.strip():
         return "", ()
-    text = _has_text("concat_ws(' ',data->'customer_input'->>'name',data->>'notes')")
+    text = _has_text(f"concat_ws(' ',{_FACTS['customer_name']},data->>'notes')")
     typed = "".join(search.upper().split())
     if not typed.isalnum():
         return f" and {text}", (search,)
@@ -93,20 +117,22 @@ def _text_or_number(search: str) -> tuple[str, tuple[str, ...]]:
 
 def _listing(matches: str) -> str:
     """``base`` is each invoice of a Business in a period, and ``filtered`` is
-    those that the stage, the currency and the search keep."""
+    those that the stage, the currency and the search keep. Each filter reads
+    the fact that the row shows."""
 
+    issued_on, currency = _FACTS["issued_on"], _FACTS["currency"]
     return f"""
 with base as (
- select i.*,r.id as revision_id,r.data,r.amounts,{_NUMBER} as number,
-   case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance,
-   {STAGE} as stage
- from {CURRENT}
- where i.space_id=%s
- and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'>=%s))
- and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
+ select * from (
+  select i.id,i.space_id,i.version,i.operation_id,i.created_at,i.updated_at,{LISTED},
+    case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance
+  from {CURRENT}
+  where i.space_id=%s) listed
+ where (%s::text is null or (pg_input_is_valid({issued_on},'date') and {issued_on}>=%s))
+ and (%s::text is null or (pg_input_is_valid({issued_on},'date') and {issued_on}<=%s))
 ), filtered as (
  select * from base where (%s='all' or stage=any(%s))
- and (%s::text is null or data->>'currency'=%s){matches}
+ and (%s::text is null or {currency}=%s){matches}
 )
 """
 
@@ -136,9 +162,12 @@ def invoices(
     )
     direction = "desc" if query.sort == "newest" else "asc"
     with store.transaction(actor, grant) as db:
+        order = f"order by created_at {direction},id {direction}"
         rows = db.execute(
             listing
-            + f" select * from filtered order by created_at {direction},id {direction} limit %s offset %s",
+            + " select id,space_id,version,operation_id,created_at,updated_at,revision_id,"
+            f"data,amounts,stage,issuance,{ROW} as row"
+            f" from (select * from filtered {order} limit %s offset %s) page {order}",
             (*args, query.page_size, (query.page - 1) * query.page_size),
         ).fetchall()
         metadata = db.execute(

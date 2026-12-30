@@ -27,7 +27,7 @@ from argus.domain.idempotency import canonical_digest
 from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
-from .queries import CURRENT, STAGE
+from .queries import CURRENT, LISTED, ROW
 from .validation import customer_to_save, draft_errors
 
 
@@ -221,8 +221,8 @@ class Store:
     @staticmethod
     def invoice_view(db: Cursor, row: dict) -> Invoice:
         current = db.execute(
-            f"select r.id as revision_id,r.data,r.amounts,{STAGE} as stage"
-            f" from {CURRENT} where i.id=%s",
+            f"select revision_id,data,amounts,stage,{ROW} as row"
+            f" from (select {LISTED} from {CURRENT} where i.id=%s) listed",
             (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
@@ -246,6 +246,7 @@ class Store:
             "stage": row["stage"],
             "data": data,
             "field_errors": draft_errors(data),
+            "row": row["row"],
             "amounts": InvoiceAmounts.model_validate(row["amounts"])
             if row["amounts"]
             else None,
@@ -284,6 +285,13 @@ class Store:
                 # It is about a draft, and can be older than what an invoice answers now.
                 data = InvoiceDraft.model_validate(replay["data"])
                 kept = {k: v for k, v in replay.items() if k in Invoice.model_fields}
+                if "row" not in kept:
+                    kept["row"] = db.execute(
+                        f"select {ROW} as row from (select %s::jsonb as data,"
+                        "%s::jsonb as amounts,null::text as number,"
+                        "null::jsonb as sent_copy) saved",
+                        (Jsonb(replay["data"]), Jsonb(replay["amounts"])),
+                    ).fetchone()["row"]
                 return Invoice.model_validate(
                     {"stage": "draft", **kept, **_computed(data)}
                 )

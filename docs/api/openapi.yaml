@@ -15671,6 +15671,8 @@ components:
           additionalProperties:
             type: string
           type: object
+        row:
+          $ref: '#/components/schemas/InvoiceRow'
         amounts:
           anyOf:
           - $ref: '#/components/schemas/InvoiceAmounts'
@@ -15729,6 +15731,7 @@ components:
       - stage
       - data
       - field_errors
+      - row
       - amounts
       - created_at
       - updated_at
@@ -16209,6 +16212,41 @@ components:
       required:
       - digest
       - representation
+    InvoiceRow:
+      properties:
+        number:
+          anyOf:
+          - type: string
+          - type: 'null'
+        customer_name:
+          type: string
+        issued_on:
+          type: string
+        due_on:
+          anyOf:
+          - type: string
+          - type: 'null'
+        total:
+          anyOf:
+          - type: string
+          - type: 'null'
+        currency:
+          type: string
+          enum:
+          - DOP
+          - USD
+          - EUR
+      additionalProperties: false
+      type: object
+      required:
+      - number
+      - customer_name
+      - issued_on
+      - due_on
+      - total
+      - currency
+      description: 'What the row of an invoice shows: what the DGII rejected, and otherwise
+        the saved draft. Search and the date and currency filters read the same facts.'
     InvoiceSetup:
       properties:
         profile:
@@ -16998,6 +17036,8 @@ components:
           additionalProperties:
             type: string
           type: object
+        row:
+          $ref: '#/components/schemas/InvoiceRow'
         amounts:
           anyOf:
           - $ref: '#/components/schemas/InvoiceAmounts'
@@ -17038,6 +17078,7 @@ components:
       - stage
       - data
       - field_errors
+      - row
       - amounts
       - created_at
       - updated_at

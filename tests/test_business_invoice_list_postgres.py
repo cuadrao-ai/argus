@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import re
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import get_args
 from uuid import uuid4
 
@@ -14,6 +17,7 @@ from argus.domain.business.invoicing.issue_store import IssueStore
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.queries import Query, customers, invoices
 from argus.domain.business.invoicing.store import InvoiceError
+from argus.domain.business.ledger import today
 
 from tests import invoice_issuance_support as support
 from tests import test_financial_accounts_postgres as shared
@@ -126,6 +130,60 @@ async def test_the_invoice_search_reads_what_a_person_sees(desk, typed, found):
     assert listed(desk, search=str(saved.id)).total == 0
 
 
+@pytest.mark.parametrize("state", ["rejected", "not_sent"])
+async def test_the_row_of_a_corrected_invoice_shows_the_send_that_counts(desk, state):
+    """What the DGII rejected stays on the row while the draft is corrected. A send
+    that did not go out leaves the saved draft. The filters read what the row shows."""
+    first, before = invoice_draft(), today() - timedelta(days=40)
+    saved = await sent(desk, state, desk.save(first))
+    change = {
+        "customer_input": first.customer_input.model_copy(update={"name": NAME}),
+        "currency": "USD",
+        "issued_on": before.isoformat(),
+        "due_on": before.isoformat(),
+        "payment_type": "credit",
+        "items": (first.items[0].model_copy(update={"price": "99"}),),
+    }
+    corrected = desk.save(invoice_draft(**change), saved)
+    rejected = {
+        "number": FIRST["E32"],
+        "customer_name": first.customer_input.name,
+        "issued_on": first.issued_on,
+        "due_on": None,
+        "total": saved.amounts.total,
+        "currency": "DOP",
+    }
+    typed = {
+        "number": None,
+        "customer_name": NAME,
+        "issued_on": before.isoformat(),
+        "due_on": before.isoformat(),
+        "total": corrected.amounts.total,
+        "currency": "USD",
+    }
+    assert typed["total"] != rejected["total"]
+    keeps = state == "rejected"
+    (item,) = listed(desk).items
+    opened = desk.store.invoice(desk.owner, None, saved.id)
+    rows = [answer.row.model_dump() for answer in (item, opened, corrected)]
+    assert rows == [rejected if keeps else typed] * 3
+    assert item.data == opened.data == corrected.data
+    found = {
+        "search": listed(desk, search=first.customer_input.name).total,
+        "currency": listed(desk, currency="DOP").total,
+        "date_from": listed(desk, date_from=today()).total,
+    }
+    assert found == dict.fromkeys(found, int(keeps))
+    left = {
+        "search": listed(desk, search="horizonte").total,
+        "currency": listed(desk, currency="USD").total,
+        "date_to": listed(desk, date_to=before).total,
+    }
+    assert left == dict.fromkeys(left, int(not keeps))
+    counted = listed(desk, date_to=before).stage_counts
+    assert counted == ({} if keeps else {"draft": 1})
+
+
 async def test_to_resolve_is_every_rejected_or_uncertain_invoice(desk):
     saved = {state: await sent(desk, state) for state in SENDS}
     page = listed(desk, stage="to_resolve")
@@ -175,7 +233,7 @@ async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(desk
         db.execute("set local session_replication_role=replica")
         db.execute(
             "update public.business_invoice_commands set result="
-            "((result-array['stage','taxable','exempt','tax_buckets'])"
+            "((result-array['stage','row','taxable','exempt','tax_buckets'])"
             "#-'{line_amounts,0,tax}')||'{\"fiscal_blockers\":[]}'::jsonb"
             " where command_key=%s",
             (key,),
@@ -255,6 +313,25 @@ async def test_neither_list_reads_once_per_row(desk, statements):
             assert (page.total, len(statements)) == (total, 2)
             folds = any("business_search" in statement for statement in statements)
             assert folds is bool(search)
+
+
+def takes_a_sent_copy(desk, statement: str) -> bool:
+    """Whether the plan of this statement takes the copy of a send out of its row."""
+    slots = iter(range(1, statement.count("%s") + 1))
+    numbered = re.sub("%s", lambda _: f"${next(slots)}", statement)
+    plan = desk.one("explain (verbose, generic_plan, format json) " + numbered)
+    return "representation" in json.dumps(plan)
+
+
+async def test_the_customer_list_takes_no_sent_copy(desk, statements):
+    """Its last invoice shares the join of the invoice list, which reads a rejected copy."""
+    customer = buyer(desk)
+    await sent(desk, "rejected", desk.save(invoice_draft(customer_id=customer.id)))
+    statements.clear()
+    listed(desk)
+    customers(desk.store, desk.owner, None, Query())
+    rows, _, _, people = statements
+    assert [takes_a_sent_copy(desk, each) for each in (rows, people)] == [True, False]
 
 
 async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):

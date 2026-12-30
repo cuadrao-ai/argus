@@ -208,6 +208,18 @@ class FiscalOperation(Contract):
     state: FiscalState
 
 
+class InvoiceRow(Contract):
+    """What the row of an invoice shows: what the DGII rejected, and otherwise the
+    saved draft. Search and the date and currency filters read the same facts."""
+
+    number: str | None
+    customer_name: str
+    issued_on: str
+    due_on: str | None
+    total: str | None
+    currency: Currency
+
+
 class ListedInvoice(Contract):
     id: UUID
     business_id: UUID
@@ -216,6 +228,7 @@ class ListedInvoice(Contract):
     stage: Stage
     data: InvoiceDraft
     field_errors: dict[str, str]
+    row: InvoiceRow
     amounts: InvoiceAmounts | None
     operation: FiscalOperation | None = None
     issuance: InvoiceAttempt | None = None

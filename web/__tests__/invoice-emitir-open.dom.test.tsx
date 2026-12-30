@@ -206,7 +206,7 @@ test("a rejected invoice that the person corrected shows what is saved now, with
   assert.deepEqual(page.badge(), ["Rechazada", "attention"]); assert.equal(page.title(), "E320000000001");
   for (const text of ["Comercial Sintética SRL", "e-NCF E320000000001", "1 × 2,000.00", "RD$ 2,360.00", "Precio corregido"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
   assert.equal(page.documentText().includes("1,770.00"), false, "the total of the rejected copy is not beside the corrected lines");
-  assert.ok(document.querySelector("tbody tr")?.textContent?.includes("2,360.00"), "the list has the same total");
+  assert.ok(document.querySelector("tbody tr")?.textContent?.includes("1,770.00"), "the row of the list has the total that the DGII rejected");
   const start = page.calls.length;
   await page.click("Editar"); await page.click("Editar detalles");
   assert.equal(page.documentText().includes("RD$ 2,360.00"), true);

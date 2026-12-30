@@ -3817,6 +3817,15 @@ snapshot. That PDF note is not an XML fiscal field. No truncation or prose infer
 occurs. Line discounts include their matching amount subdiscount. A discrepancy
 between per-line rounding and fiscal tax-bucket rounding refuses preparation.
 
+Each invoice answer has `row`, the facts that its row in the list shows:
+`{number, customer_name, issued_on, due_on, total, currency}`. After the DGII rejects a
+send they are the facts of the copy that went out, until another send. In every other
+case they are the facts of the saved draft, which nobody can edit while a send still
+counts. `data` and `amounts` are always the saved draft. `number` is null with no send
+that went out, `due_on` is null unless payment is on credit, and `total` is null while
+the draft has no totals. Clients draw the row from `row` and choose nothing. Search,
+the date bounds and the currency filter read the same facts.
+
 Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
 Search finds text in the customer name and the notes as the customer `search` finds it

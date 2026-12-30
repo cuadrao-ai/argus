@@ -3,7 +3,7 @@ import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { FiscalOperation, InvoiceDraft, SavedInvoice, SavedCustomer } from "@/lib/business-invoices-api";
-import { invoiceId, invoicePage, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
+import { invoiceId, invoicePage, invoiceScope, incompleteInvoice, savedInvoice, savedCustomer, sentInvoice, serverCopy, shown } from "./fixtures/business-invoice-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { removeSessionStored } from "@/lib/browser-storage";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
@@ -38,7 +38,7 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
       if (options.readFailure) return Response.json({ code: "synthetic_read_failure" }, { status: options.readFailure });
     }
     const listed = options.total !== undefined && url.searchParams.get("search") ? null : record;
-    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ ...invoicePage(record ? [record] : []), items: listed ? [listed] : [], total: listed ? options.total ?? 1 : 0 });
+    if (url.pathname.endsWith("/business/invoices") && method === "GET") return Response.json({ ...invoicePage(record ? [record] : []), items: listed ? [shown(listed)] : [], total: listed ? options.total ?? 1 : 0 });
     if (url.pathname.endsWith("/business/customers") && method === "GET") return Response.json({ items: createdCustomers, total: createdCustomers.length, page: 1, page_size: 25 });
     if (options.refuse === "customer" && url.pathname.includes("/business/customers") && method === "POST") return Response.json({ code: "business_unavailable", request_id: "customer-ref-0001" }, { status: 404 });
     if (url.pathname.includes("/business/customers") && ["POST", "PUT"].includes(method)) {
@@ -55,11 +55,11 @@ async function mount(options: { language?: "en" | "es-419"; record?: SavedInvoic
       if (!record) { record = savedInvoice(body.data); creates++; }
       if (options.holdCreate) { heldSignal = init?.signal; await new Promise<void>(resolve => { releaseCreate = resolve; }); }
       if (loseCreate) { loseCreate = false; throw new TypeError("synthetic response lost after commit"); }
-      return Response.json(record);
+      return Response.json(shown(record));
     }
-    if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && method === "PUT" && record) { record = { ...record, version: record.version + 1, data: body.data, field_errors: options.checkTaxId ? /^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.customer_input.tax_id) ? {} : { "customer_input.tax_id": "tax_id" } : record.field_errors, amounts: body.data.tax_inclusion === "included" ? null : record.amounts }; return Response.json(record); }
-    if (url.pathname.endsWith(`/business/invoices/${invoiceId}/reconcile`) && record) return Response.json(record);
-    if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && record) return Response.json(record);
+    if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && method === "PUT" && record) { record = { ...record, version: record.version + 1, data: body.data, field_errors: options.checkTaxId ? /^(?:[0-9]{9}|[0-9]{11})$/.test(body.data.customer_input.tax_id) ? {} : { "customer_input.tax_id": "tax_id" } : record.field_errors, amounts: body.data.tax_inclusion === "included" ? null : record.amounts }; return Response.json(shown(record)); }
+    if (url.pathname.endsWith(`/business/invoices/${invoiceId}/reconcile`) && record) return Response.json(shown(record));
+    if (url.pathname.endsWith(`/business/invoices/${invoiceId}`) && record) return Response.json(shown(record));
     return new Response(null, { status: 404 });
   };
   const source = createFixtureBusinessDataSource();
@@ -411,16 +411,19 @@ test("customer no-match reset clears search while retaining archived selection",
 });
 
 test("connected populated rows show the server's stage with the approved pills and never turn acceptance into payment", async () => {
+  const name = "A long synthetic customer name that needs the approved full-name tooltip", total = "100.01";
+  // The row of a rejected invoice shows the copy that went out.
+  const rejected = { ...serverCopy("E320000000001"), buyer: { ...serverCopy().buyer, name }, totals: { ...serverCopy().totals, total } };
   const cases = [
     { record: savedInvoice(), tone: "neutral", label: "Draft" },
     { record: sentInvoice("waiting"), tone: "neutral", label: "Processing" },
     { record: sentInvoice("unknown"), tone: "caution", label: "No response" },
     { record: sentInvoice("accepted"), tone: "approved", label: "Issued" },
-    { record: sentInvoice("rejected"), tone: "attention", label: "Rejected" },
+    { record: sentInvoice("rejected", { representation: rejected }), tone: "attention", label: "Rejected" },
   ];
   for (const item of cases) {
-    const data = { ...item.record.data, customer_input: { ...item.record.data.customer_input, name: "A long synthetic customer name that needs the approved full-name tooltip" } };
-    const page = await mount({ record: { ...item.record, data, amounts: { subtotal: "100.01", discount: "0.00", tax: "0.00", total: "100.01" } } });
+    const data = { ...item.record.data, customer_input: { ...item.record.data.customer_input, name } };
+    const page = await mount({ record: { ...item.record, data, amounts: { subtotal: total, discount: "0.00", tax: "0.00", total } } });
     try {
       const row = document.querySelector("tbody tr"); assert.ok(row);
       assert.equal(row.children.length, 6, "no column for the currency or for the amount still owed");

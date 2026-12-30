@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { another, invoicePage, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { READER, held, teardownWith, refusal, registerEmitirPage, mount, readableAmounts, type Page } from "./fixtures/invoice-emitir-page";
+import { READER, held, teardownWith, refusal, registerEmitirPage, mount, readableAmounts, unmount, type Page } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
 
@@ -143,6 +143,18 @@ test("a row says the number, the customer, its day, when it is due, the total an
     ["-", "-", "25 Dic 2026", "-", "1,770.00", "Borrador"],
   ]);
   assert.deepEqual([...document.querySelectorAll("tbody button")].map(row => row.getAttribute("aria-label")), [null, null, "Borrador · 27 Oct 2026", "Borrador · 27 Oct 2026"], "a draft has no number, so its row has a name");
+});
+
+test("a rejected invoice that is being corrected keeps on its row what the DGII rejected, and its form has the correction", async () => {
+  const corrected = { ...credit(), currency: "USD" as const, issued_on: "2026-11-02", customer_input: { ...sentInvoice().data.customer_input, name: "Otro cliente" } };
+  const record = { ...sentInvoice("rejected"), data: corrected, amounts: { subtotal: "10.00", discount: "0.00", tax: "1.80", total: "11.80" } };
+  const page = await mount({ record });
+  assert.deepEqual(page.table(), [["E320000000001", "Taller sintético", "25 Dic 2026", "-", "1,770.00", "Rechazada"]]);
+  await page.openRow(); await page.click("Editar"); await page.click("Editar detalles");
+  assert.equal(page.documentText().includes("Otro cliente"), true, "the form opens the saved draft");
+  await unmount();
+  const phone = await mount({ width: 390, record });
+  assert.deepEqual(phone.cards(), [["Taller sintético", "RD$ 1,770.00", "Rechazada", "25 Dic 2026"]]);
 });
 
 test("the list asks for every currency, a new invoice offers none, and a draft in another one keeps its own until the person changes it", async () => {
