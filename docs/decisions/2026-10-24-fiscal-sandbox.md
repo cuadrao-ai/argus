@@ -1,5 +1,7 @@
 # Bounded Business fiscal sandbox
 
+Superseded: this first trial is removed from the code, and invoices go out one way, described in `docs/API_CONTRACT.md` § Sending an invoice.
+
 Decision at fetched parent `67eb3a82aa83c77fc4397d1afd59ec9043b27471`.
 Independent architecture review selected one operational journal and one observation
 inbox, with a pure projector. Implementation review and hosted activation are separate.
