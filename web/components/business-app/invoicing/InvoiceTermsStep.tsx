@@ -5,7 +5,7 @@ import { formatDay } from "../business-format";
 import CustomerFields, { useCustomerFields } from "./CustomerFields";
 import InvoiceCalendar from "./InvoiceCalendar";
 import InvoiceChoice from "./InvoiceChoice";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceTermRows, { Opened, TERM_ROWS } from "./InvoiceTermRows";
 import { customerErrors, customerPath, domesticTaxIdKind } from "./customer-validation";
 import { controlId, focusField, focusInvalid } from "./focus-field";

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import DossierDocument from "../dossier/DossierDocument";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import PanelFooter from "./PanelFooter";
 import { EDITOR_STEPS, type EditorStep } from "./invoice-words";
 import styles from "./invoice-editor.module.css";

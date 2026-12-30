@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import type { InvoicePreview } from "./invoice-draft";
 import { matchesInvoice, type InvoiceFilter } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";

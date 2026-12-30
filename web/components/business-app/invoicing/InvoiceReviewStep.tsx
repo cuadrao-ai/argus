@@ -8,7 +8,7 @@ import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { FOCUS_RING } from "../foundation/presentation";
 import { primaryButtonClass } from "../business-ui";
 import DgiiAnswer from "./DgiiAnswer";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceNote from "./InvoiceNote";
 import frame from "./invoice-editor.module.css";
 import type { InvoicePreview } from "./invoice-draft";

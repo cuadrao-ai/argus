@@ -5,7 +5,7 @@ import { Plus, Search } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { useLendListSearch, useSearchInBar } from "../foundation/list-search";
-import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, useInvoiceWords } from "./invoice-display";
 import type { BusinessCustomer } from "./business-customer";
 import { nextOccurrence, type InvoiceSchedule } from "./schedule-preview-model";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";

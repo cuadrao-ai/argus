@@ -5,7 +5,7 @@ import { Archive } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import { CustomerMark } from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
 import type { BusinessCustomer } from "./business-customer";

@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import CustomerFields, { CUSTOMER_FIELDS, useCustomerFields, type CustomerField, type PhoneCheck } from "./CustomerFields";
 import { CustomerMark } from "./CustomerPicker";
 import InvoiceCustomerField from "./InvoiceCustomerField";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceNote from "./InvoiceNote";
 import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./business-customer";
 import { taxIdText } from "./customer-validation";

@@ -30,7 +30,7 @@ import CustomerTray from "./CustomerTray";
 import CustomersView from "./CustomersView";
 import { SERVER_CUSTOMER_COLUMNS, customerColumnLayout } from "./customer-columns";
 import { customerArchived, customerRestored, customerSaved } from "./customer-notices";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceRecordPanel from "./InvoiceRecordPanel";
 import InvoicingHead, { CreateButton } from "./InvoicingHead";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";

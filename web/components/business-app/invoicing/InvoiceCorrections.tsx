@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
-import { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import { hundredths, type InvoiceCorrection, type InvoiceCorrectionKind, type InvoicePreview } from "./invoice-draft";
 import { correctionErrors, correctionStatus, invoiceSettlement, type InvoiceCommand } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";

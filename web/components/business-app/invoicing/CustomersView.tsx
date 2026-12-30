@@ -5,7 +5,7 @@ import { businessDay } from "@/lib/business-day";
 import { quietButtonClass } from "../business-ui";
 import RecordsSettingsPreview from "../transacciones/RecordsSettingsPreview";
 import { recordsColumnSettings } from "../transacciones/records-view-preferences";
-import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, useInvoiceWords } from "./invoice-display";
 import InvoicingListHead from "./InvoicingListHead";
 import { CustomerMark } from "./CustomerPicker";
 import type { CustomerColumnKey, CustomerColumnLayout } from "./customer-columns";

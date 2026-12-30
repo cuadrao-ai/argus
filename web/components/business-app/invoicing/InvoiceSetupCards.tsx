@@ -1,5 +1,5 @@
 import { BriefcaseBusiness, FilePenLine, UserPlus } from "lucide-react";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import styles from "./invoicing-preview.module.css";
 
 export default function InvoiceSetupCards({ disabled, onBusiness, onCustomer, onInvoice }: { disabled: boolean; onBusiness: () => void; onCustomer: () => void; onInvoice: () => void }) {

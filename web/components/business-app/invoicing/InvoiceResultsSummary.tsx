@@ -5,7 +5,7 @@ import { Check, ChevronRight, Clock3, FileText } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { formatAmount } from "../business-format";
 import { currencySymbol } from "@/lib/money-entry";
-import { InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import styles from "../transacciones/records-results-preview.module.css";
 
 type InvoiceCurrencySummary = { currency: string; total: number | string | null; settled: number | string | null; balance: number | string | null };

@@ -2,7 +2,7 @@
 
 import { useId, useRef } from "react";
 import CenteredDialog from "@/components/ui/CenteredDialog";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
 import type { BusinessCustomer } from "./business-customer";
 

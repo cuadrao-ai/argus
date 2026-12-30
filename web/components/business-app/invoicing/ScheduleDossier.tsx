@@ -10,7 +10,7 @@ import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import CustomerPicker from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit } from "./CustomerForm";
 import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./business-customer";
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import InvoiceDateField from "./InvoiceDateField";
 import { hundredths, validDraft, type InvoicePreview } from "./invoice-draft";
 import { invoiceAmounts } from "./invoice-preview-model";

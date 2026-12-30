@@ -7,7 +7,7 @@ import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { customerInputLimits } from "@/lib/business-invoices-api";
 import { quietButtonClass } from "../business-ui";
 import { CustomerMark } from "./CustomerPicker";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceNote from "./InvoiceNote";
 import type { BusinessCustomer } from "./business-customer";
 import { taxIdText } from "./customer-validation";

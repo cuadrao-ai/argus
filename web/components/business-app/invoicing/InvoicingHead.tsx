@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { primaryButtonClass } from "../business-ui";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import styles from "./lists.module.css";
 
 type Section = "invoices" | "customers" | "schedules";

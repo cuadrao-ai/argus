@@ -7,7 +7,7 @@ import { useBusiness } from "../BusinessWorkspace";
 import { formatDay, UNKNOWN_VALUE } from "../business-format";
 import { FOCUS_RING } from "../foundation/presentation";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
-import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./invoice-display";
 import type { Paper } from "./invoice-paper";
 import styles from "./invoice-paper.module.css";
 import { quantityText } from "./invoice-units";

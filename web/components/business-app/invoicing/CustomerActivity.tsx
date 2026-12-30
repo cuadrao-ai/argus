@@ -1,6 +1,6 @@
 "use client";
 
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import type { CustomerRow } from "./CustomersView";
 import type { BusinessCustomer } from "./business-customer";
 import { customerActivity, customerRecentActivity } from "./customer-preview-model";

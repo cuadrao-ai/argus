@@ -17,7 +17,8 @@ import { DEFAULT_DENSITY, DENSITY_ROW_PX, type Density } from "../transacciones/
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import RecordsPaginationControls from "../transacciones/RecordsPaginationControls";
 import { INITIAL_PAGINATION, lastValidPage, pageCount, type PaginationState } from "../transacciones/records-pagination";
-import InvoiceDocument, { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
+import InvoiceDocument from "./InvoiceDocument";
 import InvoiceEditor, { type ShellInvoiceEditor } from "./InvoiceEditor";
 import InvoiceEmailPreview from "./InvoiceEmailPreview";
 import InvoiceDossier, { type InvoiceDossierView } from "./InvoiceDossier";

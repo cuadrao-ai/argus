@@ -9,7 +9,7 @@ import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import { useLeaveQuestion } from "../useLeaveQuestion";
-import { InvoiceAmount, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceAmount, useInvoiceWords } from "./invoice-display";
 import { CC_LINE_LENGTH, CURRENCIES, ONLY_IN_INVOICE, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceKey, lineField, linePath, validDraft, type InvoiceItem, type InvoicePreview, type LineKind } from "./invoice-draft";
 import type { DraftAmounts, InvoiceIssuer } from "@/lib/business-invoices-api";
 import InvoiceEditorFrame from "./InvoiceEditorFrame";

@@ -5,7 +5,7 @@ import { ChevronDown, Plus } from "lucide-react";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { useFieldChecks, type FieldRules } from "@/components/ui/FormField";
 import { secondaryButtonClass } from "../business-ui";
-import { InvoiceAmount, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceAmount, useInvoiceWords } from "./invoice-display";
 import InvoiceLineFields from "./InvoiceLineFields";
 import InvoiceNote from "./InvoiceNote";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";

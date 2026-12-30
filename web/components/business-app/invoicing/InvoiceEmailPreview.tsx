@@ -1,6 +1,6 @@
 "use client";
 
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import { invoiceEmailDraft, type InvoicePreview } from "./invoice-draft";
 import { invoiceAmounts } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
