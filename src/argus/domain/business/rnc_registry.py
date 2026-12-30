@@ -23,6 +23,10 @@ DGII_RNC_LOOKUP = _LOOKUP.format("(values (%s::text))")
 DGII_RNC_LOOKUPS = _LOOKUP.format("unnest(%s::text[])")
 
 
+def dgii_rnc_join(column: str) -> str:
+    return f" left join lateral public.dgii_rnc_lookup({column}) as dgii on true"
+
+
 _EXCLUDED_NOTICE = (
     "La DGII puede no aceptar el ITBIS de esta factura, por eso quedó fuera del 606. "
     "Si ya lo confirmaste con el suplidor, puedes incluirla."

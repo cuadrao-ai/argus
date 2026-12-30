@@ -19,6 +19,7 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceSetupWrite,
 )
 from argus.domain.business.ledger import today
+from argus.domain.business.rnc_registry import dgii_rnc_join
 from argus.domain.business.workspace import BusinessDetails
 from argus.domain.email_address import email_valid
 from argus.domain.idempotency import canonical_digest
@@ -51,13 +52,14 @@ def setup_row(db: Cursor, space_id: UUID, *, lock: bool = False) -> dict[str, An
             (space_id,),
         )
     return db.execute(
-        "select s.name,s.country,s.business_rnc,s.business_tax_id_type,s.business_legal_name,"
+        "select s.country,s.business_rnc,s.business_legal_name,"
         " s.business_legal_name_confirmed_at,s.business_provided_details,"
         " f.branch,f.company_id,f.certificate_rnc,f.certificate_expires_on,f.certificate_claim,"
-        " f.certificate_create_rnc,"
+        " f.certificate_create_rnc,dgii.trade_name as dgii_trade_name,"
         " p.name as province_name,m.name as municipality_name"
         " from public.spaces s left join public.business_invoice_setup f on f.space_id=s.id"
-        " left join public.dominican_locations p on p.code=s.business_provided_details->>'province' and p.parent_code is null"
+        + dgii_rnc_join("s.business_rnc")
+        + " left join public.dominican_locations p on p.code=s.business_provided_details->>'province' and p.parent_code is null"
         " left join public.dominican_locations m on m.code=s.business_provided_details->>'municipality' and m.parent_code=p.code"
         " where s.id=%s",
         (space_id,),
@@ -84,16 +86,17 @@ def require_setup(auth: Authorization) -> None:
 
 def _details(row: dict[str, Any]) -> BusinessDetails:
     return BusinessDetails.model_validate(row["business_provided_details"])
+    listed = row["dgii_trade_name"] or ""
 
 
 def issuer_view(row: dict[str, Any]) -> InvoiceIssuer:
     details = _details(row)
     return InvoiceIssuer(
-        rnc=row["business_rnc"] if row["business_tax_id_type"] == "rnc" else "",
+        rnc=row["business_rnc"] or "",
         legal_name=row["business_legal_name"]
         if row["business_legal_name_confirmed_at"]
         else "",
-        trade_name=row["name"],
+        trade_name=listed if len(listed) <= NAME_LIMIT else "",
         branch=row["branch"] or "",
         address=details.address,
         province_code=details.province,
