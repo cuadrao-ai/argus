@@ -3742,11 +3742,12 @@ the phone, so `809 555`, `8095550142` and `+1 809` find `+1 809 555 0142`.
 
 A customer save checks each value against its owner: `phone` against the Business
 phone rule, `email` against the shared email rule, and `tax_id` as a 9-digit RNC or
-an 11-digit cédula, with or without dashes. The response holds the saved form:
-`+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`, with
-`context.field_errors` naming `required`, `email`, `tax_id`, `phone_empty`,
-`phone_length`, `phone_format` or `phone_region` per field. A value equal to the
-stored one is never refused, so a customer saved before a rule keeps saving. An
+an 11-digit cédula, with or without dashes. A `name` or an `address` longer than an
+invoice can send is `provider_max_<n>`, with the limit in the code. The response holds
+the saved form: `+1 809 555 0142` and digits only. A refusal is 422 `customer_invalid`,
+with `context.field_errors` naming `required`, `email`, `tax_id`, `provider_max_<n>`,
+`phone_empty`, `phone_length`, `phone_format` or `phone_region` per field. A value equal
+to the stored one is never refused, so a customer saved before a rule keeps saving. An
 invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
@@ -3770,13 +3771,20 @@ and then the key is absent from every answer. That file also has the unit of a p
 without one, the ITBIS rates that a person can choose, how many digits a quantity, price,
 tax or discount can have, and the largest quantity.
 A line needs a price above zero: `field_errors` has `items.<id>.price` as `required`
-for no price and `zero` for a price of 0. The server and the app run one table of line
-cases, `shared/cuadrao_shared/invoice_line_cases.json`, and one of the stages where an
-invoice can be edited, `shared/cuadrao_shared/invoice_edit_cases.json`.
+for no price and `zero` for a price of 0. The server and the app run one table of
+drafts with what stops each from being sent, `shared/cuadrao_shared/invoice_ready_cases.json`,
+and one of the stages where an invoice can be edited,
+`shared/cuadrao_shared/invoice_edit_cases.json`.
 `shared/cuadrao_shared/invoice_text_limits.json` has the longest that each text of a
 customer, an item and an invoice can be, and the most items. The app and the server read
 both files. A code never leaves them and a limit never gets smaller, because saved drafts
-are read with them.
+are read with them. Beside a limit, a name that ends in `_sent` is the longest that a
+send takes. A draft and a customer save up to the first. `field_errors` names a text over
+the second: `provider_max_<n>` for a description, a customer name and a customer address,
+and `provider_combined_max_<n>` for each text of the printed note. The address has the
+limit of a Business address, in `shared/cuadrao_shared/business_details_limits.json`.
+Only a credit invoice has a due date: `due_on` is checked and sent when `payment_type` is
+`credit`, and any other draft may leave it empty.
 
 Decimal arithmetic rounds each line subtotal half-up to two places and the tax once
 per rate, on the sum of its lines after their discounts. A draft and the invoice that

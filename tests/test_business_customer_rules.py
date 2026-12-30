@@ -7,8 +7,12 @@ import cuadrao_shared
 import pytest
 from argus.domain.business.contracts.invoicing import CustomerInput, InvoiceDraft
 from argus.domain.business.fiscal_sandbox.preparation import payload
-from argus.domain.business.invoicing.validation import customer_to_save, draft_errors
-from argus.domain.business.workspace import BusinessDetailsInput
+from argus.domain.business.invoicing.validation import (
+    NAME_LIMIT,
+    customer_to_save,
+    draft_errors,
+)
+from argus.domain.business.workspace import DETAIL_LIMITS, BusinessDetailsInput
 from argus.domain.email_address import email_valid
 from pydantic import ValidationError
 
@@ -77,6 +81,34 @@ def test_an_older_value_saves_while_nobody_changes_it():
     assert customer_to_save(renamed, stored) == (renamed, {})
     changed = renamed.model_copy(update={"phone": "555 0143"})
     assert refused(changed, stored) == {"phone": "phone_length"}
+
+
+LONGEST_SENT = {"name": NAME_LIMIT, "address": DETAIL_LIMITS["address"]}
+
+
+@pytest.mark.parametrize("field", LONGEST_SENT)
+def test_a_new_customer_takes_no_text_that_an_invoice_cannot_send(field):
+    longest = LONGEST_SENT[field]
+    fits = CustomerInput(**{"name": "Cliente", field: "x" * longest})
+    assert refused(fits) == {}
+    over = fits.model_copy(update={field: "x" * (longest + 1)})
+    assert refused(over) == {field: f"provider_max_{longest}"}
+
+
+@pytest.mark.parametrize("field", LONGEST_SENT)
+def test_an_older_text_too_long_to_send_saves_until_somebody_changes_it(field):
+    longest = LONGEST_SENT[field]
+    stored = CustomerInput(**{"name": "Cliente", field: "x" * (longest + 1)})
+    called = stored.model_copy(update={"phone": "809 555 0142"})
+    saved, errors = customer_to_save(called, stored)
+    assert (getattr(saved, field), saved.phone, errors) == (
+        getattr(stored, field),
+        "+1 809 555 0142",
+        {},
+    )
+    longer = stored.model_copy(update={field: "x" * (longest + 2)})
+    assert refused(longer, stored) == {field: f"provider_max_{longest}"}
+    assert refused(stored.model_copy(update={field: "Corto"}), stored) == {}
 
 
 def test_a_draft_with_a_dashed_tax_id_is_issued_with_its_digits(draft, case_factory):

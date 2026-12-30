@@ -15,7 +15,6 @@ from argus.domain.business.fiscal_identity import (
     normalized_taxpayer_id,
     type_requires_client,
 )
-from argus.domain.business.workspace import DETAIL_LIMITS
 
 from .calculation import (
     EXEMPT,
@@ -27,12 +26,11 @@ from .calculation import (
 from .geography import fiscal_location
 from .issuance_policy import NUMBER_EXPIRES
 from .store import InvoiceError
-from .validation import draft_errors, fiscal_blockers
 
-NAME_LIMIT = 150
-DESCRIPTION_LIMIT = 80
-TERMS_LIMIT = 15
-NOTE_LIMIT = 250
+# The name of the Business that sends has the limit of a customer's.
+from .validation import NAME_LIMIT as NAME_LIMIT
+from .validation import draft_errors, fiscal_blockers, payment_term, printed_note
+
 _RATES = frozenset(rate for rate, _ in INDICATORS)
 
 
@@ -46,17 +44,6 @@ def number(value: str | Decimal) -> int | float:
 
 def _not_ready(errors: dict[str, str]) -> InvoiceError:
     return InvoiceError("invalid_input", "invoice_not_ready", field_errors=errors)
-
-
-def _printed_texts(data: InvoiceDraft) -> dict[str, str]:
-    """The texts of the printed note. Terms too long for their own field are one."""
-    terms = data.terms if len(data.terms) > TERMS_LIMIT else ""
-    texts = {"notes": data.notes, "terms": terms, "instructions": data.instructions}
-    return {field: text for field, text in texts.items() if text}
-
-
-def _printed_note(data: InvoiceDraft) -> str:
-    return "\n\n".join(_printed_texts(data).values())
 
 
 def checked_calculation(data: InvoiceDraft) -> InvoiceCalculation:
@@ -74,17 +61,8 @@ def checked_calculation(data: InvoiceDraft) -> InvoiceCalculation:
         errors["tax_inclusion"] = "excluded_required"
     if data.payment_type == "free":
         errors["payment_type"] = "unsupported_payment_type"
-    if len(_printed_note(data)) > NOTE_LIMIT:
-        reason = f"provider_combined_max_{NOTE_LIMIT}"
-        errors |= dict.fromkeys(_printed_texts(data), reason)
-    if len(data.customer_input.name) > NAME_LIMIT:
-        errors["customer_input.name"] = f"provider_max_{NAME_LIMIT}"
-    if len(data.customer_input.address) > DETAIL_LIMITS["address"]:
-        errors["customer_input.address"] = f"provider_max_{DETAIL_LIMITS['address']}"
     for item in data.items:
         prefix = f"items.{item.id}."
-        if len(item.description) > DESCRIPTION_LIMIT:
-            errors[prefix + "description"] = f"provider_max_{DESCRIPTION_LIMIT}"
         rate = decimal_input(item.tax)
         if rate is not None and rate not in _RATES:
             errors[prefix + "tax"] = "unsupported_tax_rate"
@@ -172,8 +150,8 @@ def issue_payload(
     }
     if invoice.payment_type == "credit":
         id_doc["paymentDeadline"] = invoice.due_on
-    if 0 < len(data.terms) <= TERMS_LIMIT:
-        id_doc["paymentTerm"] = data.terms
+    if term := payment_term(data):
+        id_doc["paymentTerm"] = term
     if invoice.document_type in NUMBER_EXPIRES:
         expiry = invoice.sequence_expires_on
         if expiry is None or expiry.isoformat() < invoice.issued_on:
@@ -186,7 +164,7 @@ def issue_payload(
     }
     buyer = {key: value for key, value in named.items() if value}
     return {
-        "config": {"pdf": {"type": "generic", "note": _printed_note(data)}},
+        "config": {"pdf": {"type": "generic", "note": printed_note(data)}},
         "idDoc": id_doc,
         "sender": _sender(invoice.seller, invoice.issued_on, reference),
         **({"buyer": buyer} if buyer else {}),
