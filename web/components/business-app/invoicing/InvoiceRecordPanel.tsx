@@ -69,7 +69,7 @@ export default function InvoiceRecordPanel({ record, issuer, may, reads, files, 
   </Fragment>]} /> : null;
 
   const paper = sent ? paperFromCopy(sent.representation, { ...sent.texts, customer: { email: sent.texts.customer_email } })
-    : paperFromDraft(invoiceForEditor(record.data, record.id), { seller: issuer, amounts: record, number });
+    : paperFromDraft(invoiceForEditor(record.data, record.id), { seller: issuer, amounts: record });
   const title = <>
     {word("invoice")}{number ? <span className="sr-only"> {number}</span> : null}
     <span ref={speaks ? undefined : hold} tabIndex={-1} role="status" className="ml-1.5 flex font-sans tracking-normal outline-none"><StageBadge stage={record.stage} /></span>

@@ -102,9 +102,6 @@ describe("the invoice that a person writes", () => {
     expect(only({ price: "1.234", discount: "x" })).toMatchObject({ price: null, discount: null });
     expect(only({ price: "9999999,9", discount: "0" })).toMatchObject({ price: "9999999.90", discount: null });
   });
-  test("an invoice of the earlier flow has no printed copy, and keeps its number", () => {
-    expect(paperFromDraft(typed({ document_type: "E31" }), { ...unanswered, number: "E310000000004" })).toMatchObject({ number: "E310000000004", expiresOn: null, verification: null });
-  });
   test("a draft from before opens as it is", () => {
     expect(paperFromDraft(invoiceForEditor(incompleteInvoice(), invoiceId), unanswered)).toMatchObject({ issuedOn: "", paymentType: null, dueOn: null, lines: [], total: null, buyer: { name: "", taxId: "", email: "", address: "" } });
     const free = typed({ payment_type: "free", tax_inclusion: "included", currency: "USD", terms: "Pago a 30 días", items: [line({ tax: "10", tax_treatment: null, classification: null })] });

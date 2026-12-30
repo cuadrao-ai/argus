@@ -93,9 +93,9 @@ test("the customer shows only the details that it has, and its number with its o
   assert.deepEqual(await customer({ email: "ana@example.test", address: "Calle 2\nMoca" }), ["Cliente", "ana@example.test", "Calle 2\nMoca"]);
 });
 
-test("an invoice of the earlier flow keeps its number and a draft from before keeps its terms", async () => {
-  const page = await show(draft({ terms: "Pago a 30 días", currency: "USD" }, { number: "E320000000004", amounts: { amounts: { subtotal: "1500.00", discount: "0.00", tax: "0.00", total: "1500.00" }, line_amounts: [{ id: "line-1", net: "1500.00", total: "1500.00" }] } }));
-  for (const text of ["e-NCF E320000000004", "Condiciones", "Pago a 30 días"]) assert.ok(page.has(text), `missing «${text}»`);
+test("a draft from before keeps its terms", async () => {
+  const page = await show(draft({ terms: "Pago a 30 días", currency: "USD" }, { amounts: { amounts: { subtotal: "1500.00", discount: "0.00", tax: "0.00", total: "1500.00" }, line_amounts: [{ id: "line-1", net: "1500.00", total: "1500.00" }] } }));
+  for (const text of ["Condiciones", "Pago a 30 días"]) assert.ok(page.has(text), `missing «${text}»`);
   assert.deepEqual(page.pairs().at(-1), ["Total", "US$ 1,500.00"]);
 });
 

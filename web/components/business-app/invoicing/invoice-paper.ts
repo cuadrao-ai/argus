@@ -53,10 +53,10 @@ export function paperFromCopy(copy: PrintedInvoice, unprinted: Unprinted): Paper
   };
 }
 
-export function paperFromDraft(draft: Written, { seller, amounts, number = null }: { seller: InvoiceIssuer | null; amounts: DraftAmounts | null; number?: string | null }): Paper {
+export function paperFromDraft(draft: Written, { seller, amounts }: { seller: InvoiceIssuer | null; amounts: DraftAmounts | null }): Paper {
   const { customer } = draft, paymentType = draft.fiscalInput.payment_type;
   return {
-    documentType: draft.documentType, number, expiresOn: null,
+    documentType: draft.documentType, number: null, expiresOn: null,
     seller: seller ? sellerOf(seller) : { tradeName: "", legalName: "", rnc: "", address: "" },
     buyer: { name: customer.name, taxId: customer.taxId, email: customer.email, address: customer.address },
     issuedOn: draft.issuedOn, paymentType, dueOn: paymentType === "credit" ? draft.dueOn : null, currency: draft.currency,
