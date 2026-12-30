@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
+import details from "@cuadrao/shared/business-details-limits.json";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { InvoiceProblem } from "@/lib/business-invoices-api";
 import { SCREENS, customer, fakeServer, mount, registerCustomerPage, unmount, type CustomerPage } from "./fixtures/customer-page";
 
@@ -7,6 +9,8 @@ await registerCustomerPage();
 
 const LENGTH = "Escribe los 10 dígitos del número, incluido el código de área.";
 const TAX_ID = "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.";
+/** One letter more than an invoice has room for. */
+const LONG = { name: "N".repeat(limits.customer.name_sent + 1), address: "D".repeat(details.address + 1) }, LONG_SAYS = { name: "Usa 150 caracteres o menos.", address: "Usa 100 caracteres o menos." };
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="customer-dialog"]');
 const adding = async (page: CustomerPage) => { await page.click("Agregar cliente"); return page; };
 const answerLater = <T,>() => { let release!: (value: T) => void; const answer = new Promise<T>(resolve => { release = resolve; }); return { answer, release }; };
@@ -63,6 +67,18 @@ for (const screen of SCREENS) {
     assert.equal(page.field("email")?.value, "ventas@example.test"); assert.equal(page.errorOf("email"), undefined);
     await page.leaveFor("name");
     assert.equal(page.errorOf("name"), undefined, "an empty field waits for Guardar");
+  });
+
+  test.each(["name", "address"] as const)(`${screen}: a new %s that an invoice has no room for says so when the person leaves it, keeps every letter, and is not saved`, async key => {
+    const page = await adding(await mount(screen));
+    await page.type("name", "Repuestos Caribe"); await page.type(key, LONG[key]);
+    assert.equal(page.errorOf(key), undefined, "a field is quiet while the person types");
+    await page.leaveFor(key);
+    assert.deepEqual([page.errorOf(key), page.field(key)?.value.length], [LONG_SAYS[key], LONG[key].length]);
+    await page.click("Guardar cliente");
+    assert.ok(dialog(), "a text that is too long stops here"); assert.equal(page.server.writes.length, 0);
+    await page.type(key, LONG[key].slice(1));
+    assert.equal(page.errorOf(key), undefined);
   });
 
   test(`${screen}: leaving a field for a button shows no message, so the button does not move`, async () => {
@@ -192,6 +208,19 @@ test("an older value nobody touched goes back exactly as it came", async () => {
   assert.deepEqual(page.server.writes.map(write => write.body.data), [{ ...old, name: "Cliente 1", address: "Calle 4" }]);
   await page.click("Editar"); await page.type("email", "otra vez mal"); await page.click("Guardar cliente");
   assert.equal(page.server.writes.length, 1); assert.equal(page.errorOf("email"), "Ingresa un correo válido.");
+});
+
+test("an older name and address that an invoice has no room for take a change to the phone, and their own change has to fit", async () => {
+  const page = await mount("connected", { server: fakeServer([customer(1, LONG)]) });
+  await page.openRow(); await page.click("Editar");
+  for (const key of ["name", "address"] as const) { await page.leaveFor(key); assert.equal(page.errorOf(key), undefined, key); }
+  await page.type("phone", "8095550142"); await page.click("Guardar cliente");
+  assert.deepEqual(page.server.writes.map(({ body: { data } }) => [data.name, data.address, data.phone]), [[LONG.name, LONG.address, "8095550142"]]);
+  for (const key of ["name", "address"] as const) {
+    await page.click("Editar"); await page.type(key, `${LONG[key]}x`); await page.click("Guardar cliente");
+    assert.deepEqual([page.server.writes.length, page.errorOf(key)], [1, LONG_SAYS[key]]);
+    await page.closePanel(); await page.click("Descartar cambios"); await page.openRow();
+  }
 });
 
 test("a saved RNC opens with its dashes and goes back as it came when nobody touches it", async () => {

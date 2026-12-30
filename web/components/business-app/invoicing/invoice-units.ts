@@ -9,7 +9,7 @@ const unitWord = (t: TFunction, code: number, count: number) => t(`business.invo
 /** The name of a unit in a list or a chip: «Litro». */
 export const unitName = (t: TFunction, code: number): string => unitWord(t, code, 1);
 
-/** The unit that a line prints, by the server's rule: a product without one has the default, and a service never has one. */
+/** The unit that a line prints, by the server's rule: a product without one has the default, and a service never has one. `invoice-ready-cases.json` is the table that both run. */
 export const printedUnit = (line: Pick<InvoiceItem, "classification"> & { unit?: number }): number | null =>
   line.classification === "goods" ? line.unit ?? lines.units.default : null;
 

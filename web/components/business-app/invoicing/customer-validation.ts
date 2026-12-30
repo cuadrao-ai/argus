@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
+import details from "@cuadrao/shared/business-details-limits.json";
 import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
-import { customerInputLimits } from "@/lib/business-invoices-api";
+import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { emailAddressValid } from "@/lib/email-address";
 import { formatRnc } from "@/lib/rnc-status";
 import type { InvoiceCustomer } from "./invoice-preview-model";
@@ -27,26 +28,30 @@ export function taxIdText(t: TFunction, value: string): string {
 /** The name that the server gives to a customer's field inside an invoice. */
 export const customerPath = (key: string) => `customer_input.${key === "taxId" ? "tax_id" : key}`;
 
+/** How many letters a text has, as the server counts them. */
+export const letters = (text: string) => Array.from(text).length;
+/** The server's reason for a text that a send has no room for, or null when it fits. */
+export const tooLong = (text: string, most: number) => letters(text) > most ? `provider_max_${most}` : null;
+
+/** What is missing or wrong in a customer, with the server's own reasons. `invoice-ready-cases.json` is the table that both run. */
 export function customerErrors(customer: Omit<InvoiceCustomer, "id">, requireDomesticTaxId = false): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!customer.name.trim()) errors.name = "required";
-  else if (customer.name.length > customerInputLimits.name) errors.name = "name_length";
+  const name = tooLong(customer.name, limits.customer.name_sent) ?? (customer.name.trim() ? null : "required");
+  if (name) errors.name = name;
   const email = customer.email.trim();
   if (email && !emailAddressValid(email)) errors.email = "email";
   const taxId = customer.taxId.trim();
-  if (requireDomesticTaxId && !taxId) errors.taxId = "required";
-  else if (requireDomesticTaxId || /^[0-9 -]+$/.test(taxId)) {
-    if (!domesticTaxIdKind(taxId)) errors.taxId = "tax_id";
-  } else if (taxId.length > customerInputLimits.taxId) errors.taxId = "tax_id_length";
-  if (customer.address.length > customerInputLimits.address) errors.address = "address_length";
+  if (taxId ? !domesticTaxIdKind(taxId) : requireDomesticTaxId) errors.taxId = taxId ? "tax_id" : "required";
+  // An invoice prints the address of its customer in the room that a Business has for its own.
+  const address = tooLong(customer.address, details.address);
+  if (address) errors.address = address;
   return errors;
 }
 
-const LENGTHS: Record<string, number> = { name_length: customerInputLimits.name, tax_id_length: customerInputLimits.taxId, address_length: customerInputLimits.address };
-
 /** The words for one error of a customer or an invoice, whichever side found it. */
 export function invoicingErrorText(t: TFunction, code: string): string {
-  if (code in LENGTHS) return t("business.settings.profile_error_length", { count: LENGTHS[code] });
+  const most = /^provider_max_(\d+)$/.exec(code)?.[1];
+  if (most) return t("business.settings.profile_error_length", { count: Number(most) });
   if (code === "phone_region") return t("business.settings.profile_error_phone_region");
   if (code === "invalid") return t("business.invoicing.invalid");
   return t([`business.invoicing_preview.error_${code === "phone_empty" ? "phone_length" : code}`, "business.invoicing.invalid"]);

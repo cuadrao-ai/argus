@@ -3,13 +3,15 @@ import { test } from "bun:test";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import type { InvoiceDraft, SavedInvoice } from "@/lib/business-invoices-api";
 import { readyInvoice, savedCustomer, sentInvoice } from "./fixtures/business-invoice-fixture";
-import { held, mount, onRevisar, refusal, registerEmitirPage, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { held, mount, onRevisar, refusal, registerEmitirPage, teardownWith, unmount, type Page } from "./fixtures/invoice-emitir-page";
+import { translate } from "./support/i18n-instance";
 import { scrolledIntoView } from "./support/scrolled-into-view";
 
 await registerEmitirPage();
 
 // The clock of the tests stands on 31 Oct 2026.
 const TODAY = "2026-10-31", MISSING = "Completa este dato.", CHOOSE = "Elige una opción.", BAD_ID = "Ingresa un RNC de 9 dígitos o una cédula de 11. Puedes usar guiones.", EARLY = "Usa la fecha de emisión o una posterior.";
+const NO_ROOM = "La nota, las condiciones y las instrucciones de pago suman más de 250 caracteres. Acórtalas.", ROOM = limits.invoice.printed_note_sent;
 const TYPE = "Tipo de comprobante", PAY = "Pago", DUE = "Vence en", PRICES = "Precios e ITBIS", DATE = "Fecha", INCOME = "Tipo de ingreso", HOW = "Instrucciones de pago", NOTE = "Nota para el cliente", OTHER = "Otra fecha";
 const draftWith = (more: Partial<InvoiceDraft> = {}): SavedInvoice => ({ ...sentInvoice(), data: { ...readyInvoice(), issued_on: TODAY, due_on: TODAY, ...more } });
 const NUMBERED = { ...savedCustomer(), data: { ...savedCustomer().data, tax_id: "131793891" } };
@@ -54,7 +56,7 @@ test("a new invoice starts with the usual answers and asks for nothing else", as
   assert.deepEqual([choice(DUE), choice(PRICES), taxId(), grid(), text()].map(Boolean), [false, false, false, false, false]);
   await page.click("Siguiente");
   const { document_type, payment_type, income_type, tax_inclusion, issued_on, due_on } = sent(page);
-  assert.deepEqual([page.heading(), document_type, payment_type, income_type, tax_inclusion, issued_on, due_on], ["Tu factura está lista", "E32", "cash", 1, "excluded", TODAY, TODAY]);
+  assert.deepEqual([page.heading(), document_type, payment_type, income_type, tax_inclusion, issued_on, due_on], ["Tu factura está lista", "E32", "cash", 1, "excluded", TODAY, ""]);
 });
 
 test("Crédito fiscal asks for the number that the customer does not have, and goes on with it", async () => {
@@ -165,7 +167,7 @@ test("the date goes up to today by finger and by keyboard, and a day closes its 
   await page.click("Mes anterior"); await tapDay(page, "2026-10-30");
   assert.deepEqual([opened(), valueOf(DATE), focus()], [[], "30 Oct 2026", DATE]);
   await page.click("Siguiente");
-  assert.deepEqual([sent(page).issued_on, sent(page).due_on], ["2026-10-30", "2026-10-30"], "an invoice that is paid at once is due on its own date");
+  assert.deepEqual([sent(page).issued_on, sent(page).due_on], ["2026-10-30", ""], "an invoice that is paid at once has no due date");
 });
 
 test("a tap answers the type of income and closes its row, and the arrow keys only choose", async () => {
@@ -218,7 +220,7 @@ test("a row of Revisar opens its own row here with the reason, and the answer go
   assert.deepEqual([page.heading(), opened(), valueOf(DATE), month(), focus()], ["Condiciones", [DATE], "Agregar", "octubre de 2026", TODAY], "the other reason still holds");
   assert.ok(page.has(MISSING));
   await tapDay(page, "2026-10-30"); await page.click("Siguiente");
-  assert.deepEqual([page.heading(), sent(page).income_type, sent(page).issued_on, sent(page).due_on], ["Tu factura está lista", 6, "2026-10-30", "2026-10-30"]);
+  assert.deepEqual([page.heading(), sent(page).income_type, sent(page).issued_on, sent(page).due_on], ["Tu factura está lista", 6, "2026-10-30", ""]);
 });
 
 test("a date that is missing opens its month on the day of today", async () => {
@@ -274,11 +276,60 @@ test("a credit from before without dates opens, and its days count from the date
   assert.equal(noteOf(choice(DUE)), "Vence el 27 Oct 2026");
 });
 
-test("a draft from before that was paid at once gets the due date that belongs to it", async () => {
+test("a draft from before that was paid at once has no due date to show or to save, and its credit starts at the usual days", async () => {
   const page = await editing({ issued_on: "2026-10-20", due_on: "2026-10-10" });
   assert.equal(choice(DUE) === null, true);
+  await page.click("A crédito");
+  assert.deepEqual([answers(DUE), noteOf(choice(DUE))], [["7 días", "15 días *", "30 días", OTHER], "Vence el 4 Nov 2026"], "the date that the draft kept is not read");
+  await page.click("Al contado"); await page.click("Guardar borrador");
+  assert.deepEqual([sent(page).payment_type, sent(page).due_on], ["cash", ""]);
+});
+
+test("a draft from before that kept the due date of an invoice paid at once is still the saved one, so Siguiente saves nothing", async () => {
+  const page = await editing({ issued_on: "2026-10-20", due_on: "2026-10-20" }), before = page.calls.length;
   await page.click("Siguiente");
-  assert.deepEqual([page.heading(), sent(page).due_on], ["Tu factura está lista", "2026-10-20"]);
+  assert.deepEqual([page.heading(), page.routes(before).includes("save")], ["Tu factura está lista", false]);
+});
+
+test.each([[true, "2026-10-20"], [false, ""]])("with the practice example %s, an invoice that goes back to paid at once is due on «%s»", async (example, due) => {
+  const { act, useState } = await import("react"), { createRoot } = await import("react-dom/client"), { I18nextProvider } = await import("react-i18next");
+  const { default: InvoiceTermsStep } = await import("@/components/business-app/invoicing/InvoiceTermsStep");
+  const { newInvoice } = await import("@/components/business-app/invoicing/invoice-preview-model");
+  const i18n = await translate("es-419"), sentDue: string[] = [];
+  function Step() {
+    const [invoice, setInvoice] = useState({ ...newInvoice("one", "M-001"), issuedOn: "2026-10-20", dueOn: "2026-10-20" });
+    return <InvoiceTermsStep id="terms" invoice={invoice} example={example} locked={false} needsTaxId={false} field={null} reported={() => null} onChange={setInvoice} onNext={next => { sentDue.push(next.dueOn); }} />;
+  }
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  teardownWith(async () => { await act(async () => root.unmount()); host.remove(); });
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><Step /></I18nextProvider>));
+  for (const name of ["A crédito", "Al contado"]) await act(async () => [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find(radio => radio.textContent === name)?.click());
+  await act(async () => host.querySelector("form")?.requestSubmit());
+  assert.deepEqual(sentDue, [due]);
+});
+
+test("a text that the printed note has no room for says so at once in its row, keeps every letter, and Siguiente waits until it fits", async () => {
+  const page = await creating();
+  await tapRow(page, NOTE); await write(page, "n".repeat(ROOM + 1));
+  assert.deepEqual([noteOf(text()), text()?.value.length], [NO_ROOM, ROOM + 1]);
+  await page.click("Siguiente");
+  assert.deepEqual([page.heading(), opened(), page.routes().includes("save")], ["Condiciones", [NOTE], false]);
+  await write(page, "n".repeat(ROOM));
+  assert.equal(page.has(NO_ROOM), false);
+  await page.click("Siguiente");
+  assert.deepEqual([page.heading(), sent(page).notes.length], ["Tu factura está lista", ROOM]);
+});
+
+test("two texts share the room of the printed note with the blank line between them, and each row says when they pass it", async () => {
+  const half = (ROOM - 2) / 2, page = await editing({ notes: "n".repeat(half), instructions: "i".repeat(half) });
+  await tapRow(page, HOW);
+  assert.equal(noteOf(text()), "", "together they fill the note");
+  await write(page, "i".repeat(half + 1));
+  assert.equal(noteOf(text()), NO_ROOM);
+  await tapRow(page, NOTE);
+  assert.equal(noteOf(text()), NO_ROOM, "the other text can make the room too");
+  await write(page, "n".repeat(half - 1));
+  assert.equal(page.has(NO_ROOM), false);
 });
 
 test.each([

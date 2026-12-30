@@ -78,7 +78,6 @@ const REASONS: Record<string, string> = {
   foreign_currency_pending_rate: `${FISCAL}foreign_save_only`,
 };
 const COUNTED: [pattern: RegExp, words: (t: TFunction, count: string, locale: string) => string][] = [
-  [/^provider_max_(\d+)$/, (t, count) => t("business.settings.profile_error_length", { count: Number(count) })],
   [/^provider_combined_max_(\d+)$/, (t, count) => t(`${FISCAL}error_texts_length`, { replace: { count } })],
   [/^required_from_(\d+)$/, (t, count, locale) => t(`${FISCAL}error_buyer_id_limit`, { amount: formatMoney(count, "DOP", locale) })],
 ];
@@ -94,7 +93,7 @@ export function fieldReason(t: TFunction, field: string, reason: string, locale:
   if ((reason === "required" || reason === "date") && CHOICES.test(field)) return t(`${FISCAL}unset`);
   if (reason === "decimal") return t(field.endsWith(".quantity") ? `${PREVIEW}error_quantity` : field.endsWith(".tax") ? `${FISCAL}error_tax_rate` : `${PREVIEW}error_price`, LINE_LIMITS);
   // The customer's own rules answer for a customer saved on the way to its invoice.
-  if (/^phone_|_length$/.test(reason)) return invoicingErrorText(t, reason);
+  if (/^(phone|provider_max)_/.test(reason)) return invoicingErrorText(t, reason);
   return t(REASONS[reason] ?? `${FISCAL}field_unsupported`, LINE_LIMITS);
 }
 /** A type of income in the short words of the form, or with the DGII's own name. */

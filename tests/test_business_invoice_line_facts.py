@@ -1,4 +1,4 @@
-"""What a line and a text of an invoice take. Two shared files own it."""
+"""What a line and a text of an invoice take. The shared files own it."""
 
 import json
 from pathlib import Path
@@ -18,9 +18,24 @@ FACTS = json.loads((SHARED / "invoice_lines.json").read_text("utf-8"))
 CODES, NUMBERS = FACTS["units"]["codes"], FACTS["numbers"]
 LARGEST = f"{'9' * NUMBERS['whole_digits']}.{'9' * NUMBERS['decimals']}"
 LIMITS = json.loads((SHARED / "invoice_text_limits.json").read_text("utf-8"))
+#: What an older draft and customer were saved with. The limits of the file
+#: never get smaller than these.
+SAVED = {
+    "customer": {"name": 200, "tax_id": 32, "address": 500, "phone": 40, "notes": 500},
+    "line": {"description": 160},
+    "invoice": {
+        "lines": 50,
+        "terms": 500,
+        "instructions": 500,
+        "notes": 500,
+        "message": 500,
+    },
+}
 
 
-@pytest.mark.parametrize("name", ["invoice_lines", "invoice_text_limits"])
+@pytest.mark.parametrize(
+    "name", ["invoice_lines", "invoice_ready_cases", "invoice_text_limits"]
+)
 def test_the_app_can_read_the_file_that_the_server_reads(name):
     exports = json.loads((SHARED.parent / "package.json").read_text("utf-8"))["exports"]
     assert exports[f"./{name.replace('_', '-')}.json"] == f"./cuadrao_shared/{name}.json"
@@ -31,14 +46,21 @@ def test_what_a_saved_draft_can_hold_never_leaves_the_files():
     assert NUMBERS["whole_digits"] >= 7
     assert NUMBERS["decimals"] >= 2
     assert NUMBERS["max_quantity"] >= 1000
-    customer = {"name": 200, "tax_id": 32, "address": 500, "phone": 40, "notes": 500}
-    invoice = {"terms": 500, "instructions": 500, "notes": 500, "message": 500}
-    for group, saved in {
-        "customer": customer,
-        "line": {"description": 160},
-        "invoice": invoice | {"lines": 50},
-    }.items():
+    for group, saved in SAVED.items():
         assert all(LIMITS[group][field] >= size for field, size in saved.items())
+
+
+@pytest.mark.parametrize(
+    ("group", "sent", "saved"),
+    [
+        ("customer", "name_sent", "name"),
+        ("line", "description_sent", "description"),
+        ("invoice", "payment_term_sent", "terms"),
+        ("invoice", "printed_note_sent", "notes"),
+    ],
+)
+def test_a_send_takes_no_text_longer_than_a_draft_saves(group, sent, saved):
+    assert 0 < LIMITS[group][sent] <= LIMITS[group][saved]
 
 
 def test_each_unit_is_a_code_that_the_fiscal_service_knows():
@@ -116,7 +138,7 @@ def holding(group: str, field: str, size: int) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("group", "field"), [(group, field) for group in LIMITS for field in LIMITS[group]]
+    ("group", "field"), [(group, field) for group in SAVED for field in SAVED[group]]
 )
 def test_the_server_takes_a_text_up_to_the_limit_of_the_file(group, field):
     limit = LIMITS[group][field]

@@ -51,8 +51,9 @@ export default function InvoiceTermsStep({ id, invoice, example, locked, needsTa
   const buyer = useCustomerFields({ values: customer, initial: start.customer, needsTaxId: type === "E31" || same && start.needsTaxId, must: asksTaxId ? ["taxId"] : [], reported: key => key === "taxId" ? reported(TAX_ID) : null, onChange: (key, value) => onChange(current => ({ ...current, customer: { ...current.customer, [key]: value } })) });
   const errors = termsErrors(invoice), questions = ["payment_type", ...credit ? ["due_on"] : [], "tax_inclusion", ...TERM_ROWS];
   const reasonOf = (name: string) => reported(name) ?? (errors[name] ? fieldReason(t, name, errors[name], locale) : null);
-  // A due date before the date of the invoice comes from a change in another row, so it says so at once.
-  const errorOf = (name: string) => attempt || reported(name) || errors[name] === "due_date" ? reasonOf(name) : null;
+  // A due date before the date of the invoice comes from a change in another row, so it says so at once. So does a text that the printed note has no room for.
+  const atOnce = (reason?: string) => reason === "due_date" || reason?.startsWith("provider_combined_max_");
+  const errorOf = (name: string) => attempt || reported(name) || atOnce(errors[name]) ? reasonOf(name) : null;
 
   const chooseType = (next: InvoicePreview["documentType"]) => {
     if (next === type) return;
@@ -60,8 +61,10 @@ export default function InvoiceTermsStep({ id, invoice, example, locked, needsTa
     // A number that is not whole leaves with the question that asked for it.
     onChange(current => ({ ...current, documentType: next, customer: next === "E32" && customerErrors(current.customer).taxId ? { ...current.customer, taxId: start.customer.taxId } : current.customer }));
   };
+  /** The full invoicing shell reads a due date on every invoice, so there one that is paid at once is due on its own date. */
+  const dueOf = (next: Pick<InvoicePreview, "issuedOn" | "fiscalInput">, answer: Due) => example && next.fiscalInput.payment_type !== "credit" ? next.issuedOn : dueDate(next, answer);
   /** The due date follows every change of what it comes from. */
-  const change = (patch: Partial<Pick<InvoicePreview, "issuedOn" | "fiscalInput">>, answer: Due = due) => { setDue(answer); onChange(current => { const next = { ...current, ...patch }; return { ...next, dueOn: dueDate(next, answer) }; }); };
+  const change = (patch: Partial<Pick<InvoicePreview, "issuedOn" | "fiscalInput">>, answer: Due = due) => { setDue(answer); onChange(current => { const next = { ...current, ...patch }; return { ...next, dueOn: dueOf(next, answer) }; }); };
   const chooseDue = (key: string) => {
     if (key !== OTHER) { setOpen(null); change({}, Number(key)); return; }
     if (typeof due === "number" || !due) change({}, dueOn || issuedOn);
@@ -69,7 +72,7 @@ export default function InvoiceTermsStep({ id, invoice, example, locked, needsTa
   };
   const submit = () => {
     const whole = buyer.submit(), wrong = questions.filter(reasonOf);
-    if (whole && !wrong.length) { onNext({ ...invoice, customer: { ...customer, ...buyer.shaped() }, dueOn: dueDate(invoice, due) }); return; }
+    if (whole && !wrong.length) { onNext({ ...invoice, customer: { ...customer, ...buyer.shaped() }, dueOn: dueOf(invoice, due) }); return; }
     setOpen(wrong.find(name => TERM_ROWS.includes(name)) ?? open);
     setAttempt(attempt + 1);
   };

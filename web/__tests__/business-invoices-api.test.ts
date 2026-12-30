@@ -204,15 +204,16 @@ test("a customer's phone goes to the server's one phone rule: it gives the saved
   answer(() => Response.json({ code: "service_unavailable" }, { status: 503 }));
   await expect(checkCustomerPhone("8095550142")).rejects.toThrow();
 });
-test("each text of an invoice and of its customer takes the server's longest, and not one letter more", () => {
+test("each text of an invoice and of its customer takes the longest that the server saves, and not one letter more", () => {
   const base = readyInvoice(), [line] = base.items, texts: Record<string, (length: number) => Partial<typeof base>> = {
-    ...Object.fromEntries((Object.keys(limits.customer) as (keyof typeof limits.customer)[]).map(key => [`customer.${key}`, (length: number) => ({ customer_input: { ...base.customer_input, [key]: "1".repeat(length) } })])),
+    ...Object.fromEntries(Object.keys(limits.customer).map(key => [`customer.${key}`, (length: number) => ({ customer_input: { ...base.customer_input, [key]: "1".repeat(length) } })])),
     "line.description": length => ({ items: [{ ...line, description: "d".repeat(length) }] }),
     "invoice.lines": length => ({ items: Array.from({ length }, (_, index) => ({ ...line, id: `line-${index}` })) }),
     "invoice.message": length => ({ delivery: { ...base.delivery, message: "m".repeat(length) } }),
     ...Object.fromEntries((["terms", "instructions", "notes"] as const).map(key => [`invoice.${key}`, (length: number) => ({ [key]: "n".repeat(length) })])),
   };
-  const longest = Object.entries(limits).flatMap(([group, fields]) => Object.entries(fields).map(([key, length]) => [`${group}.${key}`, length] as const));
+  // A name ending in `_sent` is the longest that a send takes. The table of ready cases runs those.
+  const longest = Object.entries(limits).flatMap(([group, fields]) => Object.entries(fields).filter(([key]) => !key.endsWith("_sent")).map(([key, length]) => [`${group}.${key}`, length] as const));
   const reads = (text: string, length: number) => invoiceDraftSchema.safeParse({ ...base, ...texts[text](length) }).success;
   expect(longest.map(([text, length]) => [text, reads(text, length), reads(text, length + 1)])).toEqual(longest.map(([text]) => [text, true, false]));
 });

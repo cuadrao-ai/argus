@@ -48,7 +48,7 @@ export default function InvoiceLineFields({ item, name, currency, locked, includ
   return <fieldset id={`invoice-item-${item.id}`} tabIndex={-1} className={styles.line}>
     <legend className="sr-only">{name}</legend>
     <div className={styles.lineFields}>
-      <FormField id={idOf("description")} label={word("description")} value={item.description} placeholder={word("item_placeholder")} autoComplete="off" readOnly={locked} maxLength={limits.line.description} reserveMessages={[]} alertOnError error={errorOf("description")} onChange={event => onChange({ description: event.target.value })} />
+      <FormField id={idOf("description")} label={word("description")} value={item.description} placeholder={word("item_placeholder")} autoComplete="off" readOnly={locked} maxLength={limits.line.description} reserveMessages={[]} alertOnError error={errorOf("description")} onChange={event => onChange({ description: event.target.value })} onBlur={() => onLeave("description")} />
       <InvoiceNumberField {...number("quantity")} kind="quantity" label={word("quantity")} noteApart={styles.apart} />
       <InvoiceNumberField {...number("price")} kind="amount" label={word(included || tax === "exempt" ? "price" : "price_without_tax")} />
     </div>
