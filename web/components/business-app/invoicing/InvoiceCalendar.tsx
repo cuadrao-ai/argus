@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { businessDay } from "@/lib/business-day";
 import { MonthGrid, dayWithin, isoOf, monthOf, monthTitle } from "../foundation/DatePicker";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import styles from "./invoice-editor.module.css";
 
 type CalendarProps = {

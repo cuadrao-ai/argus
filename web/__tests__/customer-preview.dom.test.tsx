@@ -380,7 +380,7 @@ test("the document type belongs to terms, where fiscal credit asks for the missi
   } finally { await page.unmount(); }
 });
 
-test("the example adds, folds and removes lines with its own sums", async () => {
+test("the full invoicing shell adds, folds and removes lines with its own sums", async () => {
   const page = await mount();
   const description = () => document.querySelector<HTMLInputElement>('input[id$="-description"]'), lines = () => document.querySelectorAll('fieldset[id^="invoice-item-"]').length;
   const folded = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-editor"] form button[aria-expanded="false"]:not([id])')];
@@ -406,7 +406,7 @@ test("the example adds, folds and removes lines with its own sums", async () => 
   } finally { await page.unmount(); }
 });
 
-test("the example says what is wrong with a number when the person leaves it", async () => {
+test("the full invoicing shell says what is wrong with a number when the person leaves it", async () => {
   const page = await mount();
   try {
     await page.render(page.original, "seeded");

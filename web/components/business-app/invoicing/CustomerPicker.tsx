@@ -5,8 +5,8 @@ import { Check, Plus, Search } from "lucide-react";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import { IdentityMark } from "@/components/identity/IdentityMark";
-import { useInvoiceWords } from "./InvoiceDocument";
-import { matchesCustomer, type BusinessCustomer } from "./customer-preview-model";
+import { useInvoiceWords } from "./invoice-display";
+import { matchesCustomer, type BusinessCustomer } from "./business-customer";
 import styles from "./invoicing-preview.module.css";
 
 export function CustomerMark({ name }: { name: string }) {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent, type InputHTMLAttributes, type Ref } from "react";
 import { FormField, useFieldChecks, type FieldRules } from "@/components/ui/FormField";
 import { customerInputLimits, type checkCustomerPhone } from "@/lib/business-invoices-api";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import { customerErrors, formatCustomerTaxId, invoicingErrorText } from "./customer-validation";
 import styles from "./customers.module.css";
 

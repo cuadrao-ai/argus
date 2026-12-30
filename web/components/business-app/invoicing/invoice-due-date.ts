@@ -1,6 +1,6 @@
 import { businessDay } from "@/lib/business-day";
 import { shiftDay } from "../foundation/DatePicker";
-import type { InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-draft";
 
 /** The answer to «Vence en»: some days after the date of the invoice, or a date of its own. */
 export type Due = number | string;

@@ -1,7 +1,8 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 import lines from "@cuadrao/shared/invoice-lines.json";
-import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, lineErrors, matchesInvoice, newInvoice, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-preview-model";
+import { hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, lineErrors, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-draft";
+import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, invoiceAmounts, invoiceReducer, matchesInvoice, newInvoice } from "../components/business-app/invoicing/invoice-preview-model";
 
 const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0", taxTreatment: "exempt" as const, classification: "services" as const }] });
 const onCredit = (dueOn: string) => ({ ...draft(), dueOn, fiscalInput: { ...draft().fiscalInput, payment_type: "credit" as const } });
@@ -96,6 +97,12 @@ test("an invoice names what is wrong as the server does", () => {
   assert.deepEqual([onCredit("2020-01-01"), onCredit(""), { ...draft(), dueOn: "2020-01-01" }].map(invoiceDraftErrors), [{ due_on: "due_date" }, { due_on: "date" }, {}], "an invoice that is paid at once has no due date to answer");
   assert.deepEqual([null, "free" as const].map(payment_type => invoiceDraftErrors({ ...draft(), fiscalInput: { payment_type, income_type: null, tax_inclusion: payment_type && "included" } })), [{ payment_type: "required", income_type: "required", tax_inclusion: "required" }, { payment_type: "unsupported_payment_type", income_type: "required", tax_inclusion: "excluded_required" }]);
   assert.deepEqual(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], discount: "100.00" }] }), { items: "total" });
+});
+
+test("the total is zero only when the discount of every line takes all of it", () => {
+  const [charged] = draft().items, free = { ...charged, id: "i2", discount: "100.00" };
+  const total = (...items: typeof free[]) => invoiceDraftErrors({ ...draft(), items }).items;
+  assert.deepEqual([total(free, { ...free, id: "i3" }), total(free, charged), total(free, { ...charged, quantity: "" })], ["total", undefined, undefined]);
 });
 
 describe("invoice corrections", () => {

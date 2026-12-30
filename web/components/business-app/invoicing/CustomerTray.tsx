@@ -5,10 +5,10 @@ import { Archive } from "lucide-react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import { CustomerMark } from "./CustomerPicker";
 import CustomerForm, { CustomerSubmit, type CustomerConnection } from "./CustomerForm";
-import type { BusinessCustomer } from "./customer-preview-model";
+import type { BusinessCustomer } from "./business-customer";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import PanelFooter, { PanelButton } from "./PanelFooter";
 import styles from "./customers.module.css";
@@ -18,7 +18,7 @@ type Props = {
   editing: boolean;
   onEditing: (editing: boolean) => void;
   onSave: (customer: BusinessCustomer) => void;
-  /** Resolves with the server's answer; the example has none to wait for. */
+  /** Resolves with the server's answer; the full invoicing shell has none to wait for. */
   onStatus: (status: BusinessCustomer["status"]) => Promise<void> | void;
   onDirty: (dirty: boolean) => void;
   onClose: () => void;

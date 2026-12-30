@@ -3,10 +3,10 @@
 import { useEffect, useRef } from "react";
 import lines from "@cuadrao/shared/invoice-lines.json";
 import InvoiceChoice from "./InvoiceChoice";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceUnitField from "./InvoiceUnitField";
 import { controlId, reveal } from "./focus-field";
-import { LINE_KINDS, TAX_CHOICES, linePath, taxChoice, withTax, type InvoiceItem, type LineKind } from "./invoice-preview-model";
+import { LINE_KINDS, TAX_CHOICES, linePath, taxChoice, withTax, type InvoiceItem, type LineKind } from "./invoice-draft";
 import styles from "./invoice-editor.module.css";
 
 type OptionsProps = { id: string; item: InvoiceItem; locked: boolean; error: string | null; onChange: (patch: Partial<InvoiceItem>) => void; onKind: (kind: LineKind) => void };

@@ -8,10 +8,10 @@ import { INCOME_TYPES } from "@/lib/business-invoices-api";
 import { fieldClass } from "@/components/ui/form-field";
 import { formatDay } from "../business-format";
 import InvoiceCalendar from "./InvoiceCalendar";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceNote from "./InvoiceNote";
 import { controlId, focusField, reveal } from "./focus-field";
-import type { InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-draft";
 import { incomeTypeName } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 

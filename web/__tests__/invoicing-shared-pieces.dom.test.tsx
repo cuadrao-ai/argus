@@ -71,7 +71,7 @@ test("an invoice shows in the purchase document viewer, in the editor and in the
   } finally { await page.unmount(); }
 });
 
-test.each([[390, "Facturación"], [1440, undefined]])("at %d px the example has one button to create, beside the name of the page only on a phone", async (width, beside) => {
+test.each([[390, "Facturación"], [1440, undefined]])("at %d px the full invoicing shell has one button to create, beside the name of the page only on a phone", async (width, beside) => {
   const page = await mount(async () => { const InvoicingPreview = await sample(); return <InvoicingPreview currency="DOP" />; }, undefined, width);
   try {
     const create = [...document.querySelectorAll("button")].filter(button => button.textContent === "Crear factura");

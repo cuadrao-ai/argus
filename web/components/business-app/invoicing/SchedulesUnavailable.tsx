@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 
 export default function SchedulesUnavailable() {

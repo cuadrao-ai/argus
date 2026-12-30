@@ -1,4 +1,5 @@
-import { invoiceSettlement, type InvoiceCurrency, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
+import type { InvoiceCurrency, InvoicePreview } from "./invoice-draft";
+import { invoiceSettlement, type InvoiceFilter } from "./invoice-preview-model";
 
 export function summarizeInvoiceResults(results: readonly InvoicePreview[], currency: InvoiceCurrency, filter: InvoiceFilter) {
   const groups = new Map<string, { total: number; settled: number; balance: number }>();

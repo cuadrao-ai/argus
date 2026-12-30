@@ -1,10 +1,9 @@
-import { customerErrors, formatCustomerTaxId } from "./customer-validation";
-import { invoiceSettlement, type InvoiceCurrency, type InvoiceCustomer, type InvoicePreview } from "./invoice-preview-model";
+import type { BusinessCustomer } from "./business-customer";
+import { customerErrors } from "./customer-validation";
+import type { InvoiceCurrency, InvoicePreview } from "./invoice-draft";
+import { invoiceSettlement } from "./invoice-preview-model";
 
-export type BusinessCustomer = InvoiceCustomer & { status: "active" | "archived"; createdAt?: string; updatedAt?: string };
 export type CustomerCommand = { type: "save"; customer: BusinessCustomer } | { type: "status"; id: string; status: BusinessCustomer["status"] };
-
-export const blankCustomer = (id: string): BusinessCustomer => ({ id, name: "", email: "", phone: "", taxId: "", address: "", status: "active" });
 
 export function customerReducer(customers: BusinessCustomer[], action: CustomerCommand): BusinessCustomer[] {
   if (action.type === "status") return customers.map(customer => customer.id === action.id ? { ...customer, status: action.status } : customer);
@@ -28,14 +27,6 @@ export function customerRecentActivity(customer: BusinessCustomer, invoices: Inv
 }
 export function seedCustomers(invoices: InvoicePreview[]): BusinessCustomer[] {
   return [...new Map(invoices.map(invoice => [invoice.customer.id, { ...invoice.customer, status: "active" as const }])).values()];
-}
-export function customerSnapshot({ id, name, email, phone, address, taxId }: BusinessCustomer): InvoiceCustomer {
-  return { id, name, email, phone, address, taxId: formatCustomerTaxId(taxId) };
-}
-export function matchesCustomer(customer: BusinessCustomer, query: string): boolean {
-  const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-  const wanted = normalize(query.trim()), digits = wanted.replace(/[+() -]/g, "");
-  return normalize(`${customer.name} ${customer.email} ${customer.taxId}`).includes(wanted) || /^\d+$/.test(digits) && [customer.phone, customer.taxId].some(value => value.replace(/\D/g, "").includes(digits));
 }
 export function customerActivity(invoices: InvoicePreview[], customerId: string) {
   const linked = invoices.filter(invoice => invoice.customer.id === customerId);

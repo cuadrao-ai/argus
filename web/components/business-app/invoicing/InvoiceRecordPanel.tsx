@@ -10,7 +10,7 @@ import DossierDocument from "../dossier/DossierDocument";
 import { StatusPill, type StatusChipTone } from "../foundation/StatusChip";
 import { MenuItem, ReceiptMoreMenu } from "../ReceiptReviewFooter";
 import DgiiAnswer from "./DgiiAnswer";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoicePaper from "./InvoicePaper";
 import { SupportLine } from "./InvoiceReviewStep";
 import InvoiceUnavailableBlocks from "./InvoiceUnavailableBlocks";

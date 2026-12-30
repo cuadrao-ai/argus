@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { BUSINESS_VISIT_TOAST_SCOPE, showUndoFailed } from "../foundation/toast-outcomes";
 import { showToast } from "../foundation/toasts";
 
-/** What a customer's list and panel say after a change, on the connected screen and in the example. */
+/** What a customer's list and panel say after a change, on the connected screen and in the full invoicing shell. */
 export const customerSaved = (t: TFunction) => showToast({ kind: "success", text: t("business.invoicing.customer_saved") });
 export const customerRestored = (t: TFunction) => showToast({ kind: "success", text: t("business.invoicing_preview.customers_restored_notice") });
 /** `restore` rejects when the customer did not come back; the notice then offers to try again. */

@@ -30,7 +30,7 @@ import CustomerTray from "./CustomerTray";
 import CustomersView from "./CustomersView";
 import { SERVER_CUSTOMER_COLUMNS, customerColumnLayout } from "./customer-columns";
 import { customerArchived, customerRestored, customerSaved } from "./customer-notices";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import InvoiceRecordPanel from "./InvoiceRecordPanel";
 import InvoicingHead, { CreateButton } from "./InvoicingHead";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
@@ -43,8 +43,8 @@ import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useInvoiceReads, type Clock, type ReadsSession } from "./use-invoice-reads";
 import { useInvoiceReview } from "./use-invoice-review";
 import { rowsWhileSearching, useListSearch } from "./use-list-search";
-import type { BusinessCustomer } from "./customer-preview-model";
-import { invoiceKey, type InvoicePreview } from "./invoice-preview-model";
+import type { BusinessCustomer } from "./business-customer";
+import { invoiceKey, type InvoicePreview } from "./invoice-draft";
 import styles from "./invoicing-preview.module.css";
 
 type CustomerPanel = CustomerRecord & { version: number | null; editing: boolean };
@@ -232,7 +232,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       if (query.stage === "to_resolve" && !value.stage_counts.to_resolve) setQuery(current => ({ ...current, stage: "all", page: 1 }));
       else if (settle(query, value.total, page => setQuery(current => ({ ...current, page })))) { setInvoices(value); setAnswered(current => ({ ...current, invoices: query })); }
     }) : ask("customers", customerQuery.search, abort.signal, signal => transport.listCustomers(scope, customerQuery, signal)).then(value => { if (!abort.signal.aborted && settle(customerQuery, value.total, page => setCustomerQuery(current => ({ ...current, page })))) { setCustomers(value); setAnswered(current => ({ ...current, customers: customerQuery })); } });
-    void load.catch(error => { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } });
+    void load.catch(error => { if (!abort.signal.aborted) { setLoadError(true); loseAccess(error); } });
     return () => abort.abort();
   }, [scope, scopeActive, transport, query, customerQuery, section, refresh, ask]);
   const blocked = closed || commandState.kind === "disposed" || commandState.kind === "failed" && (commandState.retryable || commandState.failure === "access" || commandState.failure === "storage" || commandState.failure === "conflict" && !conflictReviewed);
@@ -242,7 +242,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       const id = customerPanel.id;
       const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
       try { const record = await transport.getCustomer(scope, id, abort.signal); if (!abort.signal.aborted) { setCustomerPanel(current => current?.id === id ? { ...record, editing: current.editing } : current); setConflictReviewed(true); } }
-      catch (error) { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
+      catch (error) { if (!abort.signal.aborted) { setLoadError(true); loseAccess(error); } }
       return;
     }
     if (!editing?.id && !selected?.id) { setRefresh(value => value + 1); return; }
@@ -250,7 +250,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
     try {
       const record = await transport.getInvoice(scope, editing?.id ?? selected!.id, abort.signal);
       if (!abort.signal.aborted) { setSelected(record); if (editing) setEditing(current => current ? { ...current, version: record.version } : null); setConflictReviewed(true); setRefresh(value => value + 1); }
-    } catch (error) { if (!abort.signal.aborted) { setLoadError(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
+    } catch (error) { if (!abort.signal.aborted) { setLoadError(true); loseAccess(error); } }
   };
   const status = commandState.kind === "failed" ? <CommandFailed state={commandState} retry={() => void controller.current?.retry()} reload={() => void reload()} /> : null;
   const saveDraft = (draft: InvoicePreview, options?: SaveOptions) => {
@@ -270,7 +270,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       const { items } = await transport.listCustomers(scope, { page: 1, page_size: 25, search }, signal);
       for (const item of items) offered.current.set(item.id, item);
       return items.map(customerForEditor);
-    } catch (error) { if (!signal.aborted && error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); throw error; }
+    } catch (error) { if (!signal.aborted) loseAccess(error); throw error; }
   };
   const whole = selected && editing?.id === selected.id ? selected : editing?.whole ?? null, saved = whole ?? editing?.row ?? null;
   const savedInput = saved ? invoiceForEditor(saved.data, saved.id) : null;
@@ -303,7 +303,7 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, currency, trans
       if (abort.signal.aborted) return;
       setLoadError(true);
       if (alreadySent) { setEditing(null); setSelected(null); }
-      if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true);
+      loseAccess(error);
     }
   };
   const openRow = (id: string) => {

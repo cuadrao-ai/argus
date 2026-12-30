@@ -2727,7 +2727,7 @@ approved copy:
 
 Issue #3080 is the contract: every state, with its words and its buttons. This part says how
 the screens are built. They are the connected screens, which a Business has while invoicing is
-on. [The invoicing example](#the-invoicing-example) shares their components and shows more.
+on. [The full invoicing shell](#the-full-invoicing-shell) shares their components and shows more.
 
 Two sections share one switch, «Facturas» and «Clientes». On a phone the page's name and the
 button to create share the first row, and the search stands beside the settings. From the
@@ -2890,13 +2890,14 @@ column «Por cobrar», the cards «Facturado», «Cobrado» and «Por cobrar», 
 «Programadas», and the choice of currency in the list and in the editor. They are hidden, never
 deleted.
 
-#### The invoicing example
+#### The full invoicing shell
 
-The example is Facturación with made-up data (`InvoicingPreview`). It shares the lists, the
+The full invoicing shell is the approved picture of the whole of Facturación, with made-up data
+(`InvoicingPreview`). The connected screens grow into it. It shares the lists, the
 customer's form, the frame and the steps above, and it shows every piece that the connected
 screens hide. #2937 owns what it takes from here next. Until then it differs in this:
 
-- `InvoiceDocument` draws its invoice, and the example adds up its own amounts.
+- `InvoiceDocument` draws its invoice, and the shell adds up its own amounts.
 - Its list groups Moneda | Total | Por cobrar, with one currency filter. Its cards show only in
   Todas and follow the filters across pages: two currencies, and a dossier for the rest. An
   amount never changes currency.

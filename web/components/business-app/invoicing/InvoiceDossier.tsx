@@ -11,10 +11,12 @@ import { FormField, useFieldChecks } from "@/components/ui/FormField";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../business-ui";
 import DossierDocument from "../dossier/DossierDocument";
 import { ToolbarPicker } from "../transacciones/RecordsToolbar";
-import InvoiceDocument, { InvoiceDate, InvoiceMoney, printInvoiceDocument, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
+import InvoiceDocument, { printInvoiceDocument } from "./InvoiceDocument";
 import InvoiceCorrectionForm, { InvoiceCorrectionHistory } from "./InvoiceCorrections";
 import InvoiceDateField from "./InvoiceDateField";
-import { validDraft, hundredths, invoiceSettlement, isInvoiceVoid, invoiceState, validIsoDate, type InvoiceCommand, type InvoicePayment, type InvoicePreview } from "./invoice-preview-model";
+import { validDraft, hundredths, validIsoDate, type InvoicePayment, type InvoicePreview } from "./invoice-draft";
+import { invoiceSettlement, isInvoiceVoid, invoiceState, type InvoiceCommand } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
 export type InvoiceDossierView = "detail" | "customer" | "delivery" | "payment" | "correction";

@@ -8,7 +8,7 @@ import type { Period } from "../business-format";
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import { RecordsCurrencyPicker } from "../transacciones/RecordsToolbar";
 import { DENSITY_ROW_PX, type Density } from "../transacciones/table-density";
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./invoice-display";
 import InvoiceListSettings from "./InvoiceListSettings";
 import { StageBadge } from "./InvoiceRecordPanel";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";

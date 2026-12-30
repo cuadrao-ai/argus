@@ -5,7 +5,7 @@ import { Check, ChevronDown } from "lucide-react";
 import lines from "@cuadrao/shared/invoice-lines.json";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import { fieldClass, fieldLabelClass } from "@/components/ui/form-field";
-import { useInvoiceWords } from "./InvoiceDocument";
+import { useInvoiceWords } from "./invoice-display";
 import { reveal } from "./focus-field";
 import { unitName } from "./invoice-units";
 import styles from "./invoice-editor.module.css";
