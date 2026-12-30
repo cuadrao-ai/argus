@@ -120,10 +120,20 @@ class AuthorityReason(Contract):
     message: str
 
 
+class SentTexts(Contract):
+    """What the revision that was sent says and its printed copy leaves out."""
+
+    customer_email: str = ""
+    notes: str = ""
+    terms: str = ""
+    instructions: str = ""
+
+
 class InvoiceIssuance(InvoiceAttempt):
     """The latest attempt, with the printed copy of what was sent."""
 
     representation: InvoiceRepresentation
+    texts: SentTexts
     artifacts_ready: bool = False
     #: Only of a rejection, or of an acceptance with observations.
     authority_reason: AuthorityReason | None = None

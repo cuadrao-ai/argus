@@ -19,7 +19,10 @@ select i.*,
  case when i.state in ('rejected','accepted_conditional') then
   (select e.evidence->'authority' from public.business_invoice_issue_observations e
     where e.issue_id=i.id and e.evidence->'authority'->>'code'=i.diagnostic
-    order by e.observed_at desc limit 1) end as authority_reason
+    order by e.observed_at desc limit 1) end as authority_reason,
+ (select jsonb_strip_nulls(jsonb_build_object('customer_email',r.data->'customer_input'->'email',
+    'notes',r.data->'notes','terms',r.data->'terms','instructions',r.data->'instructions'))
+   from public.business_invoice_revisions r where r.id=i.revision_id) as texts
 from public.business_invoice_issues i
 """
 #: The last attempt ``f`` of invoice ``i``, one index lookup for each invoice.
@@ -56,6 +59,7 @@ def issuance_view(row: IssueRow) -> InvoiceIssuance:
         number=row["number"],
         diagnostic=row["diagnostic"],
         representation=_served_copy(row),
+        texts=row["texts"],
         artifacts_ready=row["artifacts_ready"],
         authority_reason=row["authority_reason"],
     )

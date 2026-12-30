@@ -945,6 +945,22 @@ async def test_a_sent_invoice_cannot_change_but_a_refused_one_can(desk):
     assert desk.latest(saved) == row
 
 
+async def test_a_corrected_invoice_still_says_what_went_out(desk):
+    first = invoice_draft(notes="Enviada", terms="Contado", instructions="Pagar en caja")
+    saved, _ = await send(desk, FakeFiscalService(REJECTED), desk.save(first))
+    buyer = first.customer_input.model_copy(update={"email": "otro@example.test"})
+    desk.save(invoice_draft(notes="Corregida", customer_input=buyer), saved)
+    shown = desk.store.invoice(desk.owner, None, saved.id)
+    assert (shown.data.notes, shown.data.terms) == ("Corregida", "")
+    assert shown.data.customer_input.email == "otro@example.test"
+    assert shown.issuance.texts.model_dump() == {
+        "customer_email": "cliente@example.test",
+        "notes": "Enviada",
+        "terms": "Contado",
+        "instructions": "Pagar en caja",
+    }
+
+
 def computed(invoice) -> tuple:
     return (
         invoice.line_amounts,
