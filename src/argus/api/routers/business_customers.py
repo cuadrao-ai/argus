@@ -3,12 +3,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
-from argus.api.business_drafts import DraftContext, action_problem, require_drafts
+from argus.api.business_drafts import (
+    DraftContext,
+    action_problem,
+    require_drafts,
+    trusted_actor,
+)
 from argus.api.business_invoicing import require_invoicing
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.routers.business_drafts import _key
-from argus.api.routers.business_fiscal_operations import _actor
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoicing import (
     Customer,
@@ -56,7 +60,7 @@ def list_customers(
     try:
         return customers(
             Store(context.service.authority.pool),
-            _actor(context),
+            trusted_actor(context),
             context.grant_id,
             query,
             archived,
@@ -69,7 +73,7 @@ def list_customers(
 def get_customer(request: Request, customer_id: UUID, context: Context) -> Customer:
     try:
         return Store(context.service.authority.pool).customer(
-            _actor(context), context.grant_id, customer_id
+            trusted_actor(context), context.grant_id, customer_id
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -81,7 +85,11 @@ def create_customer(
 ) -> Customer:
     try:
         return Store(context.service.authority.pool).save_customer(
-            _actor(context), context.grant_id, None, body, _key(request, idempotency_key)
+            trusted_actor(context),
+            context.grant_id,
+            None,
+            body,
+            _key(request, idempotency_key),
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -97,7 +105,7 @@ def save_customer(
 ) -> Customer:
     try:
         return Store(context.service.authority.pool).save_customer(
-            _actor(context),
+            trusted_actor(context),
             context.grant_id,
             customer_id,
             body,

@@ -4,26 +4,22 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from argus.api.body_limits import body_limit, read_body
-from argus.api.business_drafts import DraftContext, action_problem, require_drafts
+from argus.api.business_drafts import (
+    DraftContext,
+    action_problem,
+    require_drafts,
+    trusted_actor,
+)
 from argus.api.business_invoicing import require_invoicing
 from argus.api.documents import NO_STORE
 from argus.api.fiscal_operations import require_fiscal
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import FiscalOperation
 from argus.domain.business.fiscal_sandbox.contracts import FiscalPrepare, FiscalSubmit
 from argus.domain.business.fiscal_sandbox.service import Service
 
 router = APIRouter(tags=["business"])
 MAX_CALLBACK_BYTES = 32 * 1024
-
-
-def _actor(context: DraftContext) -> TrustedActor:
-    if context.space_id is None:
-        raise HTTPException(404, detail="business_record_not_found", headers=NO_STORE)
-    return TrustedActor(
-        actor_id=context.actor_id, space_id=UUID(context.space_id), actor_kind="member"
-    )
 
 
 async def _operation(
@@ -36,7 +32,7 @@ async def _operation(
     """The scoped operation. One that belongs to an invoice is Facturación's,
     so it answers Facturación's refusal while invoicing is off; a manifest
     case stays on the fiscal gate alone."""
-    operation = await service.get(_actor(context), context.grant_id, operation_id)
+    operation = await service.get(trusted_actor(context), context.grant_id, operation_id)
     if operation.invoice_id is not None:
         require_invoicing(request, response)
     return operation
@@ -54,7 +50,9 @@ async def prepare(
 ):
     response.headers.update(NO_STORE)
     try:
-        return await service.prepare(_actor(context), context.grant_id, body.case_id)
+        return await service.prepare(
+            trusted_actor(context), context.grant_id, body.case_id
+        )
     except ActionError as error:
         raise action_problem(request, error.result) from None
 
@@ -91,7 +89,7 @@ async def submit(
     try:
         await _operation(request, response, service, context, operation_id)
         return await service.submit(
-            _actor(context), context.grant_id, operation_id, body.payload_digest
+            trusted_actor(context), context.grant_id, operation_id, body.payload_digest
         )
     except ActionError as error:
         raise action_problem(request, error.result) from None
@@ -109,7 +107,7 @@ async def artifact(
     try:
         await _operation(request, response, service, context, operation_id)
         content = await service.artifact(
-            _actor(context), context.grant_id, operation_id, kind
+            trusted_actor(context), context.grant_id, operation_id, kind
         )
         return Response(
             content,
