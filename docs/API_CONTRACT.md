@@ -3819,8 +3819,11 @@ between per-line rounding and fiscal tax-bucket rounding refuses preparation.
 
 Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
-Search covers saved customer name, fiscal number, invoice ID and notes. Matching rows/counts/sums
-share the same filters and database snapshot. Stage counts omit search/currency/stage
+Search finds text in the customer name and the notes as the customer `search` finds it
+in a name: without case or accents, and with `%` and `_` as text. Letters and digits
+also find the fiscal number that has them, so `e32 0000 008001` finds `E320000008001`.
+A send that did not go out leaves no number to find, and the invoice ID is not searched.
+Matching rows/counts/sums share the same filters and database snapshot. Stage counts omit search/currency/stage
 filters. Stages are draft, issued, processing, rejected and uncertain. The filter also
 takes `to_resolve`, which is rejected and uncertain together, and `stage_counts` has it
 too. A stage with no invoice has no count. Payment-based stages are unavailable until

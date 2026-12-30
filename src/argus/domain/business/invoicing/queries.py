@@ -59,7 +59,8 @@ STAGE = f"""case {_SENT}
         when o.contact_token is not null and o.provider_id is null then 'uncertain'
         else 'processing' end"""
 
-_NUMBER = "coalesce(f.number,o.number)"
+# The number that a person sees: a send that did not go out shows none.
+_NUMBER = "coalesce(case when f.state<>'not_sent' then f.number end,o.number)"
 
 # Each invoice with its current revision, its last attempt, its sandbox operation and that one's first legal answer.
 CURRENT = f"""public.business_invoices i
@@ -69,7 +70,32 @@ CURRENT = f"""public.business_invoices i
  left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
    where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true"""
 
-_BASE = f"""
+
+def _has_text(text: str) -> str:
+    """SQL that is true when ``text`` has the search, its one value. Search owns
+    how they compare: no case, no accents, and no mark with a special meaning."""
+
+    return f"argus_private.business_search_fold({text}) like (select argus_private.business_search_pattern(%s))"
+
+
+def _text_or_number(search: str) -> tuple[str, tuple[str, ...]]:
+    """The condition and its values: the customer or the notes have this text or,
+    when it is letters and digits, the number that the row shows has them."""
+
+    if not search.strip():
+        return "", ()
+    text = _has_text("concat_ws(' ',data->'customer_input'->>'name',data->>'notes')")
+    typed = "".join(search.upper().split())
+    if not typed.isalnum():
+        return f" and {text}", (search,)
+    return f" and ({text} or position(%s in number)>0)", (search, typed)
+
+
+def _listing(matches: str) -> str:
+    """``base`` is each invoice of a Business in a period, and ``filtered`` is
+    those that the stage, the currency and the search keep."""
+
+    return f"""
 with base as (
  select i.*,r.id as revision_id,r.data,r.amounts,{_NUMBER} as number,
    case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance,
@@ -80,8 +106,7 @@ with base as (
  and (%s::text is null or (pg_input_is_valid(r.data->>'issued_on','date') and r.data->>'issued_on'<=%s))
 ), filtered as (
  select * from base where (%s='all' or stage=any(%s))
- and (%s::text is null or data->>'currency'=%s)
- and (%s='' or position(lower(%s) in lower(concat_ws(' ',data->'customer_input'->>'name',data->>'notes',number,id::text)))>0)
+ and (%s::text is null or data->>'currency'=%s){matches}
 )
 """
 
@@ -95,6 +120,8 @@ def invoices(
     start = query.date_from.isoformat() if query.date_from else None
     end = query.date_to.isoformat() if query.date_to else None
     stages = sorted(TO_RESOLVE) if query.stage == "to_resolve" else [query.stage]
+    matches, terms = _text_or_number(query.search)
+    listing = _listing(matches)
     args = (
         actor.space_id,
         start,
@@ -105,18 +132,17 @@ def invoices(
         stages,
         query.currency,
         query.currency,
-        query.search,
-        query.search,
+        *terms,
     )
     direction = "desc" if query.sort == "newest" else "asc"
     with store.transaction(actor, grant) as db:
         rows = db.execute(
-            _BASE
+            listing
             + f" select * from filtered order by created_at {direction},id {direction} limit %s offset %s",
             (*args, query.page_size, (query.page - 1) * query.page_size),
         ).fetchall()
         metadata = db.execute(
-            _BASE
+            listing
             + """
  select (select count(*) from filtered) as total,
  coalesce((select jsonb_object_agg(stage,n) from (select stage,count(*) n from base group by stage) c),'{}'::jsonb) as stage_counts,
@@ -159,7 +185,7 @@ def _name_or_phone(search: str) -> tuple[str, tuple[str, ...]]:
 
     if not search.strip():
         return "", ()
-    name = "argus_private.business_search_fold(data->>'name') like (select argus_private.business_search_pattern(%s))"
+    name = _has_text("data->>'name'")
     if len(digits(search)) < 3 or any(character.isalpha() for character in search):
         return f" and {name}", (search,)
     phone = "position((select argus_private.business_search_digits(%s)) in argus_private.business_search_digits(data->>'phone'))>0"

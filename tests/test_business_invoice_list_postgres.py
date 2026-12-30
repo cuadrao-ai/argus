@@ -38,6 +38,7 @@ SENDS = {
     "not_sent": (FiscalProviderError("provider_refused", no_document=True), "draft"),
 }
 LIVE = ("sending", "waiting", "accepted", "accepted_conditional", "unknown")
+NAME = "Café Horizonte"
 
 
 async def test_every_state_has_one_stage():
@@ -89,7 +90,7 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     assert page.stage_counts == {stage: 1} | ({"to_resolve": 1} if to_resolve else {})
     billed = [(row.currency, row.billed) for row in page.summaries]
     assert billed == ([("DOP", saved.amounts.total)] if stage == "issued" else [])
-    assert listed(desk, stage=stage, search=FIRST["E32"]).total == 1
+    assert listed(desk, stage=stage, search=FIRST["E32"]).total == int(stage != "draft")
     assert listed(desk, stage="to_resolve").total == to_resolve
     (row,) = customers(desk.store, desk.owner, None, Query()).items
     assert (row.last_invoice and row.last_invoice.number) == (
@@ -99,6 +100,30 @@ async def test_the_list_and_the_editor_show_the_last_send(desk, state):
     assert (opened.issuance.state, opened.issuance.number) == (state, FIRST["E32"])
     assert opened.stage == item.stage == stage
     assert opened.issuance.representation.totals.total == saved.amounts.total
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        ("cafe", True),
+        ("CAFÉ HORIZONTE", True),
+        ("mediodia", True),
+        ("0008001", True),
+        ("e32 0000 008001", True),
+        ("E320000008002", False),
+        ("10%", True),
+        ("c%e", False),
+        ("caf_", False),
+    ],
+)
+async def test_the_invoice_search_reads_what_a_person_sees(desk, typed, found):
+    """As the customer list reads a name: no case and no accents, and each mark is
+    text. The number is its letters and digits, and never the hidden ID."""
+    customer = invoice_draft().customer_input.model_copy(update={"name": NAME})
+    draft = invoice_draft(customer_input=customer, notes="Al mediodía, 10% menos")
+    saved = await sent(desk, "accepted", desk.save(draft))
+    assert listed(desk, search=typed).total == int(found)
+    assert listed(desk, search=str(saved.id)).total == 0
 
 
 async def test_to_resolve_is_every_rejected_or_uncertain_invoice(desk):
