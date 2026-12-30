@@ -31,14 +31,10 @@ from .store import InvoiceError
 
 class InvoiceSetup(Contract):
     profile: InvoiceIssuer
-    issuer_ready: bool
-    email_configured: bool
     certificate: InvoiceCertificate | None
     ranges: tuple[NumberRange, ...]
     provider_ready: bool
     permissions: InvoiceSetupPermissions
-    #: Every fact above holds, and this person may issue.
-    dispatch_available: bool
 
 
 def setup_row(db: Cursor, space_id: UUID, *, lock: bool = False) -> dict[str, Any]:
@@ -86,11 +82,11 @@ def require_setup(auth: Authorization) -> None:
 
 def _details(row: dict[str, Any]) -> BusinessDetails:
     return BusinessDetails.model_validate(row["business_provided_details"])
-    listed = row["dgii_trade_name"] or ""
 
 
 def issuer_view(row: dict[str, Any]) -> InvoiceIssuer:
     details = _details(row)
+    listed = row["dgii_trade_name"] or ""
     return InvoiceIssuer(
         rnc=row["business_rnc"] or "",
         legal_name=row["business_legal_name"]
@@ -161,24 +157,14 @@ def setup_view(
     db: Cursor, auth: Authorization, row: dict[str, Any], *, provider_ready: bool
 ) -> InvoiceSetup:
     seller = issuer_view(row)
-    errors = _issuer_errors(row, seller)
-    allowed = permissions(auth)
-    ranges = (
-        list_ranges(db, auth.context.actor.space_id, seller.rnc) if seller.rnc else ()
-    )
     return InvoiceSetup(
         profile=seller,
-        issuer_ready=not errors,
-        email_configured="email" not in errors,
         certificate=certificate_on(row),
-        ranges=ranges,
+        ranges=list_ranges(db, auth.context.actor.space_id, seller.rnc)
+        if seller.rnc
+        else (),
         provider_ready=provider_ready,
-        permissions=allowed,
-        dispatch_available=provider_ready
-        and not errors
-        and certificate_usable(row)
-        and any(grant.next_number for grant in ranges)
-        and allowed.issue,
+        permissions=permissions(auth),
     )
 
 

@@ -138,7 +138,7 @@ test("an answer from before the units, the tax lines and the verification still 
 });
 test("the Business of an invoice that is not sent yet is read from the setup, as far as it is complete", async () => {
   const profile = { ...serverCopy().seller, legal_name: "", province_name: "", municipality_name: "" };
-  const calls = serve(() => Response.json({ profile, issuer_ready: false, email_configured: true, certificate: null, ranges: [], provider_ready: true, permissions: { configure: false, issue: false }, dispatch_available: false }));
+  const calls = serve(() => Response.json({ profile, certificate: null, ranges: [], provider_ready: true, permissions: { configure: false, issue: false } }));
   expect(await getInvoiceIssuer(invoiceScope)).toMatchObject({ rnc: "131000001", legal_name: "", trade_name: "Colmado Sintético", address: "Calle Uno 1" });
   expect(calls.map(call => [call.method, call.path, call.headers.get("X-Business-Grant")])).toEqual([["GET", "/business/invoices/setup", invoiceScope.grantId]]);
 });

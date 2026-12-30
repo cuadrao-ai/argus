@@ -16225,10 +16225,6 @@ components:
       properties:
         profile:
           $ref: '#/components/schemas/InvoiceIssuer'
-        issuer_ready:
-          type: boolean
-        email_configured:
-          type: boolean
         certificate:
           anyOf:
           - $ref: '#/components/schemas/InvoiceCertificate'
@@ -16241,19 +16237,14 @@ components:
           type: boolean
         permissions:
           $ref: '#/components/schemas/InvoiceSetupPermissions'
-        dispatch_available:
-          type: boolean
       additionalProperties: false
       type: object
       required:
       - profile
-      - issuer_ready
-      - email_configured
       - certificate
       - ranges
       - provider_ready
       - permissions
-      - dispatch_available
     InvoiceSetupPermissions:
       properties:
         configure:
