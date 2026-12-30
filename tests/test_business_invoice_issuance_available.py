@@ -25,7 +25,6 @@ INVOICING_ROUTES = (
     ("POST", "/business/invoices/amounts"),
     ("GET", "/business/invoices/{invoice_id}"),
     ("PUT", "/business/invoices/{invoice_id}"),
-    ("POST", "/business/invoices/{invoice_id}/prepare"),
 )
 ROUTE_IDS = {"customer_id": UUID(int=1), "invoice_id": UUID(int=2)}
 

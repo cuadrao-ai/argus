@@ -29,8 +29,6 @@ def start_issuance(app: FastAPI) -> None:
         return
     if settings.invoice_local_smtp_port and _production_like_environment():
         raise RuntimeError("CUADRAO_INVOICE_LOCAL_SMTP_PORT is local only.")
-    if getattr(app.state, "fiscal_sandbox", None) is not None:
-        raise RuntimeError("invoice_adapter_conflict")
     pool = getattr(app.state, "financial_accounts_pool", None)
     if pool is None:
         raise RuntimeError("invoice_durable_store_required")

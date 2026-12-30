@@ -1,4 +1,3 @@
-import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -6,7 +5,6 @@ from fastapi import APIRouter, Depends, Request
 
 from argus.api.business_drafts import trusted_actor
 from argus.api.business_invoicing import require_invoicing
-from argus.api.fiscal_operations import require_fiscal
 from argus.api.routers.business_customers import Context, Key, invoice_problem
 from argus.api.routers.business_drafts import _key
 from argus.domain.business.authority import ActionError
@@ -15,10 +13,8 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceDraft,
     InvoiceDraftAmounts,
     InvoicePage,
-    InvoicePrepare,
     InvoiceWrite,
 )
-from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.invoicing.queries import Query, invoices
 from argus.domain.business.invoicing.store import Store
 
@@ -100,30 +96,6 @@ def save_invoice(
             invoice_id,
             body,
             _key(request, idempotency_key),
-        )
-    except ActionError as error:
-        raise invoice_problem(request, error) from None
-
-
-@router.post("/{invoice_id}/prepare", response_model=Invoice)
-async def prepare_invoice(
-    request: Request,
-    invoice_id: UUID,
-    body: InvoicePrepare,
-    context: Context,
-    service: Annotated[Service, Depends(require_fiscal)],
-) -> Invoice:
-    from argus.domain.business.fiscal_sandbox.preparation import prepare
-
-    try:
-        return await asyncio.to_thread(
-            prepare,
-            Store(context.service.authority.pool),
-            service,
-            trusted_actor(context),
-            context.grant_id,
-            invoice_id,
-            body.expected_version,
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None

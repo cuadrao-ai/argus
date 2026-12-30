@@ -3704,8 +3704,8 @@ answers 404 `business_invoicing_unavailable` otherwise, and
 `GET /business/workspace` reports the same gate as `invoicing_available`.
 Every request rechecks the selected live
 Business membership and closure. All responses use `Cache-Control: no-store`.
-Read requires read permission; create, save and prepare require prepare permission.
-Only an Owner can submit the existing fiscal operation.
+Read requires read permission; create, save, review and issue require prepare
+permission. Owners, admins and editors have it. Viewers only read.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
@@ -3716,9 +3716,8 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts and per-currency billed sums |
 | `POST /business/invoices` | `{data}` plus `Idempotency-Key` | 201 saved incomplete draft and immutable revision |
 | `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts,taxable,exempt,tax_buckets}` of a draft that is not saved. Prepare permission; it writes nothing |
-| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, the amounts of `POST /business/invoices/amounts`, field errors and optional operation |
+| `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, the amounts of `POST /business/invoices/amounts`, field errors and `issuance` |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
-| `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
 | `GET /business/invoices/setup` | none | Issuer profile, certificate expiry, number ranges, what is ready and what this person may do |
 | `PUT /business/invoices/setup` | `{branch}`, at most 20 characters | Updated setup; Owner or Admin |
 | `PUT /business/invoices/certificate` | multipart `file` (at most 1 MiB) and `password` | Expiry date only; Owner or Admin; the file and password are never stored |
@@ -3746,7 +3745,7 @@ the saved form: `+1 809 555 0142` and digits only. A refusal is 422 `customer_in
 with `context.field_errors` naming `required`, `email`, `tax_id`, `provider_max_<n>`,
 `phone_empty`, `phone_length`, `phone_format` or `phone_region` per field. A value equal
 to the stored one is never refused, so a customer saved before a rule keeps saving. An
-invoice draft also accepts a `tax_id` with dashes, and preparation sends its digits.
+invoice draft also accepts a `tax_id` with dashes, and a send carries its digits.
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring
@@ -3761,7 +3760,7 @@ terms/instructions/notes, delivery preparation and explicit fiscal
 classification. Saving a draft never creates a customer. Contact changes never
 refresh existing draft or issued snapshots implicitly; the client must explicitly
 save the selected contact values into a new draft revision. Archive hides the
-contact from default selection and blocks new preparation while preserving history.
+contact from default selection and blocks a new send while preserving history.
 
 An item can have a `unit` of measure, one of the codes in
 `shared/cuadrao_shared/invoice_lines.json`. A write may send null or leave the key out,
@@ -3803,29 +3802,21 @@ an older shape is not returned: the retry answers the invoice as it is now.
 A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
-Prepared invoices refuse further draft saves, including when submission is uncertain.
-So does an invoice with a live send: both answer 409 `invoice_already_prepared`.
+An invoice with a live send refuses further draft saves, also while that send is
+uncertain: 409 `invoice_already_prepared`.
 
-Preparation uses the configured sandbox manifest only for its authorized issuer,
-account/company and reserved E31/E32 number. The saved revision supplies line items,
-buyer, dates and amounts. Current Business country must be DO and saved issuer
-identity must match the configured issuer. Full issuer/customer/revision/payload
-snapshots bind atomically to the existing operation. Repeated preparation returns
-the same operation, and a reserved number cannot bind to another invoice.
-Linked artifact retrieval additionally checks XML total/buyer/currency and PDF text for the expected number, issuer, amount and DOP marker; a mismatch is unavailable and never authorizes another issue.
-The legacy case-based endpoint remains compatible. Operation responses add nullable
-`invoice_id` and `invoice_revision_id`; private snapshots never enter public responses.
+A send requires DOP, explicit goods/services, taxable/exempt, 18/16/0 percent tax, tax
+excluded from line price, cash/credit and income type. USD/EUR and tax-included drafts
+remain saved, and `review` names what stops each one. The note, terms too long for their
+own field and the instructions join with two newlines into the printed note, and
+`issuance.texts` keeps each one apart. That note is not an XML fiscal field. No
+truncation or prose inference occurs. Line discounts include their matching amount
+subdiscount.
 
-The first issuing envelope requires DOP, explicit goods/services, taxable/exempt,
-18/16/0 percent tax, tax excluded from line price, cash/credit and income type.
-USD/EUR and tax-included drafts remain saved with explicit preparation errors.
-Preparation enforces item description 80, customer name 150 and payment term 15
-characters. Sender and customer addresses use the same limit as Business profile
-details. Notes and instructions join with two newlines into the official
-PDF note, at most 250 combined; the original fields remain separate in the immutable
-snapshot. That PDF note is not an XML fiscal field. No truncation or prose inference
-occurs. Line discounts include their matching amount subdiscount. A discrepancy
-between per-line rounding and fiscal tax-bucket rounding refuses preparation.
+An original is saved only when it says what was sent. The XML is signed, has the security
+code of the send, and names its number, issuer, buyer, total and reference, in DOP only.
+The PDF text has the number, the issuer, the total and a DOP marker. An original that
+fails is not saved, the acceptance stays, and nothing authorizes another issue.
 
 Each invoice answer has `row`, the facts that its row in the list shows:
 `{number, customer_name, issued_on, due_on, total, currency}`. After the DGII rejects a
@@ -3848,8 +3839,6 @@ takes `to_resolve`, which is rejected and uncertain together, and `stage_counts`
 too. A stage with no invoice has no count. Payment-based stages are unavailable until
 shared allocations exist. Only the first confirmed
 accepted/accepted-with-observations fiscal outcome enters billed sums.
-Without the fiscal operation service wired in the serving process, `prepare` and submit
-answer 404 `fiscal_sandbox_unavailable`.
 
 #### Sending an invoice
 
@@ -3859,8 +3848,8 @@ need only `CUADRAO_BUSINESS_INVOICING_ENABLED`. While it is off each one answers
 service is wired when `CUADRAO_FISCAL_PROVIDER_ORIGIN`,
 `CUADRAO_FISCAL_PROVIDER_ARTIFACT_HOST`, `CUADRAO_FISCAL_PROVIDER_TOKEN` and
 `CUADRAO_FISCAL_CALLBACK_SECRET` are all set. Production accepts only the live service and
-every other environment only the test one: a setting of the wrong one stops the start. It
-is never wired beside the manifest adapter. With none wired, the certificate, issue,
+every other environment only the test one: a setting of the wrong one stops the start.
+With none wired, the certificate, issue,
 reconcile, delivery and callback routes answer the same 404, and
 `GET /business/invoices/setup` says `provider_ready: false`.
 
@@ -3959,54 +3948,12 @@ checked before the body is read. No buyer or Business email is sent to the fisca
 service. Each invoice carries its own payment type and income type; there is no saved
 default for either.
 
-### Business fiscal sandbox operations
+### Business fiscal profile
 
-All paths below use `/api/v1`. The default-off fiscal surface also requires the
-existing Business surface and durable store. Member routes use the live selected
-Business grant (`X-Business-Grant`) and return `Cache-Control: no-store`.
-An operation that belongs to an invoice (`invoice_id` set) is Facturación's:
-its read, submit and artifact routes answer 404 `business_invoicing_unavailable`
-while `invoicing_available` is false, from the same gate as `/business/invoices`.
-The manifest lane (`POST /business/fiscal-operations` with `case_id`, and the
-operations it creates) and the emission webhook stay on the fiscal gate alone.
+All paths below use `/api/v1`.
 
-| Method and path | Request | Result |
-| --- | --- | --- |
-| `POST /business/fiscal-operations` | `{case_id}` only | 201 stable operation from the protected synthetic manifest; live member prepare authority |
-| `GET /business/fiscal-operations/{operation_id}` | none | 200 scoped operation; live read authority |
-| `POST /business/fiscal-operations/{operation_id}/submit` | `{payload_digest}` | 202 current human owner plus approve; separate contact gate; repeated requests never contact again |
-| `GET /business/fiscal-operations/{operation_id}/artifacts/{xml|pdf}` | none | 200 private file proxy; scoped read authority rechecked after network work |
-| `POST /webhooks/fiscal-sandbox/emission` | documented emission JSON, at most 32768 bytes | 202 only after durable commit or recognized duplicate; authenticated exact probe 200 |
-
-The operation response is `{id,business_id,case_id,kind,number,payload_digest,provider_id,state}`.
-State has `submission` (`prepared`, `contacted`, `unknown`, `identified`),
-`processing` (`unreported`, `REGISTERED`, `TO_SEND`, `WAITING_RESPONSE`, `TO_NOTIFY`, `FINISHED`),
-`legal` (`unreported`, `ACCEPTED`, `ACCEPTED_WITH_OBSERVATIONS`, `REJECTED`), independent
-`xml` and `pdf` (`unreported`, `available`, `unavailable`, `retrieval_failed`),
-`delivery: not_requested`, `reconciliation` (`not_needed`, `pending`, `identity_missing`,
-`exhausted`, `conflict`), bounded sanitized `diagnostics`, and `needs_review`.
-Private payload, provenance and storage URLs never appear in the response. The first
-terminal legal outcome remains sticky; conflicting terminals require review.
-Accepted status survives XML/PDF failure. No fiscal endpoint records money or changes
-receipt ingestion, financial approval, collection state or tax exports.
-
-Preparation rejects caller numbers, payloads, buyers, URLs or digests (422). Same manifest
-identity returns the same operation across actors and HTTP keys; changed identity conflicts
-(409). Foreign operations are 404; lost authority is denied by existing Business rules.
-Submit digest mismatch is 409 `fiscal_payload_changed`; disabled contact is 403
-`fiscal_contact_disabled`. Artifact unavailability is 409 `fiscal_artifact_unavailable`.
-No retry-issuance, renumber, clone, reset or email endpoint exists. Unknown without a
-validated external ID requires reconciliation and never permits another create call.
-
-Callbacks require `X-Cuadrao-Fiscal-Callback`, compared in constant time before parsing.
-No browser session or callback Business ID selects the target. Exact issuer/number/type
-on an already contacted selected manifest operation may bind the first external ID.
-Unknown, mismatched, unsupported or post-purge events remain quarantined. Authentication
-failure is 401; oversized body 413; invalid JSON 422; failed durable persistence 503.
-Probe JSON is exactly `{message:"Test message"}` and creates no fiscal observation.
-
-`GET /business/fiscal-profile` returns `{name, tax_id, legal_name, can_edit}` under the same live read
-grant. Optional `draft_id` supplies the existing canonical Business anchor.
+`GET /business/fiscal-profile` returns `{name, tax_id, legal_name, can_edit}` under the live read
+grant of the selected Business (`X-Business-Grant`). Optional `draft_id` supplies the existing canonical Business anchor.
 `name` is the Business name the switcher lists, null while the Business keeps a default name.
 `tax_id` is null until a member with `manage` sets one.
 A set tax id is `{type, value}` where `type` is `rnc` or `cedula` and `value` is digits only.
@@ -4820,12 +4767,10 @@ accept path recorded.
   document settings. `invoicing_available` is the
   server's one answer on Facturación: true only while
   `CUADRAO_BUSINESS_INVOICING_ENABLED` is on (default off) and the fiscal
-  provider is wired in this process (`CUADRAO_FISCAL_SANDBOX_*` complete), so
+  provider is wired in this process (the four settings of "Sending an invoice"), so
   a missing credential offers nothing rather than a broken screen. The same
-  function refuses every `/business/customers` and `/business/invoices` route,
-  and the `/business/fiscal-operations/{operation_id}` read, submit and
-  artifact routes of an operation that belongs to an invoice, with 404
-  `business_invoicing_unavailable`. While it is false the web shows
+  function refuses every `/business/customers` and `/business/invoices` route
+  with 404 `business_invoicing_unavailable`. While it is false the web shows
   no Facturación entry point (sidebar, Inicio, search, Negocio, the top bar's
   heading) and a `?view=invoicing` link lands on Inicio. The web keeps no
   switch of its own.

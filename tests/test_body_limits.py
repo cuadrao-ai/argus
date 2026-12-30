@@ -27,7 +27,6 @@ from argus.api.main import app
 from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.routers import (
     business_bank,
-    business_fiscal_operations,
     business_invoice_issuance,
     business_logo,
     business_parts,
@@ -126,14 +125,6 @@ UPLOADS = [
         413,
         "whatsapp_webhook_too_large",
         WEBHOOK_DETAIL,
-    ),
-    Upload(
-        "POST",
-        "/webhooks/fiscal-sandbox/emission",
-        business_fiscal_operations.MAX_CALLBACK_BYTES,
-        413,
-        "http_error",
-        "fiscal_callback_size",
     ),
     Upload(
         "POST",

@@ -136,7 +136,7 @@ class IssueStore:
         with self._issuing(actor, grant) as (db, _):
             row = Store.invoice_row(db, actor.space_id, invoice_id, lock=False)
             Store.check_version(row, version, {})
-            if row["operation_id"] or live(latest_issue(db, actor.space_id, invoice_id)):
+            if live(latest_issue(db, actor.space_id, invoice_id)):
                 raise InvoiceError("stale_version", "invoice_already_prepared")
             settings = setup_row(db, actor.space_id)
             checked, data, _ = _reviewed(db, row, settings)
@@ -163,8 +163,6 @@ class IssueStore:
                 if latest["review_digest"] != body.digest:
                     raise InvoiceError("stale_version", "invoice_review_changed")
                 return None
-            if row["operation_id"]:
-                raise InvoiceError("stale_version", "invoice_already_prepared")
             settings = setup_row(db, actor.space_id, lock=True)
             checked, data, revision_id = _reviewed(db, row, settings)
             if checked.digest != body.digest:
