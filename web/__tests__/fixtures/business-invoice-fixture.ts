@@ -18,7 +18,7 @@ export function readyInvoice(): InvoiceDraft {
 /** The copy the server prints for `readyInvoice`, with every field that it sends. */
 export function serverCopy(number: string | null = null) {
   return {
-    document_type: "E32" as const, currency: "DOP", number, issued_on: "2026-12-25", due_on: null, sequence_expires_on: null,
+    document_type: "E32" as const, currency: "DOP" as const, number, issued_on: "2026-12-25", due_on: null, sequence_expires_on: null,
     seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético", branch: "", address: "Calle Uno 1", province_code: "01", municipality_code: "0101", province_name: "Distrito Nacional", municipality_name: "Santo Domingo de Guzmán" },
     buyer: { name: "Taller sintético", tax_id: "", address: "" }, payment_type: "cash" as const, income_type: 1 as const,
     lines: [{ description: "Servicio mensual", quantity: "1", unit: null as number | null, unit_price: "1500.00", subtotal: "1500.00", discount: "0.00", net: "1500.00", rate: "18", tax: "270.00", indicator: 1 }],
@@ -52,7 +52,7 @@ export function sentInvoice(state: SendState | null = null, more: Partial<NonNul
   return {
     ...savedInvoice(readyInvoice()), field_errors: {}, stage: state ? STAGES[state] : "draft",
     amounts: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" }, line_amounts: counts ? [] : [{ id: "line-1", net: "1500.00", total: "1770.00" }],
-    issuance: state ? { state, number, diagnostic: null, representation: serverCopy(number), artifacts_ready: state === "accepted" || state === "accepted_conditional", authority_reason: null, ...more } : null,
+    issuance: state ? { state, number, diagnostic: null, representation: serverCopy(number), texts: { customer_email: "", notes: "", terms: "", instructions: "" }, artifacts_ready: state === "accepted" || state === "accepted_conditional", authority_reason: null, ...more } : null,
   };
 }
 

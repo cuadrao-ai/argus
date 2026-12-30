@@ -121,7 +121,7 @@ test("the printed copy carries all that the paper shows, and its verification on
 });
 test("an answer from before the units, the tax lines and the verification still opens", async () => {
   const before = {
-    document_type: "E32", number: "E320000000001", issued_on: "2026-12-25", due_on: null, payment_type: "cash", income_type: 1,
+    document_type: "E32", currency: "DOP", number: "E320000000001", issued_on: "2026-12-25", due_on: null, payment_type: "cash", income_type: 1,
     seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "Colmado Sintético" }, buyer: { name: "Taller sintético", tax_id: "", address: "" },
     lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", net: "1500.00" }], totals: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" },
   };
