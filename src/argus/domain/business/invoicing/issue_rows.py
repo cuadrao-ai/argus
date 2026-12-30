@@ -13,6 +13,9 @@ from .issuance_policy import ACCEPTED, CLOSED, NUMBER_EXPIRES
 
 IssueRow = dict[str, Any]
 
+#: The accepted states, as the list of an SQL ``in``.
+ACCEPTED_SQL = ",".join(f"'{state}'" for state in sorted(ACCEPTED))
+
 ISSUE = """
 select i.*,
  exists(select 1 from public.business_invoice_archive a where a.issue_id=i.id) as artifacts_ready,

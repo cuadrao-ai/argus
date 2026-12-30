@@ -38,7 +38,7 @@ from .issuance_policy import (
 )
 from .issue_payload import issue_payload
 from .issue_review import review
-from .issue_rows import ISSUE, IssueRow, latest_issue, live
+from .issue_rows import ACCEPTED_SQL, ISSUE, IssueRow, latest_issue, live
 from .numbering import next_number, reclaim_number, reserve_number
 from .provider_client import EmissionHint, FiscalProviderError
 from .setup import (
@@ -381,7 +381,8 @@ class IssueStore:
             db.execute(
                 "insert into public.business_invoice_archive(space_id,issue_id,pdf,xml,pdf_sha256,xml_sha256)"
                 " select i.space_id,i.id,%s,%s,%s,%s from public.business_invoice_issues i"
-                " where i.id=%s and i.provider_document_id=%s and i.state in ('accepted','accepted_conditional')"
+                " where i.id=%s and i.provider_document_id=%s"
+                f" and i.state in ({ACCEPTED_SQL})"
                 " on conflict(issue_id) do nothing",
                 (
                     pdf,
@@ -411,7 +412,7 @@ class IssueStore:
                 "select a.pdf,a.xml,a.pdf_sha256,a.xml_sha256 from public.business_invoice_archive a"
                 " join public.business_invoice_issues i on i.id=a.issue_id and i.space_id=a.space_id"
                 " where i.space_id=%s and i.invoice_id=%s"
-                " and i.state in ('accepted','accepted_conditional')",
+                f" and i.state in ({ACCEPTED_SQL})",
                 (actor.space_id, invoice_id),
             ).fetchone()
         if row is None:
