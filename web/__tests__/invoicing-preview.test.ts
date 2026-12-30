@@ -99,6 +99,12 @@ test("an invoice names what is wrong as the server does", () => {
   assert.deepEqual(invoiceDraftErrors({ ...draft(), items: [{ ...draft().items[0], discount: "100.00" }] }), { items: "total" });
 });
 
+test("the total is zero only when the discount of every line takes all of it", () => {
+  const [charged] = draft().items, free = { ...charged, id: "i2", discount: "100.00" };
+  const total = (...items: typeof free[]) => invoiceDraftErrors({ ...draft(), items }).items;
+  assert.deepEqual([total(free, { ...free, id: "i3" }), total(free, charged), total(free, { ...charged, quantity: "" })], ["total", undefined, undefined]);
+});
+
 describe("invoice corrections", () => {
   const issued = () => ({ ...draft(), issuance: "issued" as const });
   const request = (kind: "full_cancellation" | "partial_credit" = "full_cancellation", amount = 10000) => ({ type: "correct" as const, id: "one", correction: { id: "c1", kind, amount, reason: "Error en el documento" } });
