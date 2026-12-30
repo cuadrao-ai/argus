@@ -73,7 +73,7 @@ function walkRows(event: KeyboardEvent<HTMLDivElement>) {
  * of hanging off the trigger past the screen's edge. Más sits at the footer's left, so
  * its panel opens from the trigger's left edge.
  */
-export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Ref<MoreMenuHandle> }) {
+export function ReceiptMoreMenu({ id = "receipt-more", groups, ref }: { id?: string; groups: ReactNode[]; ref?: Ref<MoreMenuHandle> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   /** The row Más was opened for, and where the focus waits for it. */
@@ -103,18 +103,19 @@ export function ReceiptMoreMenu({ groups, ref }: { groups: ReactNode[]; ref?: Re
   });
   // Each group keeps its own key: one that joins above the others must not rebuild their rows, which hold the focus.
   const shown = Children.toArray(groups);
+  const menuId = `${id}-panel`;
   return (
     <CloseMenu.Provider value={close}><div
       ref={host}
       className="mr-auto tablet:relative"
-      data-testid="receipt-more"
+      data-testid={id}
     >
-      <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls="receipt-more-panel" onClick={() => setOpen((value) => !value)} className={`${secondaryButtonClass} whitespace-nowrap max-tablet:px-3`}>
+      <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((value) => !value)} className={`${secondaryButtonClass} whitespace-nowrap max-tablet:px-3`}>
         <span className="max-tablet:sr-only">{t("common.more", "More")}</span>
         <Ellipsis className="h-5 w-5 tablet:hidden" aria-hidden="true" />
         <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none max-tablet:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      <div ref={panel} popover="manual" data-floating-layer="" id="receipt-more-panel" role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={(event) => { wanted.current = null; walkRows(event); }} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
+      <div ref={panel} popover="manual" data-floating-layer="" id={menuId} role="menu" aria-label={t("common.more", "More")} hidden={!open} onKeyDown={(event) => { wanted.current = null; walkRows(event); }} className="w-[22rem] rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-1.5 shadow-[0_8px_28px_rgba(23,43,38,0.14)] dark:border-white/10 dark:bg-[#1f2225]">
         {shown.map((group, index) => <Fragment key={isValidElement(group) ? group.key : index}>{index ? <div role="separator" className="my-1.5 h-px bg-[#DCE0DA] dark:bg-white/10" /> : null}{group}</Fragment>)}
       </div>
     </div></CloseMenu.Provider>

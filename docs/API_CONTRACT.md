@@ -3769,6 +3769,10 @@ An item can have a `unit` of measure, one of the codes in
 and then the key is absent from every answer. That file also has the unit of a product
 without one, the ITBIS rates that a person can choose, how many digits a quantity, price,
 tax or discount can have, and the largest quantity.
+A line needs a price above zero: `field_errors` has `items.<id>.price` as `required`
+for no price and `zero` for a price of 0. The server and the app run one table of line
+cases, `shared/cuadrao_shared/invoice_line_cases.json`, and one of the stages where an
+invoice can be edited, `shared/cuadrao_shared/invoice_edit_cases.json`.
 `shared/cuadrao_shared/invoice_text_limits.json` has the longest that each text of a
 customer, an item and an invoice can be, and the most items. The app and the server read
 both files. A code never leaves them and a limit never gets smaller, because saved drafts
@@ -3890,7 +3894,9 @@ The invoice response adds `issuance`, the latest send, or null when there is non
 `{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
 `representation` is the printed copy that was reviewed. Its `lines[].unit` is the unit
 that goes out: the one of the line, or the default one for a product without a unit. It
-is null for a service and in a copy from before the units. `artifacts_ready` is true once
+is null for a service and in a copy from before the units. Its `sequence_expires_on` is
+the last day of the number. It comes only with an accepted tax credit invoice (E31) and
+is null with every other send, so a screen shows it whenever it comes. `artifacts_ready` is true once
 both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
 callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
 tax authority gave for a rejection or for an acceptance with observations, else null.

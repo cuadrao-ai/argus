@@ -1,0 +1,18 @@
+/* The open invoice: what it says about itself above its sheet, which is on the dotted stage. */
+.drawer,.sheet { display:flex; flex-direction:column; color:var(--segment-text-strong); }
+.drawer { height:100%; }
+.drawer > section,.sheet > section { border-left:0; }
+.page { width:100%; padding:8px 4px; }
+
+.says { display:flex; flex:none; align-items:flex-start; gap:10px; padding:20px; font-size:15px; line-height:22px; text-wrap:pretty; outline:none; }
+.says > svg { flex:none; margin-top:2px; }
+.says > div { display:grid; gap:8px; min-width:0; }
+.muted { color:var(--segment-text); }
+
+/* The bottom sheet scrolls its whole body, so the dots reach its edges and the lines hold on to the top of it. */
+.sheet { min-height:calc(100% + 16px); margin:0 -16px -16px; }
+.sheet > section { flex:1 0 auto; }
+.sheet > section > div { overflow:visible; }
+.sheet .page { padding:0 0 8px; }
+.sheet .says { padding:4px 16px 20px; }
+@media (min-height:600px) { .sheet .says { position:sticky; top:0; z-index:1; } }

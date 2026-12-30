@@ -73,13 +73,11 @@ test("invoice stage tabs announce real counts and support arrow, Home and End ke
   const { act, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
-  const i18next = (await import("i18next")).default;
-  const spanish = (await import("@/public/locales/es-419/common.json")).default;
+  const { translate } = await import("./support/i18n-instance");
   const { default: InvoiceStageTabs } = await import("@/components/business-app/invoicing/InvoiceStageTabs");
   const { invoicePreviewSeed } = await import("@/components/business-app/invoicing/invoice-preview-model");
   type InvoiceFilter = import("@/components/business-app/invoicing/invoice-preview-model").InvoiceFilter;
-  const i18n = i18next.createInstance();
-  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
+  const i18n = await translate("es-419");
   function Example() {
     const [value, setValue] = useState<InvoiceFilter>("all");
     return <I18nextProvider i18n={i18n}><InvoiceStageTabs value={value} invoices={invoicePreviewSeed("correction-confirmed", "Motivo")} onChange={setValue} /><div id="invoice-stage-results" role="tabpanel" aria-labelledby={`invoice-stage-${value}`} /></I18nextProvider>;

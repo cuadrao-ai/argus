@@ -15,6 +15,9 @@ ACCEPTED = frozenset({"accepted", "accepted_conditional"})
 #: The attempt is over and there is no invoice. The person may send again.
 CLOSED = frozenset({"rejected", "not_sent"})
 TERMINAL = ACCEPTED | CLOSED
+#: The kinds whose number has a last day. The request states it, and so does
+#: the invoice once it is accepted.
+NUMBER_EXPIRES = frozenset({"E31"})
 
 Stage = Literal["draft", "issued", "processing", "rejected", "uncertain"]
 #: The one tab and badge of an invoice, from its last send.

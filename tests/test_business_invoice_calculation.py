@@ -18,11 +18,13 @@ from argus.domain.business.invoicing.calculation import (
     draft_amounts,
     invoice_amounts,
 )
+from argus.domain.business.invoicing.issuance_policy import ACCEPTED, STAGES
 from argus.domain.business.invoicing.issue_payload import (
     checked_calculation,
     issue_payload,
 )
 from argus.domain.business.invoicing.issue_review import review
+from argus.domain.business.invoicing.issue_rows import issuance_view
 from argus.domain.business.invoicing.setup import require_issuer
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.ledger import today
@@ -454,6 +456,35 @@ def test_a_tax_credit_invoice_needs_a_number_that_is_still_valid(seller, expiry)
     with pytest.raises(InvoiceError) as refusal:
         outgoing(data, seller, "E310000000123", expiry)
     assert refusal.value.field_errors == {"document_type": "sequence_expiry"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "state", "shown"),
+    [
+        *(("E31", state, state in ACCEPTED) for state in sorted(STAGES)),
+        *(("E32", state, False) for state in sorted(ACCEPTED)),
+    ],
+)
+def test_only_an_accepted_tax_credit_invoice_shows_the_last_day_of_its_number(
+    seller, kind, state, shown
+):
+    buyer = CustomerInput(name="Cliente de prueba", tax_id="131111222")
+    data = draft(document_type=kind, customer_input=buyer)
+    expiry = type(today()).fromisoformat("2028-12-31")
+    copy, sent = outgoing(data, seller, f"{kind}0000000123", expiry)
+    served = issuance_view(
+        {
+            "state": state,
+            "number": copy.number,
+            "diagnostic": None,
+            "representation": copy.model_dump(mode="json"),
+            "artifacts_ready": False,
+            "authority_reason": None,
+        }
+    ).representation
+    assert ("sequenceDueDate" in sent["idDoc"]) == (kind == "E31")
+    assert served.sequence_expires_on == (expiry if shown else None)
+    assert served.number == copy.number
 
 
 @pytest.mark.parametrize("country", ["DO", "US"])

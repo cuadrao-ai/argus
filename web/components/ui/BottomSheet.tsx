@@ -98,6 +98,8 @@ type BottomSheetProps = {
   closeLabel: string;
   /** Accessible name for the stacked back arrow; null keeps the close control. */
   backLabel?: string | null;
+  /** One step back inside the sheet, before the title; the close control stays. */
+  headerBack?: { label: string; onBack: () => void };
   dismissible?: boolean;
   snaps?: SheetSnaps;
   /** How tall a `fit` sheet may grow before its body scrolls: 70% of the screen unless it names a snap. */
@@ -126,6 +128,7 @@ export function BottomSheetSurface({
   titleIcon,
   closeLabel,
   backLabel,
+  headerBack,
   dismissible = true,
   snaps = ["half", "full"],
   fitUpTo,
@@ -257,6 +260,16 @@ export function BottomSheetSurface({
                 onClick={onClose}
                 aria-label={backLabel ?? closeLabel}
                 className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-black/70 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-[0.125rem] focus-visible:ring-black/25 dark:text-white/70 dark:hover:bg-white/5"
+              >
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+            ) : null}
+            {headerBack && !useBackControl ? (
+              <button
+                type="button"
+                onClick={headerBack.onBack}
+                aria-label={headerBack.label}
+                className="-ml-2.5 -mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-black/70 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-[0.125rem] focus-visible:ring-black/25 dark:text-white/70 dark:hover:bg-white/5 dark:focus-visible:ring-white/30"
               >
                 <ChevronLeft className="h-5 w-5" aria-hidden="true" />
               </button>

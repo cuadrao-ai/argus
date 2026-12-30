@@ -41,7 +41,7 @@ on:
       - web/components/identity/useInlineIdentityImage.ts
       - web/components/keyboard/KeyboardShortcutKeycap.tsx
       - web/components/layout/*
-      - web/components/money/MoneyInput.tsx
+      - web/components/money/**
       - web/components/settings/CopyCodeButton.tsx
       - web/components/settings/SettingsSurface.tsx
       - web/components/settings/WhatsAppHeldFilePreview.tsx

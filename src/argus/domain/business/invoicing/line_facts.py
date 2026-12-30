@@ -1,4 +1,4 @@
-"""The units and the numbers of an invoice line. The app reads the same file."""
+"""What an invoice line can hold and say. The app reads the same file."""
 
 from __future__ import annotations
 
@@ -14,3 +14,5 @@ DEFAULT_UNIT: int = _FACTS["units"]["default"]
 WHOLE_DIGITS: int = _FACTS["numbers"]["whole_digits"]
 DECIMALS: int = _FACTS["numbers"]["decimals"]
 MAX_QUANTITY: int = _FACTS["numbers"]["max_quantity"]
+#: The e-CF code of an exempt line.
+EXEMPT: int = _FACTS["exempt_indicator"]

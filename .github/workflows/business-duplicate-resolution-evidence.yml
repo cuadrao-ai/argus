@@ -39,7 +39,7 @@ on:
       - web/components/identity/useInlineIdentityImage.ts
       - web/components/keyboard/*
       - web/components/layout/*
-      - web/components/money/MoneyInput.tsx
+      - web/components/money/**
       - web/components/settings/*
       - web/components/sidebar/*
       - web/components/sidebar/command-palette/*
