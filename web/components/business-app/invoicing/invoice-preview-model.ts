@@ -90,12 +90,19 @@ export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>
   else if (quantityFits(quantity) && price && rate !== null && rate <= 10000 && discount > timesPrice(quantity, price)) errors.discount = "amount";
   return errors;
 }
-export function invoiceLineAmounts(item: InvoiceItem) {
+/** The subtotal and the discount of a line in cents, with its rate in hundredths. Null while one of its numbers is wrong. */
+export function lineBase(item: InvoiceItem) {
   const qty = hundredths(item.quantity), price = hundredths(item.price), rate = hundredths(item.tax);
   const discount = hundredths(item.discount?.trim() || "0");
   if (!quantityFits(qty) || price === null || rate === null || discount === null || rate > 10000) return null;
   const subtotal = timesPrice(qty, price);
   if (discount > subtotal) return null;
+  return { subtotal, discount, rate };
+}
+export function invoiceLineAmounts(item: InvoiceItem) {
+  const base = lineBase(item);
+  if (!base) return null;
+  const { subtotal, discount, rate } = base;
   const tax = Number((BigInt(subtotal - discount) * BigInt(rate) + BigInt(5000)) / BigInt(10000));
   return { subtotal, discount, tax, total: subtotal - discount + tax };
 }
@@ -161,7 +168,8 @@ export function invoiceDraftErrors(invoice: InvoicePreview): Record<string, stri
   Object.assign(errors, termsErrors(invoice));
   for (const item of invoice.items) for (const [field, reason] of Object.entries(lineErrors(item))) errors[linePath(item.id, field)] = reason;
   if (invoice.items.length === 0 || invoice.items.length > limits.invoice.lines) errors.items = "required";
-  else if (invoiceAmounts(invoice)?.total === 0) errors.items = "total";
+  // The total is zero when every line has its amount and its discount takes all of it: a line that is charged nothing has no ITBIS.
+  else if (invoice.items.every(item => { const base = lineBase(item); return base !== null && base.subtotal === base.discount; })) errors.items = "total";
   return errors;
 }
 const inOrder = (_key: string, value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
