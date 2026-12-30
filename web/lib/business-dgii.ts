@@ -1,4 +1,4 @@
-import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
+import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
 import { apiFetch } from "./argus-api-transport";
 import { readBusinessDossier, type BusinessDossier, type BusinessMontosReview } from "./business-dossier";
 
@@ -27,7 +27,7 @@ export type TaxIdDraft = { value: string; type?: TaxIdType };
 /** The digits of a whole tax id and the kind their count names, or null. The server is the one that decides; a source with no server (the sample) names the kind with this. */
 export function wholeTaxId(typed: string): TaxId | null {
   const value = typed.replace(/\D/g, "");
-  const type = (Object.keys(filerTaxIdLength) as TaxIdType[]).find((kind) => filerTaxIdLength[kind] === value.length);
+  const type = (Object.keys(filerTaxId.digits) as TaxIdType[]).find((kind) => filerTaxId.digits[kind] === value.length);
   return type ? { type, value } : null;
 }
 /** The razón social a person who manages the Business confirmed against the registry row for its tax id. */

@@ -22,8 +22,10 @@ const PRESS_REACH_PX = 14;
  * `value` null means none is chosen (a typed range is showing instead).
  * `fill` stretches the segments across the track; without it they size to
  * their words and the track scrolls sideways when the row is too narrow.
+ * `readOnly` keeps the choice while a save is on its way: nothing fades, and
+ * the focus stays where it is. `invalid` and `describedBy` tie a message to it.
  */
-export function SegmentedControl<K extends string>({ label, segments, value, onChange, fill = false, stacked = false, disabled = false, testId }: {
+export function SegmentedControl<K extends string>({ label, segments, value, onChange, fill = false, stacked = false, disabled = false, readOnly = false, invalid = false, describedBy, testId }: {
   label: string;
   segments: readonly Segment<K>[];
   value: K | null;
@@ -32,6 +34,9 @@ export function SegmentedControl<K extends string>({ label, segments, value, onC
   /** Icon above a short word, for a few long labels in a narrow sheet. */
   stacked?: boolean;
   disabled?: boolean;
+  readOnly?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   testId?: string;
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -91,7 +96,7 @@ export function SegmentedControl<K extends string>({ label, segments, value, onC
   const reach = (key: K) => {
     const from = edgesOf(value);
     const to = edgesOf(key);
-    if (!from || !to || key === value || disabled || segments.find((segment) => segment.key === key)?.disabled) return;
+    if (!from || !to || key === value || disabled || readOnly || segments.find((segment) => segment.key === key)?.disabled) return;
     driver.current?.set(to.l > from.l ? { r: from.r + PRESS_REACH_PX } : { l: from.l - PRESS_REACH_PX });
   };
   const settle = () => {
@@ -101,7 +106,7 @@ export function SegmentedControl<K extends string>({ label, segments, value, onC
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
+    if (!step || readOnly) return;
     event.preventDefault();
     const wrap = (place: number) => (place + segments.length) % segments.length;
     let target = wrap(index + step);
@@ -117,6 +122,9 @@ export function SegmentedControl<K extends string>({ label, segments, value, onC
       ref={group}
       role="radiogroup"
       aria-label={label}
+      aria-readonly={readOnly || undefined}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       data-testid={testId}
       className={`relative gap-0.5 ${stacked ? "rounded-surface" : "rounded-full"} bg-[var(--segment-track)] p-1 ${fill ? "flex w-full" : "inline-flex max-w-full overflow-x-auto [scrollbar-width:none]"}`}
     >
@@ -141,7 +149,7 @@ export function SegmentedControl<K extends string>({ label, segments, value, onC
             // A touch ends with a pointerleave before its click; only a mouse dragged off with the button down takes the reach back.
             onPointerLeave={(event) => { if (event.pointerType === "mouse" && event.buttons === 1) settle(); }}
             onPointerCancel={settle}
-            onClick={() => onChange(segment.key)}
+            onClick={() => { if (!readOnly) onChange(segment.key); }}
             onKeyDown={(event) => move(event, index)}
             className={`relative min-h-11 ${stacked ? "flex flex-col items-center justify-center gap-1 rounded-item py-2 text-[12px] leading-4" : "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-[14px]"} px-4 font-medium transition-colors duration-200 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--cuadrao-green)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${fill ? "min-w-0 flex-auto px-2" : "shrink-0"} ${
               // Selected: the bordered thumb sits under it. Hover only tints an unchosen segment, with no border, so it never reads as chosen.

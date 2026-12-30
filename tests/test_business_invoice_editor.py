@@ -1,4 +1,6 @@
+import json
 from decimal import Decimal
+from importlib.resources import files
 
 import pytest
 from argus.domain.business.contracts.invoicing import (
@@ -64,6 +66,32 @@ def test_partial_input_is_preserved_and_exact_discount_precedes_tax(draft):
     assert partial.items[0].price == "unfinished"
     assert invoice_amounts(partial) is None
     assert draft_errors(partial)["items.line.price"] == "decimal"
+
+
+LINE_CASES = json.loads(
+    files("cuadrao_shared").joinpath("invoice_line_cases.json").read_text("utf-8")
+)
+
+
+@pytest.mark.parametrize("case", LINE_CASES, ids=lambda case: case["case"])
+def test_the_numbers_of_a_line_follow_the_table_that_the_app_also_runs(case):
+    line = InvoiceItem(
+        id="line",
+        description="Aceite de motor",
+        quantity=case["quantity"],
+        price=case["price"],
+        tax="18",
+        discount=case["discount"],
+        classification="goods",
+        tax_treatment="taxable",
+    )
+    found = draft_errors(InvoiceDraft(items=(line,)))
+    prefix = "items.line."
+    assert {
+        field.removeprefix(prefix): reason
+        for field, reason in found.items()
+        if field.startswith(prefix)
+    } == case["errors"]
 
 
 @pytest.mark.parametrize("kind", ["E31", "E32"])

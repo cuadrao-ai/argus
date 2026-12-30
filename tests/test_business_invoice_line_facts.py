@@ -93,6 +93,16 @@ def test_a_line_can_go_out_with_each_rate_that_the_app_offers(rate):
     assert (group.rate, group.base, group.tax) == (str(rate), "100.00", f"{rate}.00")
 
 
+def test_an_exempt_line_prints_and_goes_out_with_the_code_that_the_app_reads():
+    (line,) = invoice_draft().items
+    facts = {"tax": "0", "tax_treatment": "exempt"}
+    calculated = checked_calculation(
+        invoice_draft(items=(line.model_copy(update=facts),))
+    )
+    assert calculated.lines[0].indicator == FACTS["exempt_indicator"]
+    assert calculated.exempt == calculated.amounts.total
+
+
 def holding(group: str, field: str, size: int) -> dict:
     """A draft whose field of that group has this size."""
     if field == "lines":

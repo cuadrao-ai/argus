@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import json
+from importlib.resources import files
+from typing import get_args
+
 import pytest
 from argus.domain.business.invoicing._provider_records import PROCESSING
-from argus.domain.business.invoicing.issuance_policy import failed_state, observed_state
+from argus.domain.business.invoicing.issuance_policy import (
+    STAGES,
+    Stage,
+    failed_state,
+    observed_state,
+)
+from argus.domain.business.invoicing.issue_rows import live
 
 
 @pytest.mark.parametrize(
@@ -72,3 +82,16 @@ def test_only_a_sure_refusal_frees_a_number(code, no_document, first_contact, ex
         failed_state(code, no_document=no_document, first_contact=first_contact)
         == expected
     )
+
+
+def test_an_invoice_can_be_edited_in_the_stages_where_the_app_lets_a_person_edit():
+    """The server refuses an edit while a send can count. The app reads the stage,
+    and runs the same table."""
+
+    edit = json.loads(
+        files("cuadrao_shared").joinpath("invoice_edit_cases.json").read_text("utf-8")
+    )
+    assert set(edit) == set(get_args(Stage))
+    assert edit["draft"] and not live(None)
+    for state, stage in STAGES.items():
+        assert live({"state": state}) is not edit[stage], state

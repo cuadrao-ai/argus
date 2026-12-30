@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
 import type { TFunction } from "i18next";
-import { invoiceReference } from "@/components/business-app/invoicing/invoice-reference";
+import { draftReference, invoiceNumber } from "@/components/business-app/invoicing/invoice-reference";
 
 const t = ((key: string, options?: { date?: string }) => options?.date ? `${key}|${options.date}` : key) as unknown as TFunction;
-const draft = (created_at: string) => ({ operation: null, created_at });
+type Invoice = Parameters<typeof invoiceNumber>[0];
+const sent = (state: string, stage: Invoice["stage"]) => ({ stage, operation: null, issuance: { state, number: "E320000000007", diagnostic: null } }) as Invoice;
 
-test("a draft saved on a calendar day keeps that day in its label", () => {
-  expect(invoiceReference(draft("2026-10-27T12:00:00Z"), t, "en")).toBe("business.invoicing.draft_reference|Oct 27, 2026");
-  expect(invoiceReference(draft("2026-10-28T12:00:00Z"), t, "en")).toBe("business.invoicing.draft_reference|Oct 28, 2026");
+test.each([
+  ["2026-10-27T12:00:00Z", "business.invoicing.draft_reference|Oct 27, 2026"],
+  ["2026-10-28T12:00:00Z", "business.invoicing.draft_reference|Oct 28, 2026"],
+  ["not a date", "business.invoicing.draft_reference_undated"],
+])("a draft saved at %s is named «%s»", (created_at, name) => {
+  expect(draftReference({ created_at }, t, "en")).toBe(name);
 });
-test("an issued invoice shows its number and an unreadable date shows the plain draft label", () => {
-  expect(invoiceReference({ operation: { number: "E320000000001" } as never, created_at: "2026-10-28T01:30:00Z" }, t, "en")).toBe("E320000000001");
-  expect(invoiceReference(draft("not a date"), t, "en")).toBe("business.invoicing.draft_reference_undated");
+test("a sent invoice has the number of its send, and one that did not go out has none", () => {
+  expect(([["sending", "processing"], ["waiting", "processing"], ["unknown", "uncertain"], ["accepted", "issued"], ["accepted_conditional", "issued"], ["rejected", "rejected"], ["not_sent", "draft"]] as const).map(([state, stage]) => invoiceNumber(sent(state, stage)))).toEqual([...Array(6).fill("E320000000007"), null]);
+});
+test("an invoice of the earlier flow has the number of its operation", () => {
+  expect(invoiceNumber({ stage: "issued", operation: { number: "E320000000001" }, issuance: null } as Invoice)).toBe("E320000000001");
 });

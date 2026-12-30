@@ -11,10 +11,13 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from argus.domain.business.rnc_registry import RncRegistry
 
-# How many digits each kind of filer tax id has. The app reads the same file.
-FILER_TAX_ID_LENGTH: dict[str, int] = json.loads(
+# How many digits each kind of filer tax id has, and the number that is none:
+# all zeros. The app reads the same file.
+_FILER_TAX_ID = json.loads(
     files("cuadrao_shared").joinpath("filer_tax_id.json").read_text("utf-8")
 )
+FILER_TAX_ID_LENGTH: dict[str, int] = _FILER_TAX_ID["digits"]
+_ALL_ZEROS = re.compile(_FILER_TAX_ID["all_zeros"])
 COUNTERPARTY_ID_LENGTH = {
     "1": FILER_TAX_ID_LENGTH["rnc"],
     "2": FILER_TAX_ID_LENGTH["cedula"],
@@ -114,7 +117,7 @@ def normalized_taxpayer_id(value: str | None) -> str | None:
     if (
         digits is None
         or len(digits) not in set(FILER_TAX_ID_LENGTH.values())
-        or not any(char != "0" for char in digits)
+        or _ALL_ZEROS.fullmatch(digits)
     ):
         return None
     return digits
@@ -168,7 +171,7 @@ def filer_tax_id(value: str, kind: str | None = None) -> tuple[str, str]:
     named = _FILER_TAX_ID_KIND.get(len(digits))
     if named is None or kind not in (None, named):
         raise ValueError("tax_id_length")
-    if not any(char != "0" for char in digits):
+    if _ALL_ZEROS.fullmatch(digits):
         raise ValueError("tax_id_all_zero")
     return named, digits
 

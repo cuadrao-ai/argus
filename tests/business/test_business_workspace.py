@@ -1,4 +1,5 @@
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
@@ -6,7 +7,11 @@ from uuid import uuid4
 import cuadrao_shared
 import pytest
 from argus.domain.business.access import InMemoryAccessStore
-from argus.domain.business.fiscal_identity import FILER_TAX_ID_LENGTH
+from argus.domain.business.fiscal_identity import (
+    FILER_TAX_ID_LENGTH,
+    filer_tax_id,
+    normalized_taxpayer_id,
+)
 from argus.domain.business.spaces import InMemorySpaceStore
 from argus.domain.business.workspace import (
     BusinessDetails,
@@ -45,9 +50,16 @@ def test_the_app_and_the_server_read_each_limit_from_one_shared_file():
     for field, limit in limits.items():
         with pytest.raises(ValidationError):
             BusinessDetails(**{field: "x" * (limit + 1)})
-    assert FILER_TAX_ID_LENGTH == json.loads(
-        (shared / "filer_tax_id.json").read_text("utf-8")
-    )
+    tax_id = json.loads((shared / "filer_tax_id.json").read_text("utf-8"))
+    assert FILER_TAX_ID_LENGTH == tax_id["digits"]
+    for length in tax_id["digits"].values():
+        zeros, number = "0" * length, "1" + "0" * (length - 1)
+        assert re.fullmatch(tax_id["all_zeros"], zeros)
+        assert not re.fullmatch(tax_id["all_zeros"], number)
+        assert normalized_taxpayer_id(zeros) is None
+        assert normalized_taxpayer_id(number) == number
+        with pytest.raises(ValueError, match="tax_id_all_zero"):
+            filer_tax_id(zeros)
     exports = json.loads((shared.parent / "package.json").read_text("utf-8"))["exports"]
     assert exports["./business-details-limits.json"].endswith(
         "business_details_limits.json"

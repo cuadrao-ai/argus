@@ -25,6 +25,7 @@ from .calculation import (
     decimal_input,
 )
 from .geography import fiscal_location
+from .issuance_policy import NUMBER_EXPIRES
 from .store import InvoiceError
 from .validation import draft_errors, fiscal_blockers
 
@@ -173,7 +174,7 @@ def issue_payload(
         id_doc["paymentDeadline"] = invoice.due_on
     if 0 < len(data.terms) <= TERMS_LIMIT:
         id_doc["paymentTerm"] = data.terms
-    if invoice.document_type == "E31":
+    if invoice.document_type in NUMBER_EXPIRES:
         expiry = invoice.sequence_expires_on
         if expiry is None or expiry.isoformat() < invoice.issued_on:
             raise _not_ready({"document_type": "sequence_expiry"})

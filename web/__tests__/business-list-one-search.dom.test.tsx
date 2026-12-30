@@ -97,7 +97,7 @@ const bandeja = async () => {
 const connectedInvoicing = async () => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId);
   const Connected = (await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace")).default;
-  return <Connected scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: true, issue: false, download: true }} currency="DOP" />;
+  return <Connected scope={invoiceScope} business="Negocio sintético" capabilities={{ prepare: true, download: true }} currency="DOP" />;
 };
 const previewInvoicing = async () => {
   window.history.replaceState(null, "", "/biz?view=invoicing&invoicePreview=seeded");
@@ -144,9 +144,7 @@ test("each Facturación section at a wide width shows only the bar's search, sco
   await page.click(page.host.querySelector('[data-testid="scoped-search-clear"]'));
   await page.settle(() => server.lastSearch("/business/customers") === "");
 
-  await page.section("Programadas");
-  assert.deepEqual(page.searches(), { bar: 1, own: 0 }, "Programadas has no list yet, so only the bar searches");
-  assert.equal(page.scope(), null);
+  assert.equal([...page.host.querySelectorAll("button")].filter(button => button.textContent?.trim() === "Programadas").length, 0, "Programadas is not offered on the real screen");
 
   await page.section("Facturas");
   await page.settle(() => page.scope()?.includes("M-007") === true);

@@ -9,7 +9,7 @@ from psycopg import Cursor
 
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssuance
 
-from .issuance_policy import CLOSED
+from .issuance_policy import ACCEPTED, CLOSED, NUMBER_EXPIRES
 
 IssueRow = dict[str, Any]
 
@@ -40,12 +40,22 @@ def live(row: IssueRow | None) -> bool:
     return row is not None and row["state"] not in CLOSED
 
 
+def _served_copy(row: IssueRow) -> dict[str, Any]:
+    """The copy as a person reads it. The last day of its number is on an
+    accepted invoice of a kind that states one, and on no other."""
+
+    copy = row["representation"]
+    if row["state"] in ACCEPTED and copy["document_type"] in NUMBER_EXPIRES:
+        return copy
+    return {**copy, "sequence_expires_on": None}
+
+
 def issuance_view(row: IssueRow) -> InvoiceIssuance:
     return InvoiceIssuance(
         state=row["state"],
         number=row["number"],
         diagnostic=row["diagnostic"],
-        representation=row["representation"],
+        representation=_served_copy(row),
         artifacts_ready=row["artifacts_ready"],
         authority_reason=row["authority_reason"],
     )

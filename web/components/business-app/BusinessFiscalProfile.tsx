@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import businessName from "@cuadrao/shared/business-name.json";
-import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
+import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
 import { wholeTaxId, type FiscalProfile, type FiscalProfileInput, type FiscalProfileSaved, type LegalNameInput, type TaxIdType } from "@/lib/business-dgii";
 import { randomId } from "@/lib/random-id";
 import { referenceCode } from "@/lib/failure-screen";
@@ -86,7 +86,7 @@ export default function BusinessFiscalProfile({ profile, save, saveLegalName, on
   const shownName = formatBusinessName(nextName, t("business.overview.title", "My business"));
   const lengthError = left && typed && !whole ? t("business.dgii.error.tax_id_length") : null;
   const numberError = problem?.field === "number" ? problem.text : refusal ?? lengthError;
-  const hint = t(digits.length > filerTaxIdLength.rnc ? "business.dgii.tax_id_hint_cedula" : "business.dgii.tax_id_hint_rnc");
+  const hint = t(digits.length > filerTaxId.digits.rnc ? "business.dgii.tax_id_hint_cedula" : "business.dgii.tax_id_hint_rnc");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

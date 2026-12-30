@@ -42,9 +42,8 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   window.history.replaceState(null, "", url);
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
-  const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
-  const spanish = (await import("@/public/locales/es-419/common.json")).default;
+  const { translate } = await import("./support/i18n-instance");
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
@@ -54,8 +53,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
   setChosenGrant(null);
-  const i18n = i18next.createInstance();
-  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
+  const i18n = await translate("es-419");
   const fixture = createFixtureBusinessDataSource();
   let release: ((workspace: BusinessWorkspaceInfo) => void) | null = null;
   const source = {

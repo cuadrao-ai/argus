@@ -3,8 +3,9 @@
 import { useFloatingLayer } from "@/components/ui/useFloatingLayer";
 import CutText from "@/components/ui/CutText";
 import { BadgeCheck, Check, ChevronDown, CircleX, History, Link2, Loader2, Pencil, ReceiptText, RotateCcw, SquareSparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { hasOpenOverlay, registerOverlayLayer, unregisterOverlayLayer } from "@/components/layout/overlayStack";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useRecordTray } from "../record-tray";
 import styles from "./dossier.module.css";
@@ -40,6 +41,7 @@ export function RestoreButton({ field, value, onRestore }: { field: string; valu
 
 /** Closes a popover on a press outside it and on Escape, which it claims so the tray stays open. */
 export function usePopover(host: RefObject<HTMLElement | null>, open: boolean, close: (escape: boolean) => void) {
+  const id = useId();
   const onClose = useRef(close);
   useEffect(() => { onClose.current = close; });
   useEffect(() => {
@@ -52,9 +54,11 @@ export function usePopover(host: RefObject<HTMLElement | null>, open: boolean, c
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape, true); };
-  }, [host, open]);
+    // Over a sheet or a dialog, only the layer on top gets the key.
+    if (hasOpenOverlay()) registerOverlayLayer({ id, containerRef: host, trapFocus: false, onKeyDown: escape });
+    else document.addEventListener("keydown", escape, true);
+    return () => { unregisterOverlayLayer(id); document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape, true); };
+  }, [host, id, open]);
 }
 
 /** One group of rows on the tint: its heading, what sits beside it, and its rows. */

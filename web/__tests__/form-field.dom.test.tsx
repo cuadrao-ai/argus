@@ -217,6 +217,20 @@ test("a fixed suffix remains associated with only the editable input alongside v
   }finally{await act(async()=>root.unmount());}
 });
 
+test("a message that stands apart is next to the field's block, and the field still points at it",async()=>{
+  const {FormField}=await import("@/components/ui/FormField");
+  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
+  try {
+    const shown=()=>[host.children.length,host.children[1]?.className??null,host.querySelector("input")?.getAttribute("aria-describedby")??null,document.getElementById("narrow-note")?.textContent??null];
+    await act(async()=>root.render(<FormField id="narrow" label="Cantidad" value="0" readOnly reserveMessages={[]} noteApart="wide" error="Usa de 0.01 a 1,000."/>));
+    assert.deepEqual(shown(),[2,"grid wide","narrow-note","Usa de 0.01 a 1,000."]);
+    await act(async()=>root.render(<FormField id="narrow" label="Cantidad" value="1" readOnly reserveMessages={[]} noteApart="wide"/>));
+    assert.deepEqual(shown(),[1,null,null,null],"with nothing to say it takes no room");
+    await act(async()=>root.render(<FormField id="narrow" label="Cantidad" value="0" readOnly reserveMessages={[]} error="Usa de 0.01 a 1,000."/>));
+    assert.deepEqual(shown(),[1,null,"narrow-note","Usa de 0.01 a 1,000."],"without it the message stays inside");
+  }finally{await act(async()=>root.unmount());}
+});
+
 test("a suffix that appears while the person types keeps the same field, so focus stays in it",async()=>{
   const {FormField}=await import("@/components/ui/FormField");
   const host=document.createElement("div");document.body.append(host);const root=createRoot(host);

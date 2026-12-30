@@ -19,10 +19,10 @@ const SCREENS: { screen: string; file: string; draws: "panel" | "record tray" }[
   { screen: "Correo de recibos history", file: "components/business-app/BusinessEmailDeliveries.tsx", draws: "panel" },
   { screen: "Conciliación movement tray", file: "components/business-app/transacciones/TransaccionesTray.tsx", draws: "panel" },
   { screen: "Facturación invoice dossier", file: "components/business-app/invoicing/InvoiceDossier.tsx", draws: "panel" },
-  { screen: "Facturación invoice editor", file: "components/business-app/invoicing/InvoiceEditor.tsx", draws: "panel" },
+  { screen: "Facturación invoice editor", file: "components/business-app/invoicing/InvoiceEditorFrame.tsx", draws: "panel" },
   { screen: "Facturación customer dossier", file: "components/business-app/invoicing/CustomerTray.tsx", draws: "panel" },
   { screen: "Facturación schedule dossier", file: "components/business-app/invoicing/ScheduleDossier.tsx", draws: "panel" },
-  { screen: "Facturación connected workspace", file: "components/business-app/invoicing/ConnectedInvoicingWorkspace.tsx", draws: "panel" },
+  { screen: "Facturación connected invoice", file: "components/business-app/invoicing/InvoiceRecordPanel.tsx", draws: "panel" },
   { screen: "Facturación currency breakdown", file: "components/business-app/invoicing/InvoiceResultsSummary.tsx", draws: "panel" },
 ];
 

@@ -59,7 +59,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   const frontToast = items[0];
 
   useLayoutEffect(() => {
-    if (!drawer || isBelowTablet || !drawn) return;
+    if (!drawer || !drawn) return;
     // The drawer is anchored right. Its layout width does not follow its slide-in transform.
     const footer = drawer.querySelector("[data-footer-slot]")?.parentElement;
     const rail = document.querySelector('[data-testid="business-sidebar-nav"]')?.closest("aside");
@@ -78,7 +78,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
     if (rail) observer.observe(rail);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [drawer, isBelowTablet, drawn]);
+  }, [drawer, drawn]);
 
   useLayoutEffect(() => {
     if (!pageFooter || !drawn) return;
@@ -101,7 +101,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
 
   // Paint in the same stacking context as the local menus. Moving the portal's
   // host, not the portal target, preserves card instances, clocks and focus state.
-  const inDrawer = Boolean(workspace && drawer && !isBelowTablet && drawerPlacement?.overDrawer);
+  const inDrawer = Boolean(workspace && drawer && drawerPlacement?.overDrawer);
   const host = workspace ? portal?.host : undefined;
   const surface = portal?.workspace === workspace ? (inDrawer ? drawer : workspace) : null;
   useLayoutEffect(() => {
@@ -186,10 +186,10 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   ];
 
   const footerBottom = pageFooter ? pageFooterBottom : 0;
-  const placement = isBelowTablet ? {
+  const placement = drawer ? drawerPlacement?.style : isBelowTablet ? {
     ...PHONE_BOTTOM,
     bottom: footerBottom ? `max(var(--toast-phone-bottom), ${footerBottom}px)` : undefined,
-  } : drawer ? drawerPlacement?.style : footerBottom ? { bottom: Math.max(DESKTOP_MARGIN, footerBottom) } : undefined;
+  } : footerBottom ? { bottom: Math.max(DESKTOP_MARGIN, footerBottom) } : undefined;
   const updateHover = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!hover && event.pointerType !== "touch") setHover(true);
   };
