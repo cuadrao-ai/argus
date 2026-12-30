@@ -3790,7 +3790,9 @@ empty: what was sent is in `issuance.representation`, and only there.
 A list item has none of the four. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
-checks. Duplicate retries return the saved command result. A different command with
+checks. Duplicate retries return the saved command result. A saved invoice result of
+an older shape is not returned: the retry answers the invoice as it is now.
+A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
 Prepared invoices refuse further draft saves, including when submission is uncertain.

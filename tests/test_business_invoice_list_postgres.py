@@ -225,18 +225,22 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
 
 
 @pytest.mark.parametrize(
-    ("state", "lacks"),
+    ("state", "lacks", "inside"),
     [
-        (None, ["stage", "row", "taxable", "exempt", "tax_buckets"]),
-        ("rejected", ["row"]),
+        (
+            None,
+            ["stage", "row", "taxable", "exempt", "tax_buckets"],
+            ["line_amounts", "0", "tax"],
+        ),
+        ("rejected", ["row"], ["issuance", "representation"]),
     ],
 )
 async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(
-    desk, state, lacks
+    desk, state, lacks, inside
 ):
     """Its saved answer can be older than the facts that an invoice has now: it
-    lacks the newer ones and still holds one that no answer has any more. The row
-    that it lacks is the one of the list, which keeps what the DGII rejected."""
+    lacks the newer ones, also inside its send, and still holds one that no answer
+    has any more. The invoice then answers as it is, with what the DGII rejected."""
     first = invoice_draft()
     before = await sent(desk, state, desk.save(first)) if state else None
     typed = first.customer_input.model_copy(update={"name": NAME})
@@ -251,9 +255,9 @@ async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(
         db.execute("set local session_replication_role=replica")
         db.execute(
             "update public.business_invoice_commands set result="
-            "((result-%s::text[])#-'{line_amounts,0,tax}')"
+            "((result-%s::text[])#-%s::text[])"
             "||'{\"fiscal_blockers\":[]}'::jsonb where command_key=%s",
-            (lacks, save[-1]),
+            (lacks, inside, save[-1]),
         )
     assert desk.store.save_invoice(*save) == saved
 

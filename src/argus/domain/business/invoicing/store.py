@@ -8,6 +8,7 @@ from psycopg import Cursor
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
+from pydantic import ValidationError
 
 from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import TrustedActor
@@ -282,19 +283,13 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                # It is about a draft, and can be older than what an invoice answers now.
-                data = InvoiceDraft.model_validate(replay["data"])
-                kept = {k: v for k, v in replay.items() if k in Invoice.model_fields}
-                if "row" not in kept:
-                    kept["row"] = db.execute(
-                        f"select {ROW} as row from (select %s::jsonb as data,"
-                        "%s::jsonb as amounts,null::text as number,"
-                        "null::jsonb as sent_copy) saved",
-                        (Jsonb(replay["data"]), Jsonb(replay["amounts"])),
-                    ).fetchone()["row"]
-                return Invoice.model_validate(
-                    {"stage": "draft", **kept, **_computed(data)}
-                )
+                try:
+                    return Invoice.model_validate(replay)
+                except ValidationError:
+                    # An answer remembered in an older shape is not repeated:
+                    # the invoice answers as it is now.
+                    row = self.invoice_row(db, actor.space_id, UUID(replay["id"]))
+                    return self.invoice_view(db, row)
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)
             if invoice_id is None:
