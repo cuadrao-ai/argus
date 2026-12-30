@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import table from "@cuadrao/shared/invoice-ready-cases.json";
 import { invoiceForEditor } from "@/components/business-app/invoicing/invoice-editor-adapter";
-import { invoiceDraftErrors } from "@/components/business-app/invoicing/invoice-preview-model";
+import { invoiceDraftErrors } from "@/components/business-app/invoicing/invoice-draft";
 import { printedUnit } from "@/components/business-app/invoicing/invoice-units";
 import { invoiceDraftSchema } from "@/lib/business-invoices-api";
 

@@ -1,7 +1,8 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 import lines from "@cuadrao/shared/invoice-lines.json";
-import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, invoiceAmounts, invoiceReducer, lineErrors, matchesInvoice, newInvoice, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-preview-model";
+import { hundredths, invoiceEmailDraft, invoiceEmailErrors, invoiceDraftErrors, lineErrors, newLine, taxChoice, validDraft, withTax } from "../components/business-app/invoicing/invoice-draft";
+import { correctionStatus, invoiceSettlement, invoiceState, invoicePreviewSeed, invoiceAmounts, invoiceReducer, matchesInvoice, newInvoice } from "../components/business-app/invoicing/invoice-preview-model";
 
 const draft = () => ({ ...newInvoice("one", "M-001"), customer: { id: "c1", name: "Cliente de muestra", email: "test@example.test", address: "", taxId: "" }, items: [{ id: "i1", description: "Servicio", quantity: "1", price: "100.00", tax: "0", taxTreatment: "exempt" as const, classification: "services" as const }] });
 const onCredit = (dueOn: string) => ({ ...draft(), dueOn, fiscalInput: { ...draft().fiscalInput, payment_type: "credit" as const } });

@@ -11,7 +11,7 @@ import InvoiceCalendar from "./InvoiceCalendar";
 import { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceNote from "./InvoiceNote";
 import { controlId, focusField, reveal } from "./focus-field";
-import type { InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-draft";
 import { incomeTypeName } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 

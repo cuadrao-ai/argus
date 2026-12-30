@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { newInvoice, type InvoicePreview } from "../components/business-app/invoicing/invoice-preview-model";
+import type { InvoicePreview } from "../components/business-app/invoicing/invoice-draft";
+import { newInvoice } from "../components/business-app/invoicing/invoice-preview-model";
 import { summarizeInvoiceResults } from "../components/business-app/invoicing/invoice-results-summary";
 
 test("a selected currency with no matching invoices keeps all three amounts at zero", () => {

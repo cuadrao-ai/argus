@@ -10,7 +10,7 @@ import InvoiceNote from "./InvoiceNote";
 import { blankCustomer, customerSnapshot, type BusinessCustomer } from "./customer-preview-model";
 import { taxIdText } from "./customer-validation";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
-import type { InvoiceCustomer } from "./invoice-preview-model";
+import type { InvoiceCustomer } from "./invoice-draft";
 import type { CustomerSearch } from "./use-customer-search";
 import formStyles from "./customers.module.css";
 import styles from "./invoice-editor.module.css";

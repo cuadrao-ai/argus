@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { newInvoice, newLine, type InvoicePreview } from "@/components/business-app/invoicing/invoice-preview-model";
+import { newLine, type InvoicePreview } from "@/components/business-app/invoicing/invoice-draft";
+import { newInvoice } from "@/components/business-app/invoicing/invoice-preview-model";
 import { stillRefused } from "@/components/business-app/invoicing/refused-fields";
 
 const invoice = (): InvoicePreview => ({ ...newInvoice("one", ""), customer: { id: "c1", name: "Taller Brisa", email: "", phone: "", address: "", taxId: "" }, items: [{ ...newLine("a", "goods"), description: "Aceite", price: "450.00" }, { ...newLine("b", "services"), description: "Limpieza", price: "" }] });

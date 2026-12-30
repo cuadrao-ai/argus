@@ -3,7 +3,8 @@
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import type { CustomerRow } from "./CustomersView";
 import { customerActivity, customerRecentActivity, type BusinessCustomer } from "./customer-preview-model";
-import { invoiceState, type InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-draft";
+import { invoiceState } from "./invoice-preview-model";
 import { nextCustomerSchedule, nextOccurrence, type InvoiceSchedule } from "./schedule-preview-model";
 import styles from "./invoicing-preview.module.css";
 

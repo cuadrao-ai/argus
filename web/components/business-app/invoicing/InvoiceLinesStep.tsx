@@ -9,7 +9,7 @@ import { InvoiceAmount, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceLineFields from "./InvoiceLineFields";
 import InvoiceNote from "./InvoiceNote";
 import { controlId, focusInvalid, useFocusNext } from "./focus-field";
-import { LINE_FIELDS, hundredths, lineErrors, linePath, newLine, taxChoice, type InvoiceItem, type LineKind } from "./invoice-preview-model";
+import { LINE_FIELDS, hundredths, lineErrors, linePath, newLine, taxChoice, type InvoiceItem, type LineKind } from "./invoice-draft";
 import { printedUnit, quantityText } from "./invoice-units";
 import { LINE_LIMITS, capital, fieldReason } from "./invoice-words";
 import styles from "./invoice-editor.module.css";

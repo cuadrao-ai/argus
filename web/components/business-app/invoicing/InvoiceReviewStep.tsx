@@ -11,7 +11,7 @@ import DgiiAnswer from "./DgiiAnswer";
 import { useInvoiceWords } from "./InvoiceDocument";
 import InvoiceNote from "./InvoiceNote";
 import frame from "./invoice-editor.module.css";
-import type { InvoicePreview } from "./invoice-preview-model";
+import type { InvoicePreview } from "./invoice-draft";
 import { fieldRows, incomeTypeName, issuerNames, notSentWords, type FieldStep } from "./invoice-words";
 import type { OpenReview, ReviewNotice } from "./use-invoice-review";
 

@@ -6,7 +6,8 @@ import { currencySymbol } from "@/lib/money-entry";
 import { SavedIdentityMark } from "@/components/identity/IdentityMark";
 import { useBusiness } from "../BusinessWorkspace";
 import { BusinessMark } from "../BusinessSwitcher";
-import { invoiceAmounts, invoiceSettlement, validIsoDate, type InvoicePreview } from "./invoice-preview-model";
+import { validIsoDate, type InvoicePreview } from "./invoice-draft";
+import { invoiceAmounts, invoiceSettlement } from "./invoice-preview-model";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import styles from "./invoicing-preview.module.css";
 

@@ -1,5 +1,5 @@
 import { readStored, writeStored } from "@/lib/browser-storage";
-import { LINE_KINDS, type LineKind } from "./invoice-preview-model";
+import { LINE_KINDS, type LineKind } from "./invoice-draft";
 
 const KEY = "cuadrao:invoice_line_kind:v1";
 

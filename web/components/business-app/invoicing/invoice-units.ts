@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import lines from "@cuadrao/shared/invoice-lines.json";
 import { group } from "@/lib/money-entry";
 import { UNKNOWN_VALUE } from "../business-format";
-import { hundredths, type InvoiceItem } from "./invoice-preview-model";
+import { hundredths, type InvoiceItem } from "./invoice-draft";
 
 const unitWord = (t: TFunction, code: number, count: number) => t(`business.invoicing.unit_${code}`, { count });
 

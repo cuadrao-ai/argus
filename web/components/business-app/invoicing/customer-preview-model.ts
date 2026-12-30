@@ -1,5 +1,6 @@
 import { customerErrors, formatCustomerTaxId } from "./customer-validation";
-import { invoiceSettlement, type InvoiceCurrency, type InvoiceCustomer, type InvoicePreview } from "./invoice-preview-model";
+import type { InvoiceCurrency, InvoiceCustomer, InvoicePreview } from "./invoice-draft";
+import { invoiceSettlement } from "./invoice-preview-model";
 
 export type BusinessCustomer = InvoiceCustomer & { status: "active" | "archived"; createdAt?: string; updatedAt?: string };
 export type CustomerCommand = { type: "save"; customer: BusinessCustomer } | { type: "status"; id: string; status: BusinessCustomer["status"] };

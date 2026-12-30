@@ -44,7 +44,7 @@ import { useInvoiceReads, type Clock, type ReadsSession } from "./use-invoice-re
 import { useInvoiceReview } from "./use-invoice-review";
 import { rowsWhileSearching, useListSearch } from "./use-list-search";
 import type { BusinessCustomer } from "./customer-preview-model";
-import { invoiceKey, type InvoicePreview } from "./invoice-preview-model";
+import { invoiceKey, type InvoicePreview } from "./invoice-draft";
 import styles from "./invoicing-preview.module.css";
 
 type CustomerPanel = CustomerRecord & { version: number | null; editing: boolean };

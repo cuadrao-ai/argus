@@ -1,7 +1,8 @@
 "use client";
 
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
-import { invoiceAmounts, invoiceEmailDraft, type InvoicePreview } from "./invoice-preview-model";
+import { invoiceEmailDraft, type InvoicePreview } from "./invoice-draft";
+import { invoiceAmounts } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
 export default function InvoiceEmailPreview({ invoice, business }: { invoice: InvoicePreview; business: string }) {

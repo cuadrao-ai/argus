@@ -20,7 +20,8 @@ import { INITIAL_PAGINATION, lastValidPage, pageCount, type PaginationState } fr
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
 import InvoiceEditor from "./InvoiceEditor";
 import InvoiceDossier, { type InvoiceDossierView } from "./InvoiceDossier";
-import { invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, validDraft, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
+import { validDraft, type InvoicePreview } from "./invoice-draft";
+import { invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, type InvoiceFilter } from "./invoice-preview-model";
 import CustomersView from "./CustomersView";
 import CustomerActivity, { sampleCustomerRow } from "./CustomerActivity";
 import CustomerDialog from "./CustomerDialog";

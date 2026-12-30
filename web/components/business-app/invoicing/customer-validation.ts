@@ -4,7 +4,7 @@ import filerTaxId from "@cuadrao/shared/filer-tax-id.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { emailAddressValid } from "@/lib/email-address";
 import { formatRnc } from "@/lib/rnc-status";
-import type { InvoiceCustomer } from "./invoice-preview-model";
+import type { InvoiceCustomer } from "./invoice-draft";
 
 const ALL_ZEROS = new RegExp(`^(?:${filerTaxId.all_zeros})$`);
 

@@ -10,7 +10,7 @@ import InvoiceTermRows, { Opened, TERM_ROWS } from "./InvoiceTermRows";
 import { customerErrors, customerPath, domesticTaxIdKind } from "./customer-validation";
 import { controlId, focusField, focusInvalid } from "./focus-field";
 import { DUE_DAYS, dueAnswer, dueDate, type Due } from "./invoice-due-date";
-import { termsErrors, type InvoicePreview } from "./invoice-preview-model";
+import { termsErrors, type InvoicePreview } from "./invoice-draft";
 import { fieldReason } from "./invoice-words";
 import styles from "./invoice-editor.module.css";
 
