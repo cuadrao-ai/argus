@@ -224,21 +224,38 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
     assert page.items[0].issuance.number == f"E32{int(FIRST['E32'][3:]) + 1:010d}"
 
 
-async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(desk):
+@pytest.mark.parametrize(
+    ("state", "lacks"),
+    [
+        (None, ["stage", "row", "taxable", "exempt", "tax_buckets"]),
+        ("rejected", ["row"]),
+    ],
+)
+async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(
+    desk, state, lacks
+):
     """Its saved answer can be older than the facts that an invoice has now: it
-    lacks the newer ones and still holds one that no answer has any more."""
-    key, body = uuid4().hex, InvoiceWrite(data=invoice_draft())
-    saved = desk.store.save_invoice(desk.owner, None, None, body, key)
+    lacks the newer ones and still holds one that no answer has any more. The row
+    that it lacks is the one of the list, which keeps what the DGII rejected."""
+    first = invoice_draft()
+    before = await sent(desk, state, desk.save(first)) if state else None
+    typed = first.customer_input.model_copy(update={"name": NAME})
+    body = InvoiceWrite(
+        data=invoice_draft(customer_input=typed),
+        expected_version=before and before.version,
+    )
+    save = (desk.owner, None, before and before.id, body, uuid4().hex)
+    saved = desk.store.save_invoice(*save)
+    assert saved.row.customer_name == (first.customer_input.name if state else NAME)
     with psycopg.connect(shared.DSN) as db:
         db.execute("set local session_replication_role=replica")
         db.execute(
             "update public.business_invoice_commands set result="
-            "((result-array['stage','row','taxable','exempt','tax_buckets'])"
-            "#-'{line_amounts,0,tax}')||'{\"fiscal_blockers\":[]}'::jsonb"
-            " where command_key=%s",
-            (key,),
+            "((result-%s::text[])#-'{line_amounts,0,tax}')"
+            "||'{\"fiscal_blockers\":[]}'::jsonb where command_key=%s",
+            (lacks, save[-1]),
         )
-    assert desk.store.save_invoice(desk.owner, None, None, body, key) == saved
+    assert desk.store.save_invoice(*save) == saved
 
 
 TRIED = """
