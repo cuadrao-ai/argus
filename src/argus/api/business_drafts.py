@@ -159,6 +159,15 @@ class DraftContext:
         )
 
 
+def trusted_actor(context: DraftContext) -> TrustedActor:
+    """The person behind a request, in the Business they work in."""
+    if context.space_id is None:
+        raise HTTPException(404, detail="business_record_not_found", headers=NO_STORE)
+    return TrustedActor(
+        actor_id=context.actor_id, space_id=UUID(context.space_id), actor_kind="member"
+    )
+
+
 def require_drafts(
     request: Request,
     _surface: Annotated[None, Depends(require_business_surface)],

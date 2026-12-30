@@ -15,11 +15,11 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as FrameworkHTTPException
 
 from argus.api.body_limits import body_limit, read_body
+from argus.api.business_drafts import trusted_actor
 from argus.api.business_invoicing import require_invoicing_switch
 from argus.api.documents import NO_STORE
 from argus.api.invoice_issuance import issue_service, local_mail_port
 from argus.api.routers.business_customers import Context, invoice_problem
-from argus.api.routers.business_fiscal_operations import _actor
 from argus.domain.business.authority import ActionError, Authorization, authorize
 from argus.domain.business.contracts.invoice_issuance import (
     InvoiceCertificate,
@@ -77,7 +77,7 @@ def _authorized(
             conn.transaction(),
             conn.cursor(row_factory=dict_row) as db,
         ):
-            yield db, authorize(conn, _actor(context), context.grant_id)
+            yield db, authorize(conn, trusted_actor(context), context.grant_id)
     except ActionError as error:
         raise invoice_problem(request, error) from None
 
@@ -174,7 +174,7 @@ async def write_certificate(
     try:
         return await forward_certificate(
             service.store.pool,
-            _actor(context),
+            trusted_actor(context),
             context.grant_id,
             service.provider,
             content,
@@ -190,7 +190,7 @@ def review_invoice(
 ) -> InvoiceReview:
     try:
         return IssueStore(context.service.authority.pool).review(
-            _actor(context), context.grant_id, invoice_id, body.expected_version
+            trusted_actor(context), context.grant_id, invoice_id, body.expected_version
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -207,7 +207,9 @@ async def issue_invoice(
     service: Submission,
 ) -> Invoice:
     try:
-        return await service.issue(_actor(context), context.grant_id, invoice_id, body)
+        return await service.issue(
+            trusted_actor(context), context.grant_id, invoice_id, body
+        )
     except ActionError as error:
         raise invoice_problem(request, error) from None
 
@@ -217,7 +219,9 @@ async def reconcile_invoice(
     request: Request, context: Context, invoice_id: UUID, service: Submission
 ) -> Invoice:
     try:
-        return await service.reconcile(_actor(context), context.grant_id, invoice_id)
+        return await service.reconcile(
+            trusted_actor(context), context.grant_id, invoice_id
+        )
     except ActionError as error:
         raise invoice_problem(request, error) from None
 
@@ -228,7 +232,7 @@ def read_original(
 ) -> Response:
     try:
         pdf, xml = IssueStore(context.service.authority.pool).originals(
-            _actor(context), context.grant_id, invoice_id
+            trusted_actor(context), context.grant_id, invoice_id
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -256,7 +260,7 @@ def deliver_invoice(
         raise HTTPException(404, detail="invoice_delivery_unavailable", headers=NO_STORE)
     try:
         pdf, xml = service.store.originals(
-            _actor(context), context.grant_id, invoice_id, to_send=True
+            trusted_actor(context), context.grant_id, invoice_id, to_send=True
         )
         deliver_local(port, body.email, xml, pdf)
     except ActionError as error:

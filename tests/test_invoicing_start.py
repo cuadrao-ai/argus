@@ -1,9 +1,7 @@
 """When Facturación is offered, and which fiscal service a process may reach."""
 
-import os
-import subprocess
-import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -44,13 +42,13 @@ class Untouched:
 def start(monkeypatch):
     untouched = Untouched()
 
-    def start(settings, *, app_env="", enabled="true", pool=untouched, trial=None):
+    def start(settings, *, app_env="", enabled="true", pool=untouched):
         for name in ("APP_ENV", "ARGUS_ENV", "ARGUS_APP_ENV", "ENVIRONMENT", *TEST, SMTP):
             monkeypatch.delenv(name, raising=False)
         named = {"APP_ENV": app_env, "CUADRAO_BUSINESS_INVOICING_ENABLED": enabled}
         for name, value in (named | settings).items():
             monkeypatch.setenv(name, value)
-        state = SimpleNamespace(financial_accounts_pool=pool, fiscal_sandbox=trial)
+        state = SimpleNamespace(financial_accounts_pool=pool)
         app = SimpleNamespace(state=state)
         invoice_issuance.start_issuance(app)
         return invoice_issuance.issue_service(SimpleNamespace(app=app))
@@ -128,8 +126,6 @@ def test_a_token_that_cannot_be_a_header_is_refused_unread(start, token):
 
 
 def test_what_else_stops_a_start(start):
-    with pytest.raises(RuntimeError, match="invoice_adapter_conflict"):
-        start(TEST, trial=object())
     with pytest.raises(RuntimeError, match="invoice_durable_store_required"):
         start(TEST, pool=None)
     assert start(TEST | {ORIGIN: TEST_ORIGIN + "/", SMTP: "2525"}, app_env="development")
@@ -162,19 +158,14 @@ async def test_the_transport_opens_nothing_but_its_two_hosts(resolved, own, othe
     assert not resolved
 
 
-def test_the_package_loads_nothing_of_the_first_trial():
-    probe = (
-        "import importlib, pkgutil, sys\n"
-        "from argus.domain.business import invoicing\n"
-        "names = [module.name for module in pkgutil.iter_modules(invoicing.__path__)]\n"
-        "for name in names: importlib.import_module(f'{invoicing.__name__}.{name}')\n"
-        "print(len(names) > 10, [name for name in sys.modules if 'sandbox' in name])"
+def test_no_application_code_names_what_the_first_trial_left_in_the_database():
+    """Its two tables and its two columns of an invoice have no reader or writer
+    in the application."""
+    source = Path(invoice_issuance.__file__).parents[1]
+    left = ("business_fiscal_o", "operation_id", "issue_snapshot")
+    named = sorted(
+        str(path.relative_to(source))
+        for path in source.rglob("*.py")
+        if any(name in path.read_text("utf-8") for name in left)
     )
-    ran = subprocess.run(
-        [sys.executable, "-c", probe],
-        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert ran.stdout.strip() == "True []", ran.stdout + ran.stderr
+    assert named == []

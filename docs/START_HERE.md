@@ -144,25 +144,26 @@ debit and partial/remaining/full credit stories also passed qualification. Earli
 artifact-repair edge cases were not a blanket sandbox failure. Qualification is
 not implemented application support for those flows.
 
-Use **saved validated invoice revision → existing idempotent fiscal-operation
-journal → status reconciliation → authenticated XML/PDF**. Keep issuance, fiscal
-acceptance, delivery and payment separate. Reconcile an uncertain response before
-any further contact; never issue again to repair a missing PDF.
+Use **saved validated invoice revision → review → one send → status read →
+checked XML/PDF**. Keep issuance, fiscal acceptance, delivery and payment separate.
+Read an uncertain send before any further contact; never issue again to repair a
+missing PDF.
 
 The [current invoice contract](API_CONTRACT.md#business-customers-and-invoice-editor)
-and [payload validation](../src/argus/domain/business/fiscal_sandbox/preparation.py)
-require DOP, DO issuer matching the configured identity, reserved E31/E32 number,
+and [what a send needs](../src/argus/domain/business/invoicing/issue_payload.py)
+require DOP, an issuer with its tax ID, certificate and number range,
 explicit goods/services and taxable/exempt classification, 18/16/0 percent tax,
 tax-excluded price, cash/credit and income type. USD/EUR and tax-included drafts
-can save but cannot prepare for issue. Preserve the documented length and rounding
-refusals; do not silently truncate or infer missing fiscal facts.
+can save but cannot be sent. Dueño, Administrador and Editor issue; Lector reads.
+Preserve the documented length refusals; do not silently truncate or infer missing
+fiscal facts.
 
-`CUADRAO_BUSINESS_INVOICING_ENABLED`, `CUADRAO_FISCAL_SANDBOX_ENABLED` and
-`CUADRAO_FISCAL_SANDBOX_CONTACT_ENABLED` default off. The
-[sandbox decision](decisions/2026-10-24-fiscal-sandbox.md) and
-[configuration](../src/argus/domain/business/fiscal_sandbox/config.py) own the
-protected manifest and activation boundary. Code defaults are not a readback of
-hosted flag values. This task neither activates providers nor changes credentials.
+`CUADRAO_BUSINESS_INVOICING_ENABLED` defaults off, and Facturación is offered only
+when the four fiscal service settings are also set.
+[Configuration](../src/argus/domain/business/invoicing/config.py) owns which service
+each environment may reach. The first trial is removed, and its
+[decision](decisions/2026-10-24-fiscal-sandbox.md) is history. Code defaults are not a
+readback of hosted flag values. This task neither activates providers nor changes credentials.
 
 The prior messaging certificate/media access failure is resolved; do not reopen
 a blanket provider-support blocker. The selected grant is passed by the current

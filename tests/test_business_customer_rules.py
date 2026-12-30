@@ -6,7 +6,6 @@ from pathlib import Path
 import cuadrao_shared
 import pytest
 from argus.domain.business.contracts.invoicing import CustomerInput, InvoiceDraft
-from argus.domain.business.fiscal_sandbox.preparation import payload
 from argus.domain.business.invoicing.validation import (
     NAME_LIMIT,
     customer_to_save,
@@ -16,11 +15,10 @@ from argus.domain.business.workspace import DETAIL_LIMITS, BusinessDetailsInput
 from argus.domain.email_address import email_valid
 from pydantic import ValidationError
 
+from tests import test_business_invoice_calculation as sending
 from tests import test_business_invoice_editor as editor_fixtures
-from tests.fiscal import conftest as fiscal_fixtures
 
-case_factory = fiscal_fixtures.case_factory
-draft = editor_fixtures.draft
+draft, seller = editor_fixtures.draft, sending.seller
 PHONES = json.loads(
     (Path(__file__).parent / "business/phone_rule_cases.json").read_text("utf-8")
 )
@@ -68,7 +66,9 @@ def test_a_tax_id_typed_with_dashes_is_saved_as_digits(typed, saved):
     assert (customer.tax_id, errors) == (saved, {})
 
 
-@pytest.mark.parametrize("typed", ["1311112", "13111122A", "000-00000-0"])
+@pytest.mark.parametrize(
+    "typed", ["1311112", "13111122A", "000-00000-0", "１３１１１１２２２", "١٣١١١١٢٢٢"]
+)
 def test_a_tax_id_no_owner_accepts_is_refused(typed):
     assert refused(CustomerInput(name="Cliente", tax_id=typed)) == {"tax_id": "tax_id"}
 
@@ -111,7 +111,7 @@ def test_an_older_text_too_long_to_send_saves_until_somebody_changes_it(field):
     assert refused(stored.model_copy(update={field: "Corto"}), stored) == {}
 
 
-def test_a_draft_with_a_dashed_tax_id_is_issued_with_its_digits(draft, case_factory):
+def test_a_draft_with_a_dashed_tax_id_is_issued_with_its_digits(draft, seller):
     dashed = draft.model_copy(
         update={
             "customer_input": draft.customer_input.model_copy(
@@ -120,9 +120,8 @@ def test_a_draft_with_a_dashed_tax_id_is_issued_with_its_digits(draft, case_fact
         }
     )
     assert draft_errors(dashed) == {}
-    case = case_factory()
-    result = payload(dashed, case, editor_fixtures.issuer(case))
-    assert result["buyer"]["rnc"] == "131111222"
+    _, sent = sending.outgoing(dashed, seller)
+    assert sent["buyer"]["rnc"] == "131111222"
 
 
 def test_an_older_phone_never_blocks_a_draft(draft):

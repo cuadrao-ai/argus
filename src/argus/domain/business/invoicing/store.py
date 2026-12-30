@@ -16,7 +16,6 @@ from argus.domain.business.contracts.invoicing import (
     Customer,
     CustomerInput,
     CustomerWrite,
-    FiscalOperation,
     Invoice,
     InvoiceAmounts,
     InvoiceDraft,
@@ -27,7 +26,6 @@ from argus.domain.idempotency import canonical_digest
 
 from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
-from .operations import operations
 from .queries import CURRENT, LISTED, ROW
 from .validation import customer_to_save, draft_errors
 
@@ -227,7 +225,7 @@ class Store:
             (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
-        fields = Store.invoice_fields({**row, **current}, operations(db, [row]))
+        fields = Store.invoice_fields({**row, **current})
         return Invoice(
             **fields,
             # What was sent has its lines in the printed copy, and only there.
@@ -236,7 +234,7 @@ class Store:
         )
 
     @staticmethod
-    def invoice_fields(row: dict, sent: dict[UUID, FiscalOperation]) -> dict[str, Any]:
+    def invoice_fields(row: dict) -> dict[str, Any]:
         """The facts of an invoice whose row carries its current revision."""
         data = InvoiceDraft.model_validate(row["data"])
         return {
@@ -251,7 +249,6 @@ class Store:
             "amounts": InvoiceAmounts.model_validate(row["amounts"])
             if row["amounts"]
             else None,
-            "operation": sent.get(row["operation_id"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -304,9 +301,7 @@ class Store:
                 self.check_version(
                     row, body.expected_version, body.model_dump(mode="json")
                 )
-                if row["operation_id"] or live(
-                    latest_issue(db, actor.space_id, invoice_id)
-                ):
+                if live(latest_issue(db, actor.space_id, invoice_id)):
                     raise InvoiceError(
                         "stale_version",
                         "invoice_already_prepared",

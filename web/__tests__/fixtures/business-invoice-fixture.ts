@@ -7,13 +7,13 @@ export function incompleteInvoice(): InvoiceDraft {
 /** An invoice with the `row` that the server gives it: what the DGII rejected, and otherwise the saved draft. */
 export function shown(invoice: Omit<SavedInvoice, "row">): SavedInvoice {
   const { data, issuance } = invoice, copy = issuance?.state === "rejected" ? issuance.representation : null;
-  const number = issuance && issuance.state !== "not_sent" ? issuance.number : invoice.operation?.number ?? null;
+  const number = issuance && issuance.state !== "not_sent" ? issuance.number : null;
   return { ...invoice, row: copy
     ? { number, customer_name: copy.buyer.name, issued_on: copy.issued_on, due_on: copy.due_on, total: copy.totals.total, currency: "DOP" }
     : { number, customer_name: data.customer_input.name, issued_on: data.issued_on, due_on: data.payment_type === "credit" ? data.due_on : null, total: invoice.amounts?.total ?? null, currency: data.currency } };
 }
 export function savedInvoice(data = incompleteInvoice()): SavedInvoice {
-  return shown({ id: invoiceId, business_id: invoiceScope.businessId, version: 1, revision_id: "40000000-0000-4000-8000-000000000004", stage: "draft", data, field_errors: { payment_type: "required" }, amounts: null, line_amounts: [], operation: null, issuance: null, payment_state: "unknown", paid_amount: null, outstanding_amount: null, delivery_state: "not_sent", created_at: "2026-10-27T12:00:00Z", updated_at: "2026-10-27T12:00:00Z" });
+  return shown({ id: invoiceId, business_id: invoiceScope.businessId, version: 1, revision_id: "40000000-0000-4000-8000-000000000004", stage: "draft", data, field_errors: { payment_type: "required" }, amounts: null, line_amounts: [], issuance: null, payment_state: "unknown", paid_amount: null, outstanding_amount: null, delivery_state: "not_sent", created_at: "2026-10-27T12:00:00Z", updated_at: "2026-10-27T12:00:00Z" });
 }
 export function savedCustomer(): SavedCustomer {
   return { id: "50000000-0000-4000-8000-000000000005", business_id: invoiceScope.businessId, version: 1, data: { name: "Taller sintético", email: "", tax_id: "", address: "", phone: "", notes: "" }, archived: false, created_at: "2026-10-27T00:00:00Z", updated_at: "2026-10-27T00:00:00Z" };

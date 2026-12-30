@@ -4,14 +4,11 @@ import incomeTypes from "@cuadrao/shared/invoice-income-types.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
-import { checkCustomerPhone, downloadInvoiceArtifact, editableStage, getInvoice, getInvoiceIssuer, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type FiscalOperation, type InvoiceDraft } from "@/lib/business-invoices-api";
+import { checkCustomerPhone, downloadInvoiceArtifact, editableStage, getInvoice, getInvoiceIssuer, getCustomer, issueInvoice, listInvoices, previewAmounts, reconcileInvoice, reviewInvoice, saveCustomer, invoiceDraftSchema, invoiceSchema, saveInvoice, InvoiceProblem, type InvoiceDraft } from "@/lib/business-invoices-api";
 import { creditCopy, incompleteInvoice, invoiceId, invoiceScope, readyInvoice, reviewDigest, savedInvoice, savedCustomer, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 const originalFetch = globalThis.fetch, originalGrant = getChosenGrant(), originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
 beforeEach(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; setChosenGrant(invoiceScope.grantId); });
 afterEach(() => { globalThis.fetch = originalFetch; setChosenGrant(originalGrant); if (originalMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = originalMock; });
-function operation(submission: FiscalOperation["state"]["submission"] = "prepared"): FiscalOperation {
-  return { id: "60000000-0000-4000-8000-000000000006", invoice_id: invoiceId, invoice_revision_id: savedInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-invoice", kind: "E32", number: "E320000000001", payload_digest: "a".repeat(64), provider_id: null, state: { submission, processing: "unreported", legal: "unreported", xml: "available", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
-}
 test("incomplete save sends the exact submitted fields with one idempotency key and no customer POST", async () => {
   const calls: { path: string; options?: RequestInit }[] = [], data = incompleteInvoice(); data.customer_input.name = "Una entrada parcial";
   globalThis.fetch = async (path, options) => { calls.push({ path: String(path), options }); return Response.json(savedInvoice(data)); };
@@ -44,10 +41,8 @@ test("a switched grant aborts the request and never admits a late invoice respon
   globalThis.fetch = async (_, options) => { signal = options?.signal; setChosenGrant(null); setChosenGrant(invoiceScope.grantId); return Response.json(savedInvoice()); };
   await expect(getInvoice(invoiceScope, invoiceId)).rejects.toThrow(); expect(signal?.aborted).toBe(true);
 });
-test("another Business response or mismatched operation revision is rejected", async () => {
+test("another Business response is rejected", async () => {
   globalThis.fetch = async () => Response.json({ ...savedInvoice(), business_id: "70000000-0000-4000-8000-000000000007" });
-  await expect(getInvoice(invoiceScope, invoiceId)).rejects.toThrow("scope changed");
-  globalThis.fetch = async () => Response.json({ ...savedInvoice(), operation: { ...operation(), invoice_revision_id: "70000000-0000-4000-8000-000000000007" } });
   await expect(getInvoice(invoiceScope, invoiceId)).rejects.toThrow("scope changed");
 });
 test("an authenticated account change during body reading rejects the response", async () => {

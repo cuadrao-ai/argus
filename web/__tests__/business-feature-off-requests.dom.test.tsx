@@ -21,7 +21,7 @@ const OFF_FEATURES = {
   invitations: { methods: ["giveAccess", "resendAccessInvite", "revokeAccessInvite"], paths: [/\/business\/invitations\//, /\/business\/access\/invit/] },
   typed_notes: { methods: ["captureNote"], paths: [] },
   settlement: { methods: [], paths: [/\/business\/open-items/, /\/business\/month-close\/documents/] },
-  invoicing: { methods: [], paths: [/\/business\/invoices/, /\/business\/customers/, /\/business\/fiscal-operations/] },
+  invoicing: { methods: [], paths: [/\/business\/invoices/, /\/business\/customers/] },
   bank_matching: { methods: [], paths: [/\/business\/bank\//] },
   lifecycle: { methods: [], paths: [/\/business\/owned-spaces/, /\/business\/spaces\/[^/]+\/close/, /ownership-transfers/] },
 } as const;

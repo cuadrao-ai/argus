@@ -10,9 +10,14 @@ import psycopg
 import pytest
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssue
+from argus.domain.business.custody_graph import (
+    PostgresBusinessCustodyGraph,
+    rows_holding,
+)
 
 from tests import test_business_account_deletion_postgres as deletion
 from tests import test_business_custody_graph_postgres as graph
+from tests import test_business_person_rows_postgres as people
 from tests import test_business_purge_postgres as purge
 from tests.invoice_issuance_support import FakeFiscalService, set_up_desk
 
@@ -141,6 +146,26 @@ async def test_a_new_owner_never_reopens_a_send(custody, desk):
     with pytest.raises(ActionError, match="invoice_already_prepared"):
         desk.issues.review(desk.other, None, saved.id, saved.version)
     assert provider.sent == []
+
+
+async def test_the_custody_walk_reads_no_table_of_the_first_trial(custody, desk):
+    """The walk of what a person or a Business leaves finds every row without them."""
+    w = custody
+    member = desk.role("editor")
+    claim = desk.claim(desk.save(), member)
+    person, sent = str(member.actor_id), "business_invoice_issues"
+    with psycopg.connect(graph.shared.DSN) as db, db.transaction(force_rollback=True):
+        db.execute(
+            "drop table public.business_fiscal_observations,"
+            " public.business_fiscal_operations cascade"
+        )
+        # The move of a Business and its removal walk the same rows.
+        scope = PostgresBusinessCustodyGraph._scope(db, w["space"], w["old"])
+        walked = PostgresBusinessCustodyGraph._lock_graph(db, scope, w["old"])
+        assert [row["id"] for _, row in walked[sent]] == [str(claim["id"])]
+        assert sent in {table for table, *_ in rows_holding(db, w["space"], person)}
+        with people._departed(db, person):
+            assert not list(rows_holding(db, w["space"], person))
 
 
 @pytest.mark.parametrize(

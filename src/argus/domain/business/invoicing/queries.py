@@ -19,7 +19,6 @@ from argus.domain.business.search import digits
 
 from .issuance_policy import STAGES, TO_RESOLVE, Stage
 from .issue_rows import LAST_ATTEMPT
-from .operations import operations
 
 if TYPE_CHECKING:
     from .store import Store
@@ -50,25 +49,15 @@ _SENT = " ".join(
     for state, stage in STAGES.items()
     if stage != "draft"
 )
-STAGE = f"""case {_SENT}
-        when o.id is null then 'draft'
-        when exists(select 1 from public.business_fiscal_observations e where e.operation_id=o.id
-          and (e.source='conflict' or (e.evidence->>'legal'<>'unreported' and e.evidence->>'legal'<>legal.value))) then 'uncertain'
-        when legal.value in ('ACCEPTED','ACCEPTED_WITH_OBSERVATIONS') then 'issued'
-        when legal.value='REJECTED' then 'rejected'
-        when o.contact_token is not null and o.provider_id is null then 'uncertain'
-        else 'processing' end"""
+STAGE = f"case {_SENT} else 'draft' end"
 
 # The number that a person sees: a send that did not go out shows none.
-_NUMBER = "coalesce(case when f.state<>'not_sent' then f.number end,o.number)"
+_NUMBER = "case when f.state<>'not_sent' then f.number end"
 
-# Each invoice with its current revision, its last attempt, its sandbox operation and that one's first legal answer.
+# Each invoice with its current revision and its last attempt.
 CURRENT = f"""public.business_invoices i
  join public.business_invoice_revisions r on r.invoice_id=i.id and r.version=i.version
- {LAST_ATTEMPT}
- left join public.business_fiscal_operations o on o.id=i.operation_id
- left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
-   where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true"""
+ {LAST_ATTEMPT}"""
 
 # The columns of the current revision that an invoice answers from. Nobody edits a
 # draft while its send can count, so only a rejected send has a copy that differs.
@@ -124,7 +113,7 @@ def _listing(matches: str) -> str:
     return f"""
 with base as (
  select * from (
-  select i.id,i.space_id,i.version,i.operation_id,i.created_at,i.updated_at,{LISTED},
+  select i.id,i.space_id,i.version,i.created_at,i.updated_at,{LISTED},
     case when f.state is not null then jsonb_build_object('state',f.state,'number',f.number,'diagnostic',f.diagnostic) end as issuance
   from {CURRENT}
   where i.space_id=%s) listed
@@ -164,8 +153,7 @@ def invoices(
     with store.transaction(actor, grant) as db:
         order = f"order by created_at {direction},id {direction}"
         rows = db.execute(
-            listing
-            + " select id,space_id,version,operation_id,created_at,updated_at,revision_id,"
+            listing + " select id,space_id,version,created_at,updated_at,revision_id,"
             f"data,amounts,stage,issuance,{ROW} as row"
             f" from (select * from filtered {order} limit %s offset %s) page {order}",
             (*args, query.page_size, (query.page - 1) * query.page_size),
@@ -186,10 +174,9 @@ def invoices(
         to_resolve = sum(counts.get(stage, 0) for stage in TO_RESOLVE)
         if to_resolve:
             counts["to_resolve"] = to_resolve
-        sent = operations(db, rows)
         return InvoicePage(
             items=tuple(
-                ListedInvoice(**store.invoice_fields(row, sent), issuance=row["issuance"])
+                ListedInvoice(**store.invoice_fields(row), issuance=row["issuance"])
                 for row in rows
             ),
             page=query.page,

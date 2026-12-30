@@ -28,11 +28,6 @@ _CUSTOMER, _LINE, _INVOICE = _LIMITS["customer"], _LIMITS["line"], _LIMITS["invo
 
 Currency = Literal["DOP", "USD", "EUR"]
 InvoiceUnit = Literal[UNIT_CODES]  # type: ignore[valid-type]
-Processing = Literal[
-    "unreported", "REGISTERED", "TO_SEND", "WAITING_RESPONSE", "TO_NOTIFY", "FINISHED"
-]
-Legal = Literal["unreported", "ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS", "REJECTED"]
-ArtifactState = Literal["unreported", "available", "unavailable", "retrieval_failed"]
 
 
 class CustomerInput(Contract):
@@ -164,51 +159,6 @@ class InvoiceDraftAmounts(Contract):
     tax_buckets: tuple[PrintTaxBucket, ...]
 
 
-class Observation(Contract):
-    source: Literal["response", "callback", "poll", "artifact", "unknown", "conflict"]
-    provider_id: str | None = Field(
-        default=None, max_length=120, pattern=r"^[A-Za-z0-9_-]+$"
-    )
-    issuer: str | None = Field(default=None, max_length=11)
-    number: str | None = Field(default=None, max_length=13)
-    processing: Processing = "unreported"
-    legal: Legal = "unreported"
-    xml: ArtifactState = "unreported"
-    pdf: ArtifactState = "unreported"
-    code: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
-    evidence_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    # URLs are private credentials; excluded from public projection.
-    xml_url: str | None = Field(default=None, max_length=4096)
-    pdf_url: str | None = Field(default=None, max_length=4096)
-
-
-class FiscalState(Contract):
-    submission: Literal["prepared", "contacted", "unknown", "identified"]
-    processing: Processing = "unreported"
-    legal: Legal = "unreported"
-    xml: ArtifactState = "unreported"
-    pdf: ArtifactState = "unreported"
-    delivery: Literal["not_requested"] = "not_requested"
-    reconciliation: Literal[
-        "not_needed", "pending", "identity_missing", "exhausted", "conflict"
-    ] = "not_needed"
-    diagnostics: tuple[str, ...] = ()
-    needs_review: bool = False
-
-
-class FiscalOperation(Contract):
-    invoice_id: UUID | None = None
-    invoice_revision_id: UUID | None = None
-    id: UUID
-    business_id: UUID
-    case_id: str
-    kind: Literal["E31", "E32"]
-    number: str
-    payload_digest: str
-    provider_id: str | None
-    state: FiscalState
-
-
 class InvoiceRow(Contract):
     """What the row of an invoice shows: what the DGII rejected, and otherwise the
     saved draft. Search and the date and currency filters read the same facts."""
@@ -231,7 +181,6 @@ class ListedInvoice(Contract):
     field_errors: dict[str, str]
     row: InvoiceRow
     amounts: InvoiceAmounts | None
-    operation: FiscalOperation | None = None
     issuance: InvoiceAttempt | None = None
     payment_state: Literal["unknown"] = "unknown"
     paid_amount: None = None

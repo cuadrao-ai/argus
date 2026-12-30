@@ -198,7 +198,8 @@ async def test_to_resolve_is_every_rejected_or_uncertain_invoice(desk):
         "uncertain": 1,
         "to_resolve": 2,
     }
-    assert listed(desk, search="no match").stage_counts == page.stage_counts
+    for cut in ({"search": "no match"}, {"currency": "USD"}):
+        assert listed(desk, **cut).stage_counts == page.stage_counts
 
 
 @pytest.mark.parametrize("state", SENDS)
@@ -225,18 +226,21 @@ async def test_the_list_shows_the_newest_send_of_a_corrected_invoice(desk):
 
 
 @pytest.mark.parametrize(
-    ("state", "lacks", "inside"),
+    ("state", "lacks", "inside", "holds"),
     [
         (
             None,
             ["stage", "row", "taxable", "exempt", "tax_buckets"],
             ["line_amounts", "0", "tax"],
+            '{"fiscal_blockers":[]}',
         ),
-        ("rejected", ["row"], ["issuance", "representation"]),
+        ("rejected", ["row"], ["issuance", "representation"], '{"fiscal_blockers":[]}'),
+        (None, [], [], '{"operation":null}'),
     ],
+    ids=["a draft", "a rejected send", "only an operation of the first trial"],
 )
 async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(
-    desk, state, lacks, inside
+    desk, state, lacks, inside, holds
 ):
     """Its saved answer can be older than the facts that an invoice has now: it
     lacks the newer ones, also inside its send, and still holds one that no answer
@@ -255,40 +259,10 @@ async def test_a_save_repeated_after_a_new_version_of_the_app_still_answers(
         db.execute("set local session_replication_role=replica")
         db.execute(
             "update public.business_invoice_commands set result="
-            "((result-%s::text[])#-%s::text[])"
-            "||'{\"fiscal_blockers\":[]}'::jsonb where command_key=%s",
-            (lacks, inside, save[-1]),
+            "((result-%s::text[])#-%s::text[])||%s::jsonb where command_key=%s",
+            (lacks, inside, holds, save[-1]),
         )
     assert desk.store.save_invoice(*save) == saved
-
-
-TRIED = """
-with made as (
-  insert into public.business_fiscal_operations(space_id,document_key,account_key,
-    company_id,issuer,kind,number,case_data,payload_digest,prepared_actor,approved_actor,
-    contact_token,contacted_at,provider_id)
-  select space_id,'invoice:'||id,'synthetic',%s,%s,'E32',%s,
-    jsonb_build_object('case_id','synthetic','invoice_id',id),repeat('b',64),'{}','{}',
-    gen_random_uuid(),clock_timestamp(),md5(id::text)
-  from public.business_invoices where id=%s returning id,space_id,case_data
-), evidence as (
-  insert into public.business_fiscal_observations(space_id,operation_id,event_digest,
-    source,disposition,evidence)
-  select space_id,id,encode(sha256((id::text||n)::bytea),'hex'),'poll','applied',
-    jsonb_build_object('source','poll','processing','FINISHED','legal','ACCEPTED')
-  from made cross join generate_series(1,2) n
-)
-update public.business_invoices i set operation_id=made.id,issue_snapshot='{}'
- from made where i.id=(made.case_data->>'invoice_id')::uuid
-"""
-
-
-def tried(desk, number: str, saved=None):
-    """An invoice that the first trial sent."""
-    saved = saved or desk.save()
-    with desk.pool.connection() as db:
-        db.execute(TRIED, (desk.company, desk.issuer, number, saved.id))
-    return saved
 
 
 @pytest.fixture
@@ -353,28 +327,6 @@ async def test_the_customer_list_takes_no_sent_copy(desk, statements):
     customers(desk.store, desk.owner, None, Query())
     rows, _, _, people = statements
     assert [takes_a_sent_copy(desk, each) for each in (rows, people)] == [True, False]
-
-
-async def test_the_operations_of_the_first_trial_are_one_read(desk, statements):
-    desk.save()
-    for rows in range(1, 4):
-        saved = tried(desk, f"E32{rows:010d}")
-        statements.clear()
-        page = listed(desk)
-        assert len(statements) == 3
-        states = [item.operation and item.operation.state.legal for item in page.items]
-        assert states == ["ACCEPTED"] * rows + [None]
-        opened = desk.store.invoice(desk.owner, None, saved.id)
-        assert opened.operation == page.items[0].operation
-        assert opened.stage == "issued"
-        assert [item.stage for item in page.items] == ["issued"] * rows + ["draft"]
-        assert page.stage_counts == {"draft": 1, "issued": rows}
-
-
-async def test_a_refused_send_does_not_hide_what_the_first_trial_sent(desk):
-    saved = tried(desk, "E320000000001", await sent(desk, "not_sent"))
-    assert listed(desk).stage_counts == {"issued": 1}
-    assert desk.store.invoice(desk.owner, None, saved.id).stage == "issued"
 
 
 async def test_a_draft_saved_with_other_totals_is_saved_again_before_it_is_sent(desk):

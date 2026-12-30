@@ -31,7 +31,6 @@ async def test_lifespan_shares_pool_with_apple_and_deletion(
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", str(accounts_enabled))
     for module_name, suffix in (
-        ("fiscal_operations", "fiscal"),
         ("profile_images", "profile_images"),
         ("ingestion", "ingestion"),
         ("bank_matching", "bank_matching"),
@@ -39,7 +38,7 @@ async def test_lifespan_shares_pool_with_apple_and_deletion(
     ):
         module = import_module(f"argus.api.{module_name}")
         monkeypatch.setattr(module, f"start_{suffix}", Mock())
-        stop = AsyncMock() if suffix in {"fiscal", "email_intake"} else Mock()
+        stop = AsyncMock() if suffix == "email_intake" else Mock()
         monkeypatch.setattr(module, f"stop_{suffix}", stop)
     monkeypatch.setattr(apple_sign_in, "capture_enabled", lambda: True)
     monkeypatch.setattr(apple_sign_in.AppleSignInConfig, "from_env", Mock())
@@ -62,7 +61,7 @@ async def test_lifespan_shares_pool_with_apple_and_deletion(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [RuntimeError, CancelledError])
 async def test_consumer_startup_failure_closes_the_shared_pool(monkeypatch, failure):
-    from argus.api import business_database, fiscal_operations
+    from argus.api import business_database, invoice_issuance
 
     pool = Mock()
     monkeypatch.setattr(business_database, "_pool", None)
@@ -73,7 +72,7 @@ async def test_consumer_startup_failure_closes_the_shared_pool(monkeypatch, fail
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", "false")
     monkeypatch.setattr(
-        fiscal_operations, "start_fiscal", Mock(side_effect=failure)
+        invoice_issuance, "start_issuance", Mock(side_effect=failure)
     )
     app = FastAPI()
     with pytest.raises(failure):

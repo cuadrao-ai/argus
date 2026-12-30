@@ -10,7 +10,7 @@ import yaml
 
 from tests.ingestion.whatsapp_support import ENV as WHATSAPP
 
-_SWITCH = ("CUADRAO_BUSINESS_", "CUADRAO_WHATSAPP_", "CUADRAO_ECF_", "CUADRAO_FISCAL_SANDBOX_")
+_SWITCH = ("CUADRAO_BUSINESS_", "CUADRAO_WHATSAPP_", "CUADRAO_ECF_")
 
 
 def production_switches() -> dict[str, str]:

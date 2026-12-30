@@ -68,9 +68,6 @@ async def lifespan(app: FastAPI):
     with ExitStack() as resources:
         resources.callback(stop_financial_accounts, app)
         start_financial_accounts(app)
-        from argus.api.fiscal_operations import start_fiscal, stop_fiscal
-
-        start_fiscal(app)
         from argus.api.invoice_issuance import start_issuance, stop_issuance
 
         resources.callback(stop_issuance, app)
@@ -105,7 +102,6 @@ async def lifespan(app: FastAPI):
             stop_ingestion(app)
             stop_bank_matching(app)
             stop_profile_images(app)
-            await stop_fiscal(app)
 
 
 async def http_exception_handler(request: Request, exc: FrameworkHTTPException):  # type: ignore[no-untyped-def]

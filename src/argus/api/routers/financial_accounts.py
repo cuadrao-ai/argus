@@ -11,9 +11,6 @@ from argus.api.routers.business_customers import router as business_customers_ro
 from argus.api.routers.business_drafts import router as business_drafts_router
 from argus.api.routers.business_export import router as business_export_router
 from argus.api.routers.business_fiscal import router as business_fiscal_router
-from argus.api.routers.business_fiscal_operations import (
-    router as business_fiscal_operations_router,
-)
 from argus.api.routers.business_invoice_issuance import (
     router as business_invoice_issuance_router,
 )
@@ -81,7 +78,6 @@ router.include_router(business_month_close_router)
 router.include_router(business_open_items_router)
 router.include_router(business_activity_router)
 router.include_router(business_fiscal_router)
-router.include_router(business_fiscal_operations_router)
 router.include_router(business_customers_router)
 # Before the invoices router, whose /{invoice_id} would match /setup.
 router.include_router(business_invoice_issuance_router)

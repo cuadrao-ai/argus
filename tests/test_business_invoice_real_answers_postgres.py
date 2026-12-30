@@ -65,7 +65,7 @@ async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
     desk, traces, terms
 ):
     wire = FiscalWire()
-    _, row = await issued(desk, wire, invoice_draft(terms=terms))
+    saved, row = await issued(desk, wire, invoice_draft(terms=terms))
     (sent,) = wire.sent
     assert sent.payload["config"]["pdf"]["note"] == terms
     assert (row["state"], row["provider_document_id"]) == ("accepted", sent.ident)
@@ -73,6 +73,14 @@ async def test_a_small_consumer_invoice_is_accepted_by_the_answer_to_its_send(
     printed = row["representation"]["verification"]
     assert printed["security_code"] == sent.security
     assert wire.calls == ["create", "xml", "pdf"] and traces == []
+    # Where the service keeps a file is never saved or answered.
+    answer = desk.store.invoice(desk.owner, None, saved.id).model_dump_json()
+    read = desk.one(
+        "select string_agg(evidence::text,'')"
+        " from public.business_invoice_issue_observations where issue_id=%s",
+        (row["id"],),
+    )
+    assert not [text for text in (answer, str(row), read) if wire.storage in text]
 
 
 async def test_a_customer_uploads_its_certificate_and_gets_a_lost_invoice_back(
@@ -327,6 +335,15 @@ def no_number_as_total(document, _) -> None:
     document.originals["xml"] = signed_original(document.issuer, payload)
 
 
+def changed_after_it_was_signed(document, _) -> None:
+    signed = document.originals["xml"]
+    document.originals["xml"] = signed.replace(document.total.encode(), b"1.50")
+
+
+def another_security_code(_, monkeypatch) -> None:
+    monkeypatch.setattr(Document, "security", "AAAAAA")
+
+
 def no_links(_, monkeypatch) -> None:
     monkeypatch.setattr(Document, "link", lambda self, kind: None)
 
@@ -341,6 +358,8 @@ def no_pdf_reader(_, monkeypatch) -> None:
         (no_total, "invoice_pdf_identity"),
         (another_total, "invoice_pdf_identity"),
         (no_number_as_total, "InvalidOperation"),
+        (changed_after_it_was_signed, "invoice_xml_signature"),
+        (another_security_code, "invoice_xml_security_code"),
         (no_links, "artifact_not_available"),
         (no_pdf_reader, "invoice_pdf_parser_unavailable"),
     ],

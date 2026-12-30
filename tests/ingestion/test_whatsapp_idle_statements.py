@@ -128,7 +128,6 @@ def stub_api_dependencies(
         bank_matching,
         email_intake,
         financial_accounts,
-        fiscal_operations,
         ingestion,
         profile_images,
     )
@@ -138,7 +137,6 @@ def stub_api_dependencies(
         (bank_matching, "bank_matching"),
         (email_intake, "email_intake"),
         (financial_accounts, "financial_accounts"),
-        (fiscal_operations, "fiscal"),
         (profile_images, "profile_images"),
     ):
         monkeypatch.setattr(module, f"start_{name}", Mock())

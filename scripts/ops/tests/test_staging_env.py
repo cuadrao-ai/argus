@@ -119,7 +119,7 @@ def test_plan_api_adds_deletes_and_holds(manifest):
     actions = dict(plan.actions)
     assert actions["CUADRAO_FINANCIAL_ACCOUNTS_ENABLED"] == "add"
     assert plan.final["CUADRAO_FINANCIAL_ACCOUNTS_ENABLED"] == "true"
-    assert dict(plan.actions)["CUADRAO_FISCAL_SANDBOX_API_TOKEN"] == "skip"
+    assert dict(plan.actions)["CUADRAO_FISCAL_PROVIDER_TOKEN"] == "skip"
     assert len(plan.final["CUADRAO_INGESTION_SECRET_KEY"]) == 44
     assert actions["ARGUS_FINANCIAL_ACCOUNTS_ENABLED"] == "extra"
     assert actions["ARGUS_VISION_MODEL"] == "extra"

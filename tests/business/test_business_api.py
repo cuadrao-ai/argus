@@ -362,17 +362,17 @@ def test_workspace_says_whether_invoicing_is_on(alice: Owner, monkeypatch) -> No
         return response.status_code == 404 and response.json()["detail"] == "business_invoicing_unavailable"
 
     monkeypatch.setenv("CUADRAO_BUSINESS_INVOICING_ENABLED", "false")
-    state.fiscal_sandbox = object()
+    state.invoice_issuer = object()
     assert alice.get("/workspace").json()["invoicing_available"] is False
     assert refused()
     monkeypatch.setenv("CUADRAO_BUSINESS_INVOICING_ENABLED", "true")
-    state.fiscal_sandbox = None
+    state.invoice_issuer = None
     assert alice.get("/workspace").json()["invoicing_available"] is False
     assert refused()
-    state.fiscal_sandbox = object()
+    state.invoice_issuer = object()
     assert alice.get("/workspace").json()["invoicing_available"] is True
     assert not refused()
-    state.fiscal_sandbox = None
+    state.invoice_issuer = None
 
 
 def test_create_account_needs_a_key_and_replays(alice: Owner) -> None:

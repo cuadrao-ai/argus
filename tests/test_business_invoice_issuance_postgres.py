@@ -13,7 +13,7 @@ from argus.domain.business import ledger
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.invoice_issuance import InvoiceIssue
 from argus.domain.business.contracts.invoicing import CustomerWrite
-from argus.domain.business.invoicing import issue_service, issue_store
+from argus.domain.business.invoicing import issuance_policy, issue_service, issue_store
 from argus.domain.business.invoicing.provider_client import FiscalProviderError
 from argus.domain.business.invoicing.store import InvoiceError
 
@@ -588,14 +588,20 @@ async def test_a_callback_that_could_not_be_read_is_asked_for_again(desk):
         await desk.service(provider).callback(notice(elsewhere))
 
 
-async def test_the_originals_are_saved_once_and_need_download_permission(desk):
+#: The decision of the authority that leads to each accepted state.
+DECIDED = {"accepted": "ACCEPTED", "accepted_conditional": "ACCEPTED_WITH_OBSERVATIONS"}
+
+
+@pytest.mark.parametrize("state", sorted(issuance_policy.ACCEPTED))
+async def test_the_originals_are_saved_once_and_need_download_permission(desk, state):
     provider = FakeFiscalService()
     saved, row = await send(desk, provider)
     provider.sign(row["provider_document_id"], provider.sent[0][1])
+    provider.settle(legal=DECIDED[state])
     service = desk.service(provider)
     await service.reconcile(desk.owner, None, saved.id)
     row = desk.latest(saved)
-    assert row["artifacts_ready"]
+    assert row["state"] == state and row["artifacts_ready"]
     verification = row["representation"]["verification"]
     assert verification["qr_data_url"].startswith("data:image/png;base64,")
     kept = provider.originals[row["provider_document_id"]]

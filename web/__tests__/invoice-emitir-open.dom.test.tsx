@@ -3,7 +3,7 @@ import { test } from "bun:test";
 import type { SavedInvoice, SendState } from "@/lib/business-invoices-api";
 import { clearToasts } from "@/components/business-app/foundation/toasts";
 import { supportEmail } from "@/lib/support-email";
-import { invoiceScope, sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
+import { sentInvoice, serverCopy } from "./fixtures/business-invoice-fixture";
 import { LINE, LINE_INPUT, READER, SAYS, held, lost, mount, onRevisar, refusal, registerEmitirPage, unmount, type Route } from "./fixtures/invoice-emitir-page";
 
 await registerEmitirPage();
@@ -35,16 +35,6 @@ test.each<[SendState | null, Partial<NonNullable<SavedInvoice["issuance"]>>, str
   for (const line of hides) assert.equal(page.has(line), false, `the Lector never reads «${line}»`);
   assert.equal(document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])').length, 0);
   assert.deepEqual(page.routes().filter(route => !["list", "read", "setup"].includes(route)), [], "a Lector only reads");
-});
-
-test.each(["processing", "uncertain", "issued", "rejected"] as const)("an invoice of the earlier flow whose stage is %s has no send: the screen never asks about it, and offers nothing", async stage => {
-  const operation = { id: "60000000-0000-4000-8000-000000000006", invoice_id: sentInvoice().id, invoice_revision_id: sentInvoice().revision_id, business_id: invoiceScope.businessId, case_id: "synthetic-saved-revision", kind: "E32", number: "E320000000009", payload_digest: "a".repeat(64), provider_id: null, state: { submission: "prepared", processing: "unreported", legal: "unreported", xml: "unreported", pdf: "unreported", delivery: "not_requested", reconciliation: "not_needed", diagnostics: [], needs_review: false } };
-  const page = await mount({ record: { ...sentInvoice(), stage, operation } as SavedInvoice });
-  await page.openRow(); await page.pass(600);
-  assert.equal(page.title(), "E320000000009");
-  assert.deepEqual(page.routes(), ["list", "read"]);
-  assert.equal(document.querySelectorAll('[data-testid="side-drawer"] button:not([aria-label])').length, 0);
-  for (const line of [LINE.rejected, LINE.waiting, LINE.unknown, LINE.files]) assert.equal(page.has(line), false, `never «${line}»`);
 });
 
 test("after Emitir the open invoice is read first at 5 s, then at 10, 15, 25, 45 and 90, and the list is not read again while the stage is the same", async () => {

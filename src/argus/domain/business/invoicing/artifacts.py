@@ -83,18 +83,17 @@ def verify_pdf_text(text: str, case: ArtifactCase) -> None:
     representations |= {
         v.translate(str.maketrans({",": ".", ".": ","})) for v in list(representations)
     }
-    if case.payload["sender"].get("internalInvoiceNumber"):
-        # The page also prints the person's note, which can name other figures.
-        noted = set(_NOTED.findall(case.payload["config"]["pdf"]["note"]))
-        headers = set(_PDF_NUMBER.findall(text))
-        totals = set(_PDF_TOTAL.findall(text))
-        if (
-            case.number not in headers
-            or not totals & representations
-            or headers - noted - {case.number}
-            or totals - noted - representations
-        ):
-            raise ArtifactError("invoice_pdf_identity")
+    # The page also prints the person's note, which can name other figures.
+    noted = set(_NOTED.findall(case.payload["config"]["pdf"]["note"]))
+    headers = set(_PDF_NUMBER.findall(text))
+    totals = set(_PDF_TOTAL.findall(text))
+    if (
+        case.number not in headers
+        or not totals & representations
+        or headers - noted - {case.number}
+        or totals - noted - representations
+    ):
+        raise ArtifactError("invoice_pdf_identity")
     identities = {
         value.replace("-", "")
         for value in re.findall(r"(?<!\d)\d[\d-]{7,12}\d(?!\d)", text)
@@ -112,9 +111,11 @@ def verify_pdf_text(text: str, case: ArtifactCase) -> None:
 
 
 def verify_xml(document: _Element, case: ArtifactCase) -> None:
-    expected = [("Totales", "MontoTotal", str(case.payload["totals"]["totalAmount"]))]
-    if reference := case.payload["sender"].get("internalInvoiceNumber"):
-        expected.append(("Emisor", "NumeroFacturaInterna", reference))
+    sender = case.payload["sender"]
+    expected = [
+        ("Totales", "MontoTotal", str(case.payload["totals"]["totalAmount"])),
+        ("Emisor", "NumeroFacturaInterna", sender["internalInvoiceNumber"]),
+    ]
     buyer_id = case.payload.get("buyer", {}).get("rnc")
     if buyer_id:
         expected.append(("Comprador", "RNCComprador", buyer_id))
