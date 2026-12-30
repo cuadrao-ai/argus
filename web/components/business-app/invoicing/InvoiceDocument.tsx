@@ -9,7 +9,7 @@ import { invoiceAmounts, invoiceSettlement } from "./invoice-preview-model";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import styles from "./invoicing-preview.module.css";
 
-/** The invoice of the example with data. A real invoice is drawn by `InvoicePaper`. */
+/** The invoice of the full invoicing shell. A real invoice is drawn by `InvoicePaper`. */
 export default function InvoiceDocument({ invoice, business, activeSection }: { invoice: InvoicePreview; business: string; activeSection?: "customer" | "items" | "terms" | "review" }) {
   const { word } = useInvoiceWords();
   const { chosen } = useBusiness();

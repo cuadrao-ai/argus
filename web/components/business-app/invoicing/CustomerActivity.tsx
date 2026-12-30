@@ -12,7 +12,7 @@ import styles from "./invoicing-preview.module.css";
 type Sample = { customer: BusinessCustomer; invoices: InvoicePreview[]; schedules: InvoiceSchedule[] };
 const nextFor = ({ customer, schedules }: Sample) => customer.status === "active" ? nextCustomerSchedule(schedules, customer.id) : undefined;
 
-/** One sample customer as the list draws it, from the sample's own invoices, payments and schedules. */
+/** One customer of the full invoicing shell as its list draws it, from the shell's own invoices, payments and schedules. */
 export function sampleCustomerRow(sample: Sample, word: (key: string) => string): CustomerRow {
   const { latest, lastInvoice, lastPayment } = customerRecentActivity(sample.customer, sample.invoices);
   const next = nextFor(sample);
@@ -27,7 +27,7 @@ export function sampleCustomerRow(sample: Sample, word: (key: string) => string)
   };
 }
 
-/** What the sample knows about one customer: balance, invoices, payments and the next schedule. */
+/** What the full invoicing shell knows about one customer: balance, invoices, payments and the next schedule. */
 export default function CustomerActivity({ onInvoice, onSchedule, ...sample }: Sample & { onInvoice: (id: string) => void; onSchedule: (id: string) => void }) {
   const { word } = useInvoiceWords();
   const activity = customerActivity(sample.invoices, sample.customer.id);

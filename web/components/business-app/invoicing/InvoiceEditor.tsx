@@ -87,7 +87,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   // Each arrival starts its step again, also when a refusal brings the person back to the same one. `field` is what they come for.
   const [arrival, setArrival] = useState<{ count: number; field: string | null }>({ count: 0, field: wrong?.field ?? null });
   const [chosenLine, setChosenLine] = useState(() => wrong && lineField(wrong.field)?.[0] || null);
-  // What the check of the example found, and the invoice that it read.
+  // What the check of the full invoicing shell found, and the invoice that it read.
   const [own, setOwn] = useState<{ errors: Record<string, string>; input: InvoicePreview } | null>(null);
   // The save in flight is on the way to Revisar.
   const [toReview, setToReview] = useState(false);
@@ -222,7 +222,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
           onField={(key, value) => edit(current => ({ ...current, customer: { ...current.customer, [key]: value } }))} onCustomer={(customer, isNew) => { edit(current => ({ ...current, customer })); setAddingCustomer(isNew); }} onNext={customer => { const chosen = { ...draft, customer }; setDraft(chosen); next(chosen); }} />
         : step === "items" ? <><InvoiceLinesStep id={formId} items={draft.items} currency={draft.currency} open={line?.id ?? ""} locked={locked} included={draft.fiscalInput.tax_inclusion === "included"} netOf={netOf} netBefore={item => netIn(live.room, item)} reported={reported}
           onOpen={setChosenLine} onItems={change => edit(current => ({ ...current, items: change(current.items) }))} onKind={kind => connection?.onKind(kind)} onNext={next} />{connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}</>
-        : step === "terms" ? <InvoiceTermsStep id={formId} invoice={draft} example={!connection} locked={locked} needsTaxId={needsTaxId} field={arrival.field} reported={reported} onChange={edit} onNext={invoice => { setDraft(invoice); next(invoice); }} />
+        : step === "terms" ? <InvoiceTermsStep id={formId} invoice={draft} shell={!connection} locked={locked} needsTaxId={needsTaxId} field={arrival.field} reported={reported} onChange={edit} onNext={invoice => { setDraft(invoice); next(invoice); }} />
         : connection && !invoicePieceShown("email") ? null : <form id={formId} noValidate onSubmit={event => { event.preventDefault(); if (!locked && !connection) prepareEmail(); }}><fieldset className={styles.formCard} disabled={locked}>
         {connection ? null : links}
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />

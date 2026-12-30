@@ -8,7 +8,7 @@ export type CustomerSearch = (text: string, signal: AbortSignal) => Promise<Busi
 /** Who looks for another customer types, so the list stays short. */
 const SHOWN = 5;
 
-/** The saved customers that fit a text. The server says who fits; until it answers, the rows on screen that fit stay. The example has no server and looks in its own `customers`. */
+/** The saved customers that fit a text. The server says who fits; until it answers, the rows on screen that fit stay. The full invoicing shell has no server and looks in its own `customers`. */
 export function useCustomerSearch(text: string, customers: BusinessCustomer[], search?: CustomerSearch) {
   const ask = useListSearch(), live = useRef(search);
   useEffect(() => { live.current = search; });

@@ -291,14 +291,14 @@ test("a draft from before that kept the due date of an invoice paid at once is s
   assert.deepEqual([page.heading(), page.routes(before).includes("save")], ["Tu factura está lista", false]);
 });
 
-test.each([[true, "2026-10-20"], [false, ""]])("with the practice example %s, an invoice that goes back to paid at once is due on «%s»", async (example, due) => {
+test.each([[true, "2026-10-20"], [false, ""]])("with the full invoicing shell %s, an invoice that goes back to paid at once is due on «%s»", async (shell, due) => {
   const { act, useState } = await import("react"), { createRoot } = await import("react-dom/client"), { I18nextProvider } = await import("react-i18next");
   const { default: InvoiceTermsStep } = await import("@/components/business-app/invoicing/InvoiceTermsStep");
   const { newInvoice } = await import("@/components/business-app/invoicing/invoice-preview-model");
   const i18n = await translate("es-419"), sentDue: string[] = [];
   function Step() {
     const [invoice, setInvoice] = useState({ ...newInvoice("one", "M-001"), issuedOn: "2026-10-20", dueOn: "2026-10-20" });
-    return <InvoiceTermsStep id="terms" invoice={invoice} example={example} locked={false} needsTaxId={false} field={null} reported={() => null} onChange={setInvoice} onNext={next => { sentDue.push(next.dueOn); }} />;
+    return <InvoiceTermsStep id="terms" invoice={invoice} shell={shell} locked={false} needsTaxId={false} field={null} reported={() => null} onChange={setInvoice} onNext={next => { sentDue.push(next.dueOn); }} />;
   }
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   teardownWith(async () => { await act(async () => root.unmount()); host.remove(); });

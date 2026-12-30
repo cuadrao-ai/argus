@@ -18,7 +18,7 @@ type Props = {
   editing: boolean;
   onEditing: (editing: boolean) => void;
   onSave: (customer: BusinessCustomer) => void;
-  /** Resolves with the server's answer; the example has none to wait for. */
+  /** Resolves with the server's answer; the full invoicing shell has none to wait for. */
   onStatus: (status: BusinessCustomer["status"]) => Promise<void> | void;
   onDirty: (dirty: boolean) => void;
   onClose: () => void;

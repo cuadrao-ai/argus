@@ -22,7 +22,7 @@ export function loadedLater<Props extends object>(load: () => Promise<{ default:
 }
 const ConnectedInvoicingWorkspace = loadedLater(() => import("./ConnectedInvoicingWorkspace")), InvoicingPreview = loadedLater(() => import("./InvoicingPreview"));
 
-/** The Facturación screen, mounted only while the workspace offers it (`invoicingShown`); `sample` is the design sample. */
+/** The Facturación screen, mounted only while the workspace offers it (`invoicingShown`); `sample` asks for the full invoicing shell. */
 export default function InvoiceWorkspaceEntry({ scope, business, capabilities, sample, directoryStatus, onRetry }: {
   directoryStatus?: BusinessDirectoryStatus;
   onRetry?: () => void;
