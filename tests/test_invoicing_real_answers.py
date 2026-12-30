@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from argus.domain.business.invoicing.artifacts import verify_pdf_text
+from argus.domain.business.invoicing.artifacts import verify_pdf_text, verify_xml
 from argus.domain.business.invoicing.config import (
     LIVE_ORIGIN,
     TEST_ORIGIN,
@@ -17,10 +17,11 @@ from argus.domain.business.invoicing.provider_client import (
     FiscalProviderError,
     emission_hint,
 )
+from lxml import etree
 from pydantic import SecretStr
 
 from tests.fiscal_wire_support import FiscalWire
-from tests.invoice_issuance_support import printed_lines
+from tests.invoice_issuance_support import printed_lines, signed_original
 
 COMPANY, RNC = "SYNTHETIC01", "130000001"
 HOSTS = {
@@ -203,6 +204,51 @@ def test_a_note_never_says_what_the_page_itself_must_say(line, instead):
     assert line in text
     with pytest.raises(ValueError, match="invoice_pdf_identity"):
         verify_pdf_text(text.replace(line, instead), case)
+
+
+@pytest.mark.parametrize(
+    ("printed", "instead"),
+    [(f"RNC {RNC}", "RNC 130000002"), ("RD$", "")],
+    ids=["another issuer", "no pesos"],
+)
+def test_a_page_of_another_issuer_or_with_no_pesos_is_not_the_original(printed, instead):
+    *_, payload = request()
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    text = "\n".join(printed_lines(payload))
+    assert printed in text
+    with pytest.raises(ValueError, match="invoice_pdf_identity"):
+        verify_pdf_text(text.replace(printed, instead), case)
+
+
+BUYER = "131111222"
+REFERENCE = b"<NumeroFacturaInterna>REF0001</NumeroFacturaInterna>"
+#: What a signed original says, what it says instead, and why it is refused.
+OTHER_ORIGINALS = {
+    "another total": (b"1180.00", b"1180.01", "invoice_xml_total"),
+    "another buyer": (BUYER.encode(), b"131111223", "invoice_xml_buyer"),
+    "another reference": (b"REF0001", b"REF0002", "invoice_xml_reference"),
+    "no reference": (REFERENCE, b"", "invoice_xml_identity"),
+    "two references": (REFERENCE, REFERENCE * 2, "invoice_xml_identity"),
+    "another currency": (
+        b"</Encabezado>",
+        b"<OtraMoneda/></Encabezado>",
+        "invoice_xml_currency",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("said", "instead", "code"), OTHER_ORIGINALS.values(), ids=OTHER_ORIGINALS
+)
+def test_a_signed_original_must_say_what_was_sent(said, instead, code):
+    *_, payload = request()
+    payload["buyer"] = {"rnc": BUYER}
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    xml = signed_original(RNC, payload)
+    verify_xml(etree.fromstring(xml), case)
+    assert xml.count(said) == 1
+    with pytest.raises(ValueError, match=code):
+        verify_xml(etree.fromstring(xml.replace(said, instead)), case)
 
 
 NAMED = {"id": "DOC1", "documentNumber": "E310000000007", "companyIdentification": RNC}

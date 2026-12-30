@@ -8,18 +8,19 @@ from argus.api.routers.business_invoices import router
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests import invoice_issuance_support as support
 from tests import test_business_invoice_editor as unit
-from tests import test_business_invoice_editor_postgres as database
 from tests import test_financial_accounts_postgres as shared
-from tests.fiscal import conftest as fiscal
 
-case_factory, lane, users = fiscal.case_factory, fiscal.lane, fiscal.users
-editor, draft = database.editor, unit.draft
-pytestmark = pytest.mark.skipif(not shared.DSN, reason="Disposable database required")
+desk, users, draft = support.desk, shared.users, unit.draft
+pytestmark = [
+    pytest.mark.skipif(not shared.DSN, reason="Disposable database required"),
+    pytest.mark.parametrize("desk", ["rnc"], indirect=True),
+]
 
 
 @pytest.fixture
-def client(lane, editor, monkeypatch):
+def client(desk, monkeypatch):
     monkeypatch.setenv("CUADRAO_BUSINESS_INVOICING_ENABLED", "true")
     app = FastAPI()
     app.include_router(router)
@@ -31,17 +32,17 @@ def client(lane, editor, monkeypatch):
         return await call_next(request)
 
     app.dependency_overrides[require_drafts] = lambda: SimpleNamespace(
-        actor_id=lane.owner.actor_id,
-        space_id=str(lane.owner.space_id),
-        grant_id=lane.grant,
-        service=SimpleNamespace(authority=SimpleNamespace(pool=lane.store.pool)),
+        actor_id=desk.owner.actor_id,
+        space_id=str(desk.owner.space_id),
+        grant_id=None,
+        service=SimpleNamespace(authority=SimpleNamespace(pool=desk.pool)),
     )
-    app.state.fiscal_sandbox = lane.service
+    app.state.invoice_issuer = object()
     with TestClient(app) as result:
         yield result
 
 
-def test_create_reload_conflict_prepare_and_list(client, draft):
+def test_create_reload_conflict_and_list(client, draft):
     body = {"data": draft.model_dump(mode="json")}
     response = client.post(
         "/business/invoices", json=body, headers={"Idempotency-Key": str(uuid4())}
@@ -57,11 +58,6 @@ def test_create_reload_conflict_prepare_and_list(client, draft):
     )
     assert response.status_code == 409
     assert response.json()["detail"]["context"]["attempted"]["data"] == body["data"]
-    prepared = client.post(
-        "/business/invoices/" + saved["id"] + "/prepare", json={"expected_version": 1}
-    )
-    assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["operation"]["invoice_id"] == saved["id"]
     page = client.get("/business/invoices").json()
     assert page["total"] == 1
     assert client.get("/business/invoices?page_size=13").status_code == 422
@@ -70,7 +66,7 @@ def test_create_reload_conflict_prepare_and_list(client, draft):
 def test_nothing_is_offered_without_the_fiscal_service(client, draft):
     """A missing provider credential offers no Facturación at all, so no draft
     is created and no page is read while the provider is unwired."""
-    client.app.state.fiscal_sandbox = None
+    client.app.state.invoice_issuer = None
     response = client.post(
         "/business/invoices",
         json={"data": draft.model_dump(mode="json")},

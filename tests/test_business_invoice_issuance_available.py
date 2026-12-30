@@ -76,9 +76,9 @@ def test_every_invoicing_route_is_listed():
 def test_every_invoicing_route_refuses_while_off(client, monkeypatch, off, method, path):
     if off == "switch_off":
         monkeypatch.setenv("CUADRAO_BUSINESS_INVOICING_ENABLED", "false")
-        client.app.state.fiscal_sandbox = object()
+        client.app.state.invoice_issuer = object()
     else:
-        client.app.state.fiscal_sandbox = None
+        client.app.state.invoice_issuer = None
     response = client.request(method, path.format(**ROUTE_IDS), json={})
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "business_invoicing_unavailable"
@@ -86,7 +86,7 @@ def test_every_invoicing_route_refuses_while_off(client, monkeypatch, off, metho
 
 
 def test_the_page_answers_only_what_a_client_reads(client):
-    client.app.state.fiscal_sandbox = object()
+    client.app.state.invoice_issuer = object()
     response = client.get("/business/invoices")
     assert response.status_code == 200, response.text
     assert set(response.json()) == {
@@ -121,7 +121,7 @@ def test_the_page_answers_only_what_a_client_reads(client):
 def test_a_wrong_fact_of_a_line_is_refused_by_the_body_check(
     client, path, of_body, wrong
 ):
-    client.app.state.fiscal_sandbox = object()
+    client.app.state.invoice_issuer = object()
     answer = client.post(path, json=of_body({"items": [{"id": "1", **wrong}]}))
     assert answer.status_code == 422, answer.text
     (error,) = answer.json()["detail"]
