@@ -38,7 +38,7 @@ LENGTHS = {
 
 
 @pytest.mark.parametrize(("limit", "holding"), LENGTHS.values(), ids=LENGTHS)
-def test_the_server_refuses_what_the_app_no_longer_measures(limit, holding):
+def test_the_server_refuses_a_draft_over_one_of_its_small_limits(limit, holding):
     InvoiceDraft.model_validate(holding(limit))
     with pytest.raises(ValidationError, match="too_long"):
         InvoiceDraft.model_validate(holding(limit + 1))
