@@ -198,18 +198,19 @@ test("the other section closes the open invoice, because the list behind it stay
   assert.equal(page.badge(), null, "it does not come back by itself");
 });
 
-test("a rejected invoice that the person corrected shows what is saved now, with the total of the list, and its amounts in the editor", async () => {
-  const saved = sentInvoice("rejected"), price = "2000.00";
-  const corrected: SavedInvoice = { ...saved, version: 2, data: { ...saved.data, items: [{ ...saved.data.items[0], price }], notes: "Precio corregido" }, amounts: { subtotal: price, discount: "0.00", tax: "360.00", total: "2360.00" }, line_amounts: [{ id: "line-1", net: price, total: "2360.00" }] };
+test("a rejected invoice that the person corrected shows what the DGII rejected, and «Editar» opens what is saved now, with no number", async () => {
+  const saved = sentInvoice("rejected", { texts: { customer_email: "antes@example.test", notes: "Como salió", terms: "", instructions: "" } }), price = "2000.00";
+  const corrected: SavedInvoice = { ...saved, version: 2, data: { ...saved.data, customer_input: { ...saved.data.customer_input, email: "ahora@example.test" }, items: [{ ...saved.data.items[0], price }], notes: "Precio corregido" }, amounts: { subtotal: price, discount: "0.00", tax: "360.00", total: "2360.00" }, line_amounts: [{ id: "line-1", net: price, total: "2360.00" }] };
   const page = await mount({ record: corrected });
   await page.openRow();
   assert.deepEqual(page.badge(), ["Rechazada", "attention"]); assert.equal(page.title(), "E320000000001");
-  for (const text of ["Comercial Sintética SRL", "e-NCF E320000000001", "1 × 2,000.00", "RD$ 2,360.00", "Precio corregido"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
-  assert.equal(page.documentText().includes("1,770.00"), false, "the total of the rejected copy is not beside the corrected lines");
+  for (const text of ["Comercial Sintética SRL", "e-NCF E320000000001", "1 × 1,500.00", "RD$ 1,770.00", "Como salió", "antes@example.test"]) assert.ok(page.documentText().includes(text), `the document shows «${text}»`);
+  for (const text of ["2,000.00", "2,360.00", "Precio corregido", "ahora@example.test"]) assert.equal(page.documentText().includes(text), false, `«${text}» did not go out`);
   assert.ok(document.querySelector("tbody tr")?.textContent?.includes("1,770.00"), "the row of the list has the total that the DGII rejected");
   const start = page.calls.length;
   await page.click("Editar"); await page.click("Editar detalles");
   assert.equal(page.documentText().includes("RD$ 2,360.00"), true);
+  assert.equal(page.documentText().includes("E320000000001"), false, "the corrected invoice has no number yet");
   assert.equal(page.routes(start).includes("amounts"), false, "the saved amounts need no request");
 });
 

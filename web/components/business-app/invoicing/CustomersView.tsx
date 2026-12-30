@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type CSSProperties, type ReactNode } from "react";
+import { businessDay } from "@/lib/business-day";
 import { quietButtonClass } from "../business-ui";
 import RecordsSettingsPreview from "../transacciones/RecordsSettingsPreview";
 import { recordsColumnSettings } from "../transacciones/records-view-preferences";
@@ -46,7 +47,7 @@ export default function CustomersView({ rows, pending, query, onQuery, status, o
   const list = useRowFocus(selectedId);
   const columns = recordsColumnSettings(layout).filter(column => column.shown);
   const shown = new Set(columns.map(column => column.key));
-  const momentOf = ({ customer, moments }: CustomerRow, key: MomentKey | "created"): CustomerMoment | null => key === "created" ? customer.createdAt ? { date: customer.createdAt.slice(0, 10) } : null : moments[key] ?? null;
+  const momentOf = ({ customer, moments }: CustomerRow, key: MomentKey | "created"): CustomerMoment | null => key === "created" ? customer.createdAt ? { date: businessDay(new Date(customer.createdAt)) } : null : moments[key] ?? null;
   const identity = (customer: BusinessCustomer, details?: ReactNode) => <><CustomerMark name={customer.name} /><span className={styles.two}><strong>{customer.name}</strong><small>{customer.email || customer.phone || word("customers_no_contact")}</small>{details}</span></>;
   const cell = (row: CustomerRow, key: CustomerColumnKey) => {
     if (key === "customer") return identity(row.customer);

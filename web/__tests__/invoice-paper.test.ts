@@ -12,7 +12,7 @@ const answered: DraftAmounts = {
   amounts: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" }, line_amounts: [{ id: "line-1", net: "1500.00", tax: "270.00", total: "1770.00" }],
   taxable: "1500.00", exempt: "0.00", tax_buckets: [{ indicator: 1, rate: "18", base: "1500.00", tax: "270.00" }],
 };
-const unanswered = { business: "Colmado Sintético", seller: null, amounts: null };
+const unanswered = { seller: null, amounts: null };
 const address = "Calle Uno 1, Santo Domingo de Guzmán, Distrito Nacional";
 
 describe("the server's printed copy", () => {
@@ -22,7 +22,7 @@ describe("the server's printed copy", () => {
   test("everything is the copy's, except the customer's email and the texts", () => {
     expect(paperFromCopy(creditCopy(), own)).toEqual({
       documentType: "E31", number: "E310000006000", expiresOn: "2028-12-31",
-      seller: { name: "Colmado Sintético", legalName: "Comercial Sintética SRL", rnc: "131000001", address },
+      seller: { tradeName: "Colmado Sintético", legalName: "Comercial Sintética SRL", rnc: "131000001", address },
       buyer: { name: "Ferretería Luna", taxId: "130228418", email: "compras@example.test", address: "Av. Duarte 112, Santiago" },
       issuedOn: "2026-12-22", paymentType: "credit", dueOn: "2027-01-21", currency: "DOP",
       lines: [
@@ -34,6 +34,9 @@ describe("the server's printed copy", () => {
       instructions: "Transferencia al Banco Sintético", notes: "Gracias", terms: "30 días",
       verification: { picture: "data:image/png;base64,iVBORw0KGgo=", code: "K7m2Qz", signedOn: "2026-12-22T11:27:53-04:00" },
     });
+  });
+  test("the currency is the copy's, whatever the invoice says now", () => {
+    expect(paperFromCopy(creditCopy(), typed({ currency: "USD" })).currency).toBe("DOP");
   });
   test("the last day of the number is on the sheet when the copy of the server has one, and the app decides nothing", () => {
     expect(paperFromCopy({ ...creditCopy(), document_type: "E32" }, own).expiresOn).toBe("2028-12-31");
@@ -54,7 +57,7 @@ describe("the server's printed copy", () => {
     const { subtotal, discount, tax, total } = serverCopy().totals;
     const before = { ...serverCopy("E320000000001"), sequence_expires_on: undefined, verification: undefined, tax_buckets: undefined, seller: { rnc: "131000001", legal_name: "Comercial Sintética SRL", trade_name: "" }, totals: { subtotal, discount, tax, total }, lines: [{ description: "Servicio mensual", quantity: "1", unit_price: "1500.00", net: "1500.00" }] };
     expect(paperFromCopy(before, own)).toMatchObject({
-      number: "E320000000001", expiresOn: null, seller: { name: "", address: "" }, taxable: null, exempt: null, taxes: [], total: "1770.00", verification: null,
+      number: "E320000000001", expiresOn: null, seller: { tradeName: "", address: "" }, taxable: null, exempt: null, taxes: [], total: "1770.00", verification: null,
       lines: [{ description: "Servicio mensual", quantity: "1", unit: null, price: "1500.00", discount: null, tax: null, net: "1500.00", exempt: false }],
     });
   });
@@ -65,10 +68,10 @@ describe("the invoice that a person writes", () => {
     const draft = typed({ items: [line(item)] });
     return paperFromDraft({ ...draft, items: draft.items.map(shown => ({ ...shown, unit: item.unit })) }, unanswered).lines[0];
   };
-  test("what is typed and the name of the business are there at once, and no amount is", () => {
+  test("what is typed is there at once, with nothing of the Business and no amount", () => {
     const paper = paperFromDraft(typed({ items: [line({ quantity: "2", price: "750", discount: "50" })] }), unanswered);
     expect(paper).toMatchObject({ documentType: "E32", number: null, expiresOn: null, issuedOn: "2026-12-25", paymentType: "cash", dueOn: null, currency: "DOP", taxable: null, exempt: null, taxes: [], total: null, verification: null });
-    expect(paper.seller).toEqual({ name: "Colmado Sintético", legalName: "", rnc: "", address: "" });
+    expect(paper.seller).toEqual({ tradeName: "", legalName: "", rnc: "", address: "" });
     expect(paper.lines).toEqual([{ key: "line-1", description: "Servicio mensual", quantity: "2", unit: null, price: "750.00", discount: "50.00", tax: null, net: null, exempt: false }]);
   });
   test("every amount is the server's, and it finds its line by its id", () => {
@@ -79,10 +82,10 @@ describe("the invoice that a person writes", () => {
   test("a line keeps its amounts while another one has none", () => {
     expect(paperFromDraft(typed(), { ...unanswered, amounts: { ...answered, amounts: null, taxable: null, exempt: null, tax_buckets: [] } })).toMatchObject({ lines: [{ tax: "270.00", net: "1500.00" }], taxable: null, taxes: [], total: null });
   });
-  test("the rest of the business joins its name", () => {
+  test("the Business is as the server names it, and a missing trade name stays missing", () => {
     const { seller } = serverCopy();
-    expect(paperFromDraft(typed(), { ...unanswered, seller }).seller).toEqual({ name: "Colmado Sintético", legalName: "Comercial Sintética SRL", rnc: "131000001", address });
-    expect(paperFromDraft(typed(), { ...unanswered, seller: { ...seller, trade_name: "", address: "" } }).seller).toMatchObject({ name: "Colmado Sintético", address: "Santo Domingo de Guzmán, Distrito Nacional" });
+    expect(paperFromDraft(typed(), { ...unanswered, seller }).seller).toEqual({ tradeName: "Colmado Sintético", legalName: "Comercial Sintética SRL", rnc: "131000001", address });
+    expect(paperFromDraft(typed(), { ...unanswered, seller: { ...seller, trade_name: "", address: "" } }).seller).toMatchObject({ tradeName: "", legalName: "Comercial Sintética SRL", address: "Santo Domingo de Guzmán, Distrito Nacional" });
   });
   test("the due date is only on a sale on credit", () => {
     expect(paperFromDraft(typed({ payment_type: "credit", due_on: "2027-01-24" }), unanswered)).toMatchObject({ paymentType: "credit", dueOn: "2027-01-24" });
@@ -99,7 +102,7 @@ describe("the invoice that a person writes", () => {
     expect(only({ price: "1.234", discount: "x" })).toMatchObject({ price: null, discount: null });
     expect(only({ price: "9999999,9", discount: "0" })).toMatchObject({ price: "9999999.90", discount: null });
   });
-  test("a rejected invoice shows what is saved now, with the number that it had", () => {
+  test("an invoice of the earlier flow has no printed copy, and keeps its number", () => {
     expect(paperFromDraft(typed({ document_type: "E31" }), { ...unanswered, number: "E310000000004" })).toMatchObject({ number: "E310000000004", expiresOn: null, verification: null });
   });
   test("a draft from before opens as it is", () => {

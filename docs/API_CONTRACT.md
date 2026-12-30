@@ -3856,10 +3856,12 @@ is never wired beside the manifest adapter. With none wired, the certificate, is
 reconcile, delivery and callback routes answer the same 404, and
 `GET /business/invoices/setup` says `provider_ready: false`.
 
-`dispatch_available` is true when the service is wired, the issuer details are
-complete, the certificate is valid, a range has a number left and this person may
-issue. Owners, admins and editors review and issue. Owners and admins save the setup,
-load ranges and upload the certificate. Viewers only read.
+`profile` names the Business as its invoices do. `rnc` is its tax ID, an RNC of 9
+digits or a cédula of 11. `trade_name` is the one that the DGII list has now for that
+tax ID, and is empty when the list has none or one longer than 150 characters; it is
+never the name that the Business has in the app. Owners, admins and editors review and
+issue. Owners and admins save the setup, load ranges and upload the certificate.
+Viewers only read.
 
 `review` answers the exact document and a digest of it. When the invoice cannot go out,
 it answers the first of these that applies. A new `issue` makes the same checks:
@@ -3900,12 +3902,15 @@ A document that fails at the service before the authority decides leaves the sen
 if the reason is the certificate, else `processing_failed`.
 
 The invoice response adds `issuance`, the latest send, or null when there is none:
-`{state, number, diagnostic, representation, artifacts_ready, authority_reason}`.
+`{state, number, diagnostic, representation, texts, artifacts_ready, authority_reason}`.
 `representation` is the printed copy that was reviewed. Its `lines[].unit` is the unit
 that goes out: the one of the line, or the default one for a product without a unit. It
 is null for a service and in a copy from before the units. Its `sequence_expires_on` is
 the last day of the number. It comes only with an accepted tax credit invoice (E31) and
-is null with every other send, so a screen shows it whenever it comes. `artifacts_ready` is true once
+is null with every other send, so a screen shows it whenever it comes. `texts` is what
+the revision that was sent says and the copy leaves out:
+`{customer_email, notes, terms, instructions}`. After a rejection the invoice can change,
+and `texts` still says what went out. `artifacts_ready` is true once
 both originals are saved. While an accepted invoice lacks one, the next `reconcile` or
 callback fetches it. `authority_reason` is `{code, message}`, the first reason that the
 tax authority gave for a rejection or for an acceptance with observations, else null.

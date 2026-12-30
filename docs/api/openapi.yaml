@@ -15951,6 +15951,8 @@ components:
           - type: 'null'
         representation:
           $ref: '#/components/schemas/InvoiceRepresentation'
+        texts:
+          $ref: '#/components/schemas/SentTexts'
         artifacts_ready:
           type: boolean
           default: false
@@ -15964,6 +15966,7 @@ components:
       - state
       - number
       - representation
+      - texts
       description: The latest attempt, with the printed copy of what was sent.
     InvoiceIssue:
       properties:
@@ -16251,10 +16254,6 @@ components:
       properties:
         profile:
           $ref: '#/components/schemas/InvoiceIssuer'
-        issuer_ready:
-          type: boolean
-        email_configured:
-          type: boolean
         certificate:
           anyOf:
           - $ref: '#/components/schemas/InvoiceCertificate'
@@ -16267,19 +16266,14 @@ components:
           type: boolean
         permissions:
           $ref: '#/components/schemas/InvoiceSetupPermissions'
-        dispatch_available:
-          type: boolean
       additionalProperties: false
       type: object
       required:
       - profile
-      - issuer_ready
-      - email_configured
       - certificate
       - ranges
       - provider_ready
       - permissions
-      - dispatch_available
     InvoiceSetupPermissions:
       properties:
         configure:
@@ -21942,6 +21936,23 @@ components:
       - kind
       description: A person's sender id is shared across channels. An unnamed WhatsApp sender
         shows only the last four digits.
+    SentTexts:
+      properties:
+        customer_email:
+          type: string
+          default: ''
+        notes:
+          type: string
+          default: ''
+        terms:
+          type: string
+          default: ''
+        instructions:
+          type: string
+          default: ''
+      additionalProperties: false
+      type: object
+      description: What the revision that was sent says and its printed copy leaves out.
     SettleRemainder:
       properties:
         version:

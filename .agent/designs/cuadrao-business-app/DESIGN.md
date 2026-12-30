@@ -2876,7 +2876,12 @@ lines stand in columns. Under 540px, and at any width with an amount of ten mill
 line reads as its name, how many at what price, and its amount. The green corners mark the part
 that the person works on, from the desktop stop up. The pencils sit on the edge of a wide
 invoice and inside a narrow one. Revisar shows the copy that the server reviewed. After a send it
-is the copy that went out, with the name that the Business had then. «Ocultar montos» hides its
+is the copy that went out, with the name that the Business had then. A rejected invoice that the
+person corrected still shows the copy that the DGII rejected; «Editar» opens what is saved now,
+with no number. The heading is the trade name that the DGII list has for the Business, else its
+legal name, written once. While nobody knows either it is "-", never the name that the Business
+has in the app. A person's tax number reads «Cédula». A sheet with no number keeps the room of
+the three lines of the Business, so it does not move when they arrive. «Ocultar montos» hides its
 amounts too.
 
 `invoice-hidden-pieces.ts` lists the pieces that the connected screens do not draw: «Para»,

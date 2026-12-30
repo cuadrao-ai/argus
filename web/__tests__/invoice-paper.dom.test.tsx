@@ -15,7 +15,7 @@ afterEach(async () => { await unmount(); unmount = async () => {}; });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const typed = (data: Partial<InvoiceDraft> = {}) => invoiceForEditor({ ...readyInvoice(), ...data }, invoiceId);
-const draft = (data: Partial<InvoiceDraft> = {}, more: Partial<Parameters<typeof paperFromDraft>[1]> = {}) => paperFromDraft(typed(data), { business: "Colmado Sintético", seller: null, amounts: null, ...more });
+const draft = (data: Partial<InvoiceDraft> = {}, more: Partial<Parameters<typeof paperFromDraft>[1]> = {}) => paperFromDraft(typed(data), { seller: null, amounts: null, ...more });
 const sent = (copy: Parameters<typeof paperFromCopy>[0] = creditCopy(), data: Partial<InvoiceDraft> = {}) => paperFromCopy(copy, typed(data));
 
 async function show(paper: Paper, props: Omit<InvoicePaperProps, "paper"> = {}, language: TestLanguage = "es-419") {
@@ -72,8 +72,9 @@ test("the payment says when it is paid, in the app's own words", async () => {
 });
 
 test("an invoice that nobody wrote yet says what goes where, and a dash for what is not known", async () => {
-  const page = await show(paperFromDraft(invoiceForEditor({ ...incompleteInvoice(), items: [{ ...readyInvoice().items[0], description: "", quantity: "", price: "", classification: "goods" }] }, invoiceId), { business: "Colmado Sintético", seller: null, amounts: null }));
-  for (const text of ["Factura de Consumo Electrónica", "Borrador", "Colmado Sintético", "Tu cliente"]) assert.ok(page.has(text), `missing «${text}»`);
+  const page = await show(paperFromDraft(invoiceForEditor({ ...incompleteInvoice(), items: [{ ...readyInvoice().items[0], description: "", quantity: "", price: "", classification: "goods" }] }, invoiceId), { seller: null, amounts: null }));
+  for (const text of ["Factura de Consumo Electrónica", "Borrador", "Tu cliente"]) assert.ok(page.has(text), `missing «${text}»`);
+  assert.deepEqual(page.texts("header strong")[0], "-", "nobody knows the Business yet");
   assert.deepEqual(page.rows(), [["Producto o servicio", "-", "-", " · ITBIS -", "-"]]);
   assert.deepEqual(page.pairs(), [["Fecha", "-"], ["Pago", "-"], ["Total", "-"]]);
   for (const text of ["e-NCF", "Válido hasta", "RNC", "Subtotal", "ITBIS 1", "Descuento", "Código", "Instrucciones", "Condiciones", "Nota"]) assert.ok(!page.has(text), `«${text}» is not on an empty invoice`);
@@ -92,22 +93,32 @@ test("the customer shows only the details that it has, and its number with its o
   assert.deepEqual(await customer({ email: "ana@example.test", address: "Calle 2\nMoca" }), ["Cliente", "ana@example.test", "Calle 2\nMoca"]);
 });
 
-test("a rejected invoice keeps its number and a draft from before keeps its terms", async () => {
+test("an invoice of the earlier flow keeps its number and a draft from before keeps its terms", async () => {
   const page = await show(draft({ terms: "Pago a 30 días", currency: "USD" }, { number: "E320000000004", amounts: { amounts: { subtotal: "1500.00", discount: "0.00", tax: "0.00", total: "1500.00" }, line_amounts: [{ id: "line-1", net: "1500.00", total: "1500.00" }] } }));
   for (const text of ["e-NCF E320000000004", "Condiciones", "Pago a 30 días"]) assert.ok(page.has(text), `missing «${text}»`);
   assert.deepEqual(page.pairs().at(-1), ["Total", "US$ 1,500.00"]);
 });
 
-test("the business shows each name once, and the app's name when it has none", async () => {
+test("the heading is the trade name, else the legal name once, and never a name of the app", async () => {
   const named = async (names: Partial<typeof seller>) => {
     const page = await show(sent({ ...serverCopy(), seller: { ...seller, ...names } })), [first] = page.texts("header strong"), facts = page.texts("header p").slice(0, -1);
     await unmount();
     return [first, ...facts];
   }, { seller } = serverCopy(), address = "Calle Uno 1, Santo Domingo de Guzmán, Distrito Nacional";
   assert.deepEqual(await named({}), ["Colmado Sintético", "Comercial Sintética SRL", "RNC 1-31-00000-1", address]);
-  assert.deepEqual(await named({ trade_name: "" }), ["Mi negocio", "Comercial Sintética SRL", "RNC 1-31-00000-1", address]);
+  assert.deepEqual(await named({ trade_name: "" }), ["Comercial Sintética SRL", "RNC 1-31-00000-1", address]);
   assert.deepEqual(await named({ trade_name: "Comercial Sintética SRL" }), ["Comercial Sintética SRL", "RNC 1-31-00000-1", address]);
-  assert.deepEqual(await named({ rnc: "00112345673", address: "", municipality_name: "", province_name: "" }), ["Colmado Sintético", "Comercial Sintética SRL", "Cédula 001-1234567-3"]);
+  assert.deepEqual(await named({ trade_name: "", legal_name: "" }), ["-", "RNC 1-31-00000-1", address]);
+  assert.deepEqual(await named({ trade_name: "", legal_name: "Ana Pérez", rnc: "00112345673", address: "", municipality_name: "", province_name: "" }), ["Ana Pérez", "Cédula 001-1234567-3"]);
+});
+
+test("a sheet without a number keeps the room of the Business, and a copy that went out keeps none", async () => {
+  const room = async (paper: Paper) => {
+    const page = await show(paper), kept = page.sheet.querySelector("header [data-keeps-room]") !== null;
+    await unmount();
+    return kept;
+  };
+  assert.deepEqual([await room(draft()), await room(draft({}, { seller: serverCopy().seller })), await room(sent(serverCopy())), await room(sent(serverCopy("E320000000001")))], [true, true, true, false]);
 });
 
 test("a pencil on each part asks for that part, and an invoice that is only read has none", async () => {

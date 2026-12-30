@@ -4,7 +4,7 @@ import { Pencil } from "lucide-react";
 import { SavedIdentityMark } from "@/components/identity/IdentityMark";
 import { BUSINESS_TIME_ZONE } from "@/lib/business-day";
 import { useBusiness } from "../BusinessWorkspace";
-import { formatBusinessName, formatDay, UNKNOWN_VALUE } from "../business-format";
+import { formatDay, UNKNOWN_VALUE } from "../business-format";
 import { FOCUS_RING } from "../foundation/presentation";
 import { domesticTaxIdKind, formatCustomerTaxId } from "./customer-validation";
 import { InvoiceAmount, InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
@@ -33,7 +33,7 @@ function Text({ title, text }: { title: string; text: string }) {
 export default function InvoicePaper({ paper, room = null, active, onEdit }: InvoicePaperProps) {
   const { word, t, locale } = useInvoiceWords(), { chosen } = useBusiness();
   const { seller, buyer, verification } = paper;
-  const name = formatBusinessName(seller.name, t("business.overview.title")), itbis = t("business.terms.itbis");
+  const name = seller.tradeName || seller.legalName || UNKNOWN_VALUE, itbis = t("business.terms.itbis");
   const amount = (value: string | null, was: string | null = null) => <InvoiceAmount numberOnly amount={value} was={was} currency={paper.currency} />;
   const typed = (text: string, example: string) => text.trim() ? text : <span className={styles.faint}>{example}</span>;
   const taxId = (value: string) => { const kind = domesticTaxIdKind(value); return kind ? `${t(`business.dgii.tax_id_${kind}`)} ${formatCustomerTaxId(value)}` : value; };
@@ -49,7 +49,7 @@ export default function InvoicePaper({ paper, room = null, active, onEdit }: Inv
     <header className={styles.head}>
       <div className={styles.seller}>
         <SavedIdentityMark scope={`business:${chosen?.space_id ?? ""}`} name={name} business size={36} />
-        <div data-bare={!(seller.legalName || seller.rnc || seller.address) || undefined}><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxId(seller.rnc), seller.address]} /></div>
+        <div data-keeps-room={paper.number === null || undefined}><strong>{name}</strong><Facts of={[seller.legalName === name ? "" : seller.legalName, taxId(seller.rnc), seller.address]} /></div>
       </div>
       <div className={styles.kind}>
         <strong>{t(`business.invoicing.document_${paper.documentType}`)}</strong>

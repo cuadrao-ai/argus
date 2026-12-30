@@ -20,6 +20,7 @@ from argus.domain.business.invoicing.calculation import (
 )
 from argus.domain.business.invoicing.issuance_policy import ACCEPTED, STAGES
 from argus.domain.business.invoicing.issue_payload import (
+    NAME_LIMIT,
     checked_calculation,
     issue_payload,
 )
@@ -28,6 +29,8 @@ from argus.domain.business.invoicing.issue_rows import issuance_view
 from argus.domain.business.invoicing.setup import require_issuer
 from argus.domain.business.invoicing.store import InvoiceError
 from argus.domain.business.ledger import today
+
+from tests.tax_id_support import business_cedula, business_rnc
 
 
 def item(
@@ -480,6 +483,7 @@ def test_only_an_accepted_tax_credit_invoice_shows_the_last_day_of_its_number(
             "representation": copy.model_dump(mode="json"),
             "artifacts_ready": False,
             "authority_reason": None,
+            "texts": {},
         }
     ).representation
     assert ("sequenceDueDate" in sent["idDoc"]) == (kind == "E31")
@@ -487,29 +491,61 @@ def test_only_an_accepted_tax_credit_invoice_shows_the_last_day_of_its_number(
     assert served.number == copy.number
 
 
-@pytest.mark.parametrize("country", ["DO", "US"])
-def test_only_a_dominican_business_can_send(faker, country):
-    row = {
-        "country": country,
-        "name": "Comercio de prueba",
-        "business_rnc": faker.numerify("1########"),
-        "business_tax_id_type": "rnc",
+def business_row(faker, **facts):
+    return {
+        "country": "DO",
+        "business_rnc": business_rnc(),
         "business_legal_name": faker.company(),
         "business_legal_name_confirmed_at": faker.date_time(),
         "business_provided_details": {
             "address": "Dirección de prueba",
             "email": faker.ascii_safe_email(),
         },
+        "dgii_trade_name": None,
         "branch": None,
         "province_name": None,
         "municipality_name": None,
+        **facts,
     }
+
+
+@pytest.mark.parametrize("country", ["DO", "US"])
+def test_only_a_dominican_business_can_send(faker, country):
+    row = business_row(faker, country=country)
     if country == "DO":
         assert require_issuer(row).rnc == row["business_rnc"]
         return
     with pytest.raises(InvoiceError) as refusal:
         require_issuer(row)
     assert refusal.value.field_errors == {"rnc": "required"}
+
+
+@pytest.mark.parametrize("number", [business_rnc, business_cedula, None])
+def test_the_issuer_has_the_tax_number_of_the_business_of_either_kind(faker, number):
+    row = business_row(faker, business_rnc=number and number())
+    if number:
+        assert require_issuer(row).rnc == row["business_rnc"]
+        return
+    with pytest.raises(InvoiceError) as refusal:
+        require_issuer(row)
+    assert refusal.value.field_errors == {"rnc": "required"}
+
+
+@pytest.mark.parametrize(
+    ("listed", "sent"),
+    [
+        ("Colmado de prueba", "Colmado de prueba"),
+        ("x" * NAME_LIMIT, "x" * NAME_LIMIT),
+        ("x" * (NAME_LIMIT + 1), ""),
+        (None, ""),
+    ],
+    ids=["listed", "at the limit", "too long", "not listed"],
+)
+def test_the_trade_name_is_the_one_of_the_dgii_list_or_none(faker, listed, sent):
+    issuer = require_issuer(business_row(faker, dgii_trade_name=listed))
+    assert issuer.trade_name == sent
+    _, request = outgoing(draft(), issuer)
+    assert request["sender"].get("tradename", "") == sent
 
 
 def test_the_digest_names_this_revision_and_what_was_shown(seller):

@@ -42,7 +42,7 @@ const draftAmountsSchema = z.object({
 const issuerSchema = z.object({ rnc: z.string(), legal_name: z.string(), trade_name: z.string(), address: z.string().optional(), municipality_name: z.string().optional(), province_name: z.string().optional() });
 /** The copy the server prints for a review and for a send: the fields the screen shows. */
 const printedSchema = z.object({
-  document_type: z.enum(["E31", "E32"]), number: z.string().nullable(), issued_on: z.string(), due_on: z.string().nullable(), sequence_expires_on: z.string().nullish(),
+  document_type: z.enum(["E31", "E32"]), currency: z.literal("DOP"), number: z.string().nullable(), issued_on: z.string(), due_on: z.string().nullable(), sequence_expires_on: z.string().nullish(),
   seller: issuerSchema, buyer: z.object({ name: z.string(), tax_id: z.string(), address: z.string() }),
   payment_type: z.enum(["cash", "credit"]), income_type: invoiceDraftSchema.shape.income_type.unwrap(),
   lines: z.array(z.object({ description: z.string(), quantity: z.string(), unit: z.number().int().nullish(), unit_price: amount, discount: amount.optional(), net: amount, tax: amount.optional(), indicator: z.number().int().optional() })),
@@ -52,7 +52,7 @@ const printedSchema = z.object({
 /** What the row of an invoice shows. The server chooses each fact: what the DGII rejected, and otherwise the saved draft. */
 const rowSchema = z.object({ number: z.string().nullable(), customer_name: z.string(), issued_on: z.string(), due_on: z.string().nullable(), total: amount.nullable(), currency: recordsCurrencySchema });
 const listedInvoiceSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, stage: z.enum(["draft", "issued", "processing", "rejected", "uncertain"]), data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), row: rowSchema, amounts: totalsSchema.nullable(), operation: operationSchema.nullable(), issuance: attemptSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
-export const invoiceSchema = listedInvoiceSchema.extend({ ...draftAmountsSchema.shape, issuance: attemptSchema.extend({ representation: printedSchema, artifacts_ready: z.boolean(), authority_reason: z.object({ code: z.string(), message: z.string() }).nullable() }).nullable() });
+export const invoiceSchema = listedInvoiceSchema.extend({ ...draftAmountsSchema.shape, issuance: attemptSchema.extend({ representation: printedSchema, texts: z.object({ customer_email: z.string(), notes: z.string(), terms: z.string(), instructions: z.string() }), artifacts_ready: z.boolean(), authority_reason: z.object({ code: z.string(), message: z.string() }).nullable() }).nullable() });
 const reviewSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), representation: printedSchema });
 function invoiceIdentity<T extends ListedInvoice>(value: T): T {
   if (value.operation && (value.operation.business_id !== value.business_id || value.operation.invoice_id !== value.id || value.operation.invoice_revision_id !== value.revision_id)) throw new InvoiceScopeChanged();

@@ -19,6 +19,7 @@ from argus.domain.business.contracts.invoicing import (
     InvoiceItem,
     InvoiceWrite,
 )
+from argus.domain.business.fiscal_identity import filer_tax_id
 from argus.domain.business.invoicing.issue_service import IssueService
 from argus.domain.business.invoicing.issue_store import IssueStore
 from argus.domain.business.invoicing.numbering import RangeInput, add_range
@@ -41,11 +42,12 @@ from pydantic import SecretStr
 
 from tests import test_financial_accounts_postgres as shared
 from tests.ecf_signing_support import fake_certificate, fake_key, hand_signed_ecf
-from tests.tax_id_support import business_rnc
+from tests.tax_id_support import business_cedula, business_rnc
 from tests.test_business_spaces_migration_postgres import owned_space
 
 fake = Faker()
 FIRST = {"E31": "E310000000001", "E32": "E320000008001"}
+TAX_IDS = {"rnc": business_rnc, "cedula": business_cedula}
 KEY = fake_key()
 #: A real original is signed with the certificate of a person.
 SIGNER = fake_certificate(KEY, rnc="IDCDO-99999999999")
@@ -383,8 +385,8 @@ class Desk:
             )
 
     def change_tax_id(self) -> str:
-        """The Business now has another tax ID, with its own first range."""
-        self.issuer = business_rnc()
+        kind, _ = filer_tax_id(self.issuer)
+        self.issuer = TAX_IDS[kind]()
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as db:
             db.execute(
                 "update public.spaces set business_rnc=%s where id=%s",
@@ -401,12 +403,13 @@ class Desk:
 
 def set_up_issuer(db, space_id, issuer: str, company: str) -> None:
     """The confirmed profile, certificate and one range of each type."""
+    kind, _ = filer_tax_id(issuer)
     db.execute(
-        "update public.spaces set business_rnc=%s,business_tax_id_type='rnc',"
+        "update public.spaces set business_rnc=%s,business_tax_id_type=%s,"
         " business_legal_name=%s,business_legal_name_confirmed_at=clock_timestamp(),"
         " business_provided_details=jsonb_build_object('address','Calle Uno 1','email','negocio@example.test')"
         " where id=%s",
-        (issuer, fake.company(), space_id),
+        (issuer, kind, fake.company(), space_id),
     )
     db.execute(
         "insert into public.business_invoice_setup"
@@ -434,8 +437,10 @@ def first_ranges(db, space_id, issuer: str) -> None:
 
 
 @contextmanager
-def set_up_desk(pool, space_id: UUID, owner: str, other: str) -> Iterator[Desk]:
-    issuer, company = business_rnc(), uuid4().hex
+def set_up_desk(
+    pool, space_id: UUID, owner: str, other: str, kind: str = "rnc"
+) -> Iterator[Desk]:
+    issuer, company = TAX_IDS[kind](), uuid4().hex
     with pool.connection() as conn, conn.cursor(row_factory=dict_row) as db:
         set_up_issuer(db, space_id, issuer, company)
     desk = Desk(
@@ -461,7 +466,7 @@ def set_up_desk(pool, space_id: UUID, owner: str, other: str) -> Iterator[Desk]:
         )
 
 
-@pytest.fixture
+@pytest.fixture(params=tuple(TAX_IDS))
 def desk(request):
     if not shared.DSN:
         pytest.skip("Disposable PostgreSQL required")
@@ -471,5 +476,7 @@ def desk(request):
     with ConnectionPool(shared.DSN, min_size=0, max_size=24) as pool:
         with pool.connection() as conn:
             space_id = UUID(owned_space(conn, users["owner"]))
-        with set_up_desk(pool, space_id, users["owner"], users["other"]) as desk:
+        with set_up_desk(
+            pool, space_id, users["owner"], users["other"], request.param
+        ) as desk:
             yield desk
