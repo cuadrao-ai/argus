@@ -17,11 +17,12 @@ import { DEFAULT_DENSITY, DENSITY_ROW_PX, type Density } from "../transacciones/
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import RecordsPaginationControls from "../transacciones/RecordsPaginationControls";
 import { INITIAL_PAGINATION, lastValidPage, pageCount, type PaginationState } from "../transacciones/records-pagination";
-import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
-import InvoiceEditor from "./InvoiceEditor";
+import InvoiceDocument, { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import InvoiceEditor, { type ShellInvoiceEditor } from "./InvoiceEditor";
+import InvoiceEmailPreview from "./InvoiceEmailPreview";
 import InvoiceDossier, { type InvoiceDossierView } from "./InvoiceDossier";
 import { validDraft, type InvoicePreview } from "./invoice-draft";
-import { invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, type InvoiceFilter } from "./invoice-preview-model";
+import { invoiceAmounts, invoiceLineAmounts, invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, type InvoiceFilter } from "./invoice-preview-model";
 import CustomersView from "./CustomersView";
 import CustomerActivity, { sampleCustomerRow } from "./CustomerActivity";
 import CustomerDialog from "./CustomerDialog";
@@ -45,6 +46,12 @@ const sessionInvoices = new Map<string, { invoices: InvoicePreview[]; customers:
 const subscribeLocation = (notify: () => void) => { window.addEventListener("popstate", notify); return () => window.removeEventListener("popstate", notify); };
 const locationSnapshot = () => new URLSearchParams(window.location.search).get("invoicePreview") ?? "";
 const serverLocation = () => "";
+/** The editor of the full invoicing shell adds up with the shell's own sums and shows the shell's own papers. */
+const EDITOR_SHELL: ShellInvoiceEditor = {
+  lineNet: item => { const amounts = invoiceLineAmounts(item); return amounts && amounts.subtotal - amounts.discount; },
+  total: invoice => invoiceAmounts(invoice)?.total ?? null,
+  Paper: InvoiceDocument, EmailPreview: InvoiceEmailPreview,
+};
 
 /** `currency` is the one the list opens in. */
 export default function InvoicingPreview({ currency }: { currency: RecordsCurrency }) {
@@ -177,7 +184,7 @@ function InvoiceWorkspace({ scope, business, variant, startCurrency }: { scope: 
     </CustomerTray> : null}
     {work.question}
     {scheduleSelected ? <ScheduleDossier key={scheduleSelected.id} initial={scheduleSelected} isNew={!!schedulePanel && "draft" in schedulePanel} customers={customers} invoices={invoices} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} onClose={() => setSchedulePanel(null)} onSave={schedule => { dispatchSchedule({ type: "save", schedule }); setSchedulePanel(null); }} /> : null}
-    {editing ? <InvoiceEditor initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={(invoice, options) => { dispatch({ type: "save", invoice }); setEditing(null); if (options?.proceed) options.proceed(); else setInvoicePanel({ id: invoice.id, view: "detail" }); }} /> : null}
+    {editing ? <InvoiceEditor shell={EDITOR_SHELL} initial={editing} customers={customers} onAddCustomer={customer => dispatchCustomer({ type: "save", customer })} business={business} onClose={() => setEditing(null)} onSave={(invoice, options) => { dispatch({ type: "save", invoice }); setEditing(null); if (options?.proceed) options.proceed(); else setInvoicePanel({ id: invoice.id, view: "detail" }); }} /> : null}
     {selected && invoicePanel ? <InvoiceDossier key={selected.id} invoice={selected} business={business} view={invoicePanel.view} onView={view => setInvoicePanel({ id: selected.id, view })} onDirty={work.setDirty} leave={work.leave} dispatch={dispatch} onClose={() => setInvoicePanel(null)} onEdit={() => { setEditing(selected); setInvoicePanel(null); }} /> : null}
   </section>;
 }
