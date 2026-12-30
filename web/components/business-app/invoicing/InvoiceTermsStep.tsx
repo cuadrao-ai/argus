@@ -61,7 +61,7 @@ export default function InvoiceTermsStep({ id, invoice, example, locked, needsTa
     // A number that is not whole leaves with the question that asked for it.
     onChange(current => ({ ...current, documentType: next, customer: next === "E32" && customerErrors(current.customer).taxId ? { ...current.customer, taxId: start.customer.taxId } : current.customer }));
   };
-  /** The practice example reads a due date on every invoice, so there one that is paid at once is due on its own date. */
+  /** The full invoicing shell reads a due date on every invoice, so there one that is paid at once is due on its own date. */
   const dueOf = (next: Pick<InvoicePreview, "issuedOn" | "fiscalInput">, answer: Due) => example && next.fiscalInput.payment_type !== "credit" ? next.issuedOn : dueDate(next, answer);
   /** The due date follows every change of what it comes from. */
   const change = (patch: Partial<Pick<InvoicePreview, "issuedOn" | "fiscalInput">>, answer: Due = due) => { setDue(answer); onChange(current => { const next = { ...current, ...patch }; return { ...next, dueOn: dueOf(next, answer) }; }); };
