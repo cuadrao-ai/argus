@@ -198,7 +198,8 @@ async def test_to_resolve_is_every_rejected_or_uncertain_invoice(desk):
         "uncertain": 1,
         "to_resolve": 2,
     }
-    assert listed(desk, search="no match").stage_counts == page.stage_counts
+    for cut in ({"search": "no match"}, {"currency": "USD"}):
+        assert listed(desk, **cut).stage_counts == page.stage_counts
 
 
 @pytest.mark.parametrize("state", SENDS)

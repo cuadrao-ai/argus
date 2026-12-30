@@ -158,8 +158,9 @@ async def test_the_transport_opens_nothing_but_its_two_hosts(resolved, own, othe
     assert not resolved
 
 
-def test_no_code_names_what_the_first_trial_left_in_the_database():
-    """Its two tables and its two columns of an invoice can be dropped."""
+def test_no_application_code_names_what_the_first_trial_left_in_the_database():
+    """Its two tables and its two columns of an invoice have no reader or writer
+    in the application."""
     source = Path(invoice_issuance.__file__).parents[1]
     left = ("business_fiscal_o", "operation_id", "issue_snapshot")
     named = sorted(

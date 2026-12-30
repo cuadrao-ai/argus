@@ -148,10 +148,8 @@ async def test_a_new_owner_never_reopens_a_send(custody, desk):
     assert provider.sent == []
 
 
-async def test_people_and_businesses_leave_without_the_tables_of_the_first_trial(
-    custody, desk
-):
-    """A later release drops its two tables, after the code that read them."""
+async def test_the_custody_walk_reads_no_table_of_the_first_trial(custody, desk):
+    """The walk of what a person or a Business leaves finds every row without them."""
     w = custody
     member = desk.role("editor")
     claim = desk.claim(desk.save(), member)
