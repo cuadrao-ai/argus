@@ -463,6 +463,9 @@ def test_an_invoice_is_reviewed_sent_and_downloaded_over_http(client, desk):
     review = client.post(path + "/review", json={"expected_version": saved.version})
     assert review.status_code == 200, review.text
     issue = {"expected_version": saved.version, "digest": review.json()["digest"]}
+    for field in ("number", "payload", "customer_id"):
+        named = client.post(path + "/issue", json=issue | {field: FIRST["E32"]})
+        assert named.status_code == 422
     assert client.post(path + "/issue", json=issue).status_code == 202
     assert client.post(path + "/issue", json=issue).status_code == 202
     assert len(provider.sent) == 1

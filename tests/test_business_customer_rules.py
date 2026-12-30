@@ -66,7 +66,9 @@ def test_a_tax_id_typed_with_dashes_is_saved_as_digits(typed, saved):
     assert (customer.tax_id, errors) == (saved, {})
 
 
-@pytest.mark.parametrize("typed", ["1311112", "13111122A", "000-00000-0"])
+@pytest.mark.parametrize(
+    "typed", ["1311112", "13111122A", "000-00000-0", "１３１１１１２２２", "١٣١١١١٢٢٢"]
+)
 def test_a_tax_id_no_owner_accepts_is_refused(typed):
     assert refused(CustomerInput(name="Cliente", tax_id=typed)) == {"tax_id": "tax_id"}
 

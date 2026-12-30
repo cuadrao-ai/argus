@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from signal import SIGKILL
 
 import pytest
-from argus.domain.business.invoicing.artifacts import verify_pdf_text, verify_xml
+from argus.domain.business.invoicing import artifacts
+from argus.domain.business.invoicing.artifacts import (
+    verify_pdf,
+    verify_pdf_text,
+    verify_xml,
+)
 from argus.domain.business.invoicing.config import (
     LIVE_ORIGIN,
     TEST_ORIGIN,
@@ -218,6 +225,31 @@ def test_a_page_of_another_issuer_or_with_no_pesos_is_not_the_original(printed, 
     assert printed in text
     with pytest.raises(ValueError, match="invoice_pdf_identity"):
         verify_pdf_text(text.replace(printed, instead), case)
+
+
+@pytest.mark.asyncio
+async def test_a_page_check_that_is_given_up_leaves_no_process(monkeypatch, tmp_path):
+    reader = tmp_path / "pdftotext"
+    reader.write_text("#!/bin/sh\nexec sleep 5\n")
+    reader.chmod(0o755)
+    monkeypatch.setattr(artifacts.shutil, "which", lambda name: str(reader))
+    started, start = [], asyncio.create_subprocess_exec
+
+    async def noted(*args, **kwargs):
+        started.append(await start(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", noted)
+    *_, payload = request()
+    case = ArtifactIdentity(RNC, payload["idDoc"]["encf"], payload)
+    check = asyncio.create_task(verify_pdf(b"%PDF-1.4", case))
+    while not (started or check.done()):
+        await asyncio.sleep(0.01)
+    check.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await check
+    (process,) = started
+    assert process.returncode == -SIGKILL
 
 
 BUYER = "131111222"

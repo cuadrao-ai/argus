@@ -445,8 +445,14 @@ async def test_artifact_is_bounded_credential_free_and_scoped_to_validated_docum
     assert await FiscalProvider(wire).artifact(doc, "xml") == xml_bytes()
     assert wire.calls == [("GET", xml_url(), False)]
     assert "signature=fake" not in repr(doc)
-    with pytest.raises(FiscalProviderError, match="artifact_invalid"):
-        await FiscalProvider(ArtifactWire(xml_bytes("000000002"))).artifact(doc, "xml")
+    another_number = xml_bytes().replace(NUMBER.encode(), b"E310000000002")
+    for other in (
+        xml_bytes("000000002"),
+        another_number,
+        b"<!DOCTYPE ECF>" + xml_bytes(),
+    ):
+        with pytest.raises(FiscalProviderError, match="artifact_invalid"):
+            await FiscalProvider(ArtifactWire(other)).artifact(doc, "xml")
     with pytest.raises(FiscalProviderError, match="artifact_unavailable"):
         await FiscalProvider(ArtifactWire(b"", 302)).artifact(doc, "xml")
 
