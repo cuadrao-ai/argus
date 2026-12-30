@@ -3104,10 +3104,8 @@ the same per-form `foreign_currency_pending_rate_count` and, when above 0,
 `foreign_currency_note`; each held-back reconciliation line keeps
 `reason: "fiscal_conversion_required"` and adds `note` with the same words.
 
-The invoice response (editor save, read and list item) adds
-`fiscal_blockers`: `["foreign_currency_pending_rate"]` for a non-DOP draft,
-`[]` for DOP. The draft stays saved and valid. Renamed: the issue-time refusal
-of a non-DOP invoice now returns `field_errors.currency =
+A non-DOP invoice draft stays saved and valid. The issue-time refusal
+of a non-DOP invoice returns `field_errors.currency =
 "foreign_currency_pending_rate"`, formerly `fx_basis_required`.
 
 The same existing
@@ -3715,7 +3713,7 @@ Only an Owner can submit the existing fiscal operation.
 | `POST /business/customers` | `{data,archived}` plus `Idempotency-Key` | 201 customer; incomplete identity is 422 |
 | `GET /business/customers/{customer_id}` | none | Customer with version and timestamps |
 | `PUT /business/customers/{customer_id}` | `{data,archived,expected_version}` plus `Idempotency-Key` | Versioned customer, including archive/restore |
-| `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts, per-currency billed sums, query version and `issuance_available` |
+| `GET /business/invoices` | `page`, `page_size`, `search`, `currency`, `stage`, `date_from`, `date_to`, `sort` | Rows, matching total, period stage counts and per-currency billed sums |
 | `POST /business/invoices` | `{data}` plus `Idempotency-Key` | 201 saved incomplete draft and immutable revision |
 | `POST /business/invoices/amounts` | `{items,tax_inclusion}` of a draft | `{amounts,line_amounts,taxable,exempt,tax_buckets}` of a draft that is not saved. Prepare permission; it writes nothing |
 | `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, `stage`, exact totals, the amounts of `POST /business/invoices/amounts`, field errors and optional operation |
@@ -3800,7 +3798,9 @@ empty: what was sent is in `issuance.representation`, and only there.
 A list item has none of the four. Numeric API values are decimal strings. Invalid partial
 numbers retain their original strings and produce null totals plus field errors.
 Idempotency binds Business plus key to the entire command independently from version
-checks. Duplicate retries return the saved command result. A different command with
+checks. Duplicate retries return the saved command result. A saved invoice result of
+an older shape is not returned: the retry answers the invoice as it is now.
+A different command with
 the same key returns 409. A stale save returns 409 `invoice_version_conflict` with
 `context.attempted` and `context.current_version`; the current revision is unchanged.
 Prepared invoices refuse further draft saves, including when submission is uncertain.
@@ -3827,20 +3827,29 @@ snapshot. That PDF note is not an XML fiscal field. No truncation or prose infer
 occurs. Line discounts include their matching amount subdiscount. A discrepancy
 between per-line rounding and fiscal tax-bucket rounding refuses preparation.
 
+Each invoice answer has `row`, the facts that its row in the list shows:
+`{number, customer_name, issued_on, due_on, total, currency}`. After the DGII rejects a
+send they are the facts of the copy that went out, until another send. In every other
+case they are the facts of the saved draft, which nobody can edit while a send still
+counts. `data` and `amounts` are always the saved draft. `number` is null with no send
+that went out, `due_on` is null unless payment is on credit, and `total` is null while
+the draft has no totals. Clients draw the row from `row` and choose nothing. Search,
+the date bounds and the currency filter read the same facts.
+
 Invoice queries use issue-date bounds inclusively, with no date restriction by
 default, and numbered pages of 25/50/100. Sort is creation time plus unique ID.
-Search covers saved customer name, fiscal number, invoice ID and notes. Matching rows/counts/sums
-share the same filters and database snapshot. Stage counts omit search/currency/stage
+Search finds text in the customer name and the notes as the customer `search` finds it
+in a name: without case or accents, and with `%` and `_` as text. Letters and digits
+also find the fiscal number that has them, so `e32 0000 008001` finds `E320000008001`.
+A send that did not go out leaves no number to find, and the invoice ID is not searched.
+Matching rows/counts/sums share the same filters and database snapshot. Stage counts omit search/currency/stage
 filters. Stages are draft, issued, processing, rejected and uncertain. The filter also
 takes `to_resolve`, which is rejected and uncertain together, and `stage_counts` has it
 too. A stage with no invoice has no count. Payment-based stages are unavailable until
 shared allocations exist. Only the first confirmed
-accepted/accepted-with-observations fiscal outcome enters billed sums. Query version
-changes with saved revisions, sends and fiscal observations; clients refresh explicitly.
-`issuance_available` is true only when the sending service or the fiscal operation
-service is wired in the serving process. Without the second one, `prepare` and submit
-answer 404 `fiscal_sandbox_unavailable`. Clients disable preparation and issuance when it is
-false. It names no provider, configuration or credential.
+accepted/accepted-with-observations fiscal outcome enters billed sums.
+Without the fiscal operation service wired in the serving process, `prepare` and submit
+answer 404 `fiscal_sandbox_unavailable`.
 
 #### Sending an invoice
 

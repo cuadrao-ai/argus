@@ -11,6 +11,7 @@ from pydantic import Field, model_validator
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import (
+    IncomeKind,
     InvoiceAttempt,
     InvoiceIssuance,
     PrintTaxBucket,
@@ -107,7 +108,7 @@ class InvoiceDraft(Contract):
     notes: str = Field(default="", max_length=_INVOICE["notes"])
     delivery: DeliveryPreparation = DeliveryPreparation()
     payment_type: Literal["cash", "credit", "free"] | None = None
-    income_type: Literal[1, 2, 3, 4, 5, 6] | None = None
+    income_type: IncomeKind | None = None
     tax_inclusion: Literal["excluded", "included"] | None = None
 
     @model_validator(mode="after")
@@ -208,6 +209,18 @@ class FiscalOperation(Contract):
     state: FiscalState
 
 
+class InvoiceRow(Contract):
+    """What the row of an invoice shows: what the DGII rejected, and otherwise the
+    saved draft. Search and the date and currency filters read the same facts."""
+
+    number: str | None
+    customer_name: str
+    issued_on: str
+    due_on: str | None
+    total: str | None
+    currency: Currency
+
+
 class ListedInvoice(Contract):
     id: UUID
     business_id: UUID
@@ -216,8 +229,7 @@ class ListedInvoice(Contract):
     stage: Stage
     data: InvoiceDraft
     field_errors: dict[str, str]
-    # Why issue is refused while the draft itself stays valid and saved.
-    fiscal_blockers: list[Literal["foreign_currency_pending_rate"]] = []
+    row: InvoiceRow
     amounts: InvoiceAmounts | None
     operation: FiscalOperation | None = None
     issuance: InvoiceAttempt | None = None
@@ -251,8 +263,6 @@ class InvoicePage(Contract):
     page_size: Literal[25, 50, 100]
     stage_counts: dict[str, int]
     summaries: tuple[InvoiceSummary, ...]
-    query_version: str
-    issuance_available: bool
 
 
 class CustomerPage(Contract):

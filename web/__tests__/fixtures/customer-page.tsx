@@ -50,7 +50,7 @@ export function fakeServer(records: ListedCustomer[] = [customer(1), customer(2)
         const items = records.filter(record => record.archived === Boolean(query.archived) && record.data.name.toLowerCase().includes((query.search ?? "").toLowerCase()));
         return { items: structuredClone(items), total: items.length, page: 1, page_size: 25 };
       },
-      listInvoices: async () => ({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [], query_version: "v1", issuance_available: false }),
+      listInvoices: async () => ({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [] }),
       getCustomer: async (_scope, id) => { reads.push(id); return structuredClone(records.find(record => record.id === id)!); },
       checkCustomerPhone: async typed => { phones.push(typed); return server.phone(typed); },
       saveCustomer: async (_scope, id, key, body) => {

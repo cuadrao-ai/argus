@@ -64,7 +64,6 @@ def test_create_reload_conflict_prepare_and_list(client, draft):
     assert prepared.json()["operation"]["invoice_id"] == saved["id"]
     page = client.get("/business/invoices").json()
     assert page["total"] == 1
-    assert page["issuance_available"] is True
     assert client.get("/business/invoices?page_size=13").status_code == 422
 
 

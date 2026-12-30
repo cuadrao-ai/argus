@@ -26,7 +26,7 @@ select i.*,
 from public.business_invoice_issues i
 """
 #: The last attempt ``f`` of invoice ``i``, one index lookup for each invoice.
-LAST_ATTEMPT = """left join lateral (select x.state,x.number,x.diagnostic
+LAST_ATTEMPT = """left join lateral (select x.state,x.number,x.diagnostic,x.representation
    from public.business_invoice_issues x
    where x.space_id=i.space_id and x.invoice_id=i.id order by x.created_at desc limit 1) f on true"""
 

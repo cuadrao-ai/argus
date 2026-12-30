@@ -8,12 +8,13 @@ from typing import Literal
 from pydantic import Field
 
 from argus.domain.business.contracts.facts import Contract
+from argus.domain.business.invoicing.income_types import INCOME_TYPES
 from argus.domain.business.invoicing.issuance_policy import SendState
 from argus.domain.email_address import MAX_EMAIL_LENGTH
 
 InvoiceKind = Literal["E31", "E32"]
 PaymentKind = Literal["cash", "credit"]
-IncomeKind = Literal[1, 2, 3, 4, 5, 6]
+IncomeKind = Literal[INCOME_TYPES]  # type: ignore[valid-type]
 InvoiceLedgerAction = Literal[
     "invoice_setup_saved",
     "invoice_certificate_saved",

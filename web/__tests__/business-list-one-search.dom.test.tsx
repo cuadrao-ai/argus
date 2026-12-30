@@ -81,7 +81,7 @@ function invoiceServer() {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     reads.push(url);
-    if (url.pathname.endsWith("/business/invoices")) return Response.json({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false });
+    if (url.pathname.endsWith("/business/invoices")) return Response.json({ items: [], total: 0, page: 1, page_size: 25, stage_counts: {}, summaries: [] });
     if (url.pathname.endsWith("/business/customers")) return Response.json({ items: [savedCustomer()], total: 1, page: 1, page_size: 25 });
     return new Response(null, { status: 404 });
   };

@@ -4,8 +4,16 @@ export const invoiceScope: InvoiceScope = { userId: "invoice-test-person", busin
 export function incompleteInvoice(): InvoiceDraft {
   return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, document_type: "E32", currency: "DOP", issued_on: "", due_on: "", items: [], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: null, income_type: null, tax_inclusion: null };
 }
+/** An invoice with the `row` that the server gives it: what the DGII rejected, and otherwise the saved draft. */
+export function shown(invoice: Omit<SavedInvoice, "row">): SavedInvoice {
+  const { data, issuance } = invoice, copy = issuance?.state === "rejected" ? issuance.representation : null;
+  const number = issuance && issuance.state !== "not_sent" ? issuance.number : invoice.operation?.number ?? null;
+  return { ...invoice, row: copy
+    ? { number, customer_name: copy.buyer.name, issued_on: copy.issued_on, due_on: copy.due_on, total: copy.totals.total, currency: "DOP" }
+    : { number, customer_name: data.customer_input.name, issued_on: data.issued_on, due_on: data.payment_type === "credit" ? data.due_on : null, total: invoice.amounts?.total ?? null, currency: data.currency } };
+}
 export function savedInvoice(data = incompleteInvoice()): SavedInvoice {
-  return { id: invoiceId, business_id: invoiceScope.businessId, version: 1, revision_id: "40000000-0000-4000-8000-000000000004", stage: "draft", data, field_errors: { payment_type: "required" }, amounts: null, line_amounts: [], operation: null, issuance: null, payment_state: "unknown", paid_amount: null, outstanding_amount: null, delivery_state: "not_sent", created_at: "2026-10-27T12:00:00Z", updated_at: "2026-10-27T12:00:00Z" };
+  return shown({ id: invoiceId, business_id: invoiceScope.businessId, version: 1, revision_id: "40000000-0000-4000-8000-000000000004", stage: "draft", data, field_errors: { payment_type: "required" }, amounts: null, line_amounts: [], operation: null, issuance: null, payment_state: "unknown", paid_amount: null, outstanding_amount: null, delivery_state: "not_sent", created_at: "2026-10-27T12:00:00Z", updated_at: "2026-10-27T12:00:00Z" });
 }
 export function savedCustomer(): SavedCustomer {
   return { id: "50000000-0000-4000-8000-000000000005", business_id: invoiceScope.businessId, version: 1, data: { name: "Taller sintético", email: "", tax_id: "", address: "", phone: "", notes: "" }, archived: false, created_at: "2026-10-27T00:00:00Z", updated_at: "2026-10-27T00:00:00Z" };
@@ -49,11 +57,11 @@ const STAGES = { sending: "processing", waiting: "processing", unknown: "uncerta
  */
 export function sentInvoice(state: SendState | null = null, more: Partial<NonNullable<SavedInvoice["issuance"]>> = {}): SavedInvoice {
   const number = "E320000000001", counts = state !== null && state !== "rejected" && state !== "not_sent";
-  return {
+  return shown({
     ...savedInvoice(readyInvoice()), field_errors: {}, stage: state ? STAGES[state] : "draft",
     amounts: { subtotal: "1500.00", discount: "0.00", tax: "270.00", total: "1770.00" }, line_amounts: counts ? [] : [{ id: "line-1", net: "1500.00", total: "1770.00" }],
     issuance: state ? { state, number, diagnostic: null, representation: serverCopy(number), texts: { customer_email: "", notes: "", terms: "", instructions: "" }, artifacts_ready: state === "accepted" || state === "accepted_conditional", authority_reason: null, ...more } : null,
-  };
+  });
 }
 
 const TO_RESOLVE: readonly InvoiceStage[] = ["rejected", "uncertain"];
@@ -62,9 +70,9 @@ export function invoicePage(saved: readonly SavedInvoice[], stage = "all") {
   const counts: Record<string, number> = {};
   for (const record of saved) for (const held of TO_RESOLVE.includes(record.stage) ? [record.stage, "to_resolve"] : [record.stage]) counts[held] = (counts[held] ?? 0) + 1;
   const items = saved.filter(record => stage === "all" || (stage === "to_resolve" ? TO_RESOLVE.includes(record.stage) : record.stage === stage));
-  return { items, total: items.length, page: 1, page_size: 25 as const, stage_counts: counts, summaries: [], query_version: "synthetic" };
+  return { items: items.map(shown), total: items.length, page: 1, page_size: 25 as const, stage_counts: counts, summaries: [] };
 }
 /** The same invoice as another one of the list, with what differs in its data. */
 export function another(record: SavedInvoice, n: number, data: Partial<InvoiceDraft> = {}): SavedInvoice {
-  return { ...record, id: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`, data: { ...record.data, ...data } };
+  return shown({ ...record, id: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`, data: { ...record.data, ...data } });
 }

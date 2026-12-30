@@ -159,7 +159,7 @@ test("the connected invoice list has the Registros date pill, asks for every cur
     const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
     const transport: InvoiceWorkspaceTransport = {
       ...api,
-      listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: query.currency ? [{ currency: query.currency, billed: "100.00", collected: null, outstanding: null }] : [], query_version: "synthetic-version", issuance_available: false }; },
+      listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: query.currency ? [{ currency: query.currency, billed: "100.00", collected: null, outstanding: null }] : [] }; },
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
     return <><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} />{await registrosToolbar()}</>;
@@ -185,7 +185,7 @@ test("the invoice list pages with the Registros footer: its count, its page size
     const { default: ConnectedInvoicingWorkspace } = await import("@/components/business-app/invoicing/ConnectedInvoicingWorkspace");
     const transport: InvoiceWorkspaceTransport = {
       ...api,
-      listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 60, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }; },
+      listInvoices: async (_scope, query) => { asked.push(query); return { items: [savedInvoice()], total: 60, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [] }; },
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
     return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} /></>;
@@ -242,7 +242,7 @@ test("Facturación's settings are the Registros settings button and menu, with r
     const { sampleRecordsPreferences } = await import("@/components/business-app/transacciones/sample-records-preferences");
     const transport: InvoiceWorkspaceTransport = {
       ...api,
-      listInvoices: async (_scope, query) => ({ items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
+      listInvoices: async (_scope, query) => ({ items: [savedInvoice()], total: 1, page: query.page, page_size: query.page_size, stage_counts: {}, summaries: [] }),
       listCustomers: async () => ({ items: [], total: 0, page: 1, page_size: 25 }),
     };
     return <><InvoicingPreview currency="DOP" /><ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} /><div id="registros-settings"><RecordsSettingsPreview value={sampleRecordsPreferences()} onChange={() => undefined} onRestore={() => undefined} /></div></>;
@@ -313,7 +313,7 @@ test("a connected list whose total shrinks below its page moves to the last page
     const rows = <T,>(list: "invoices" | "customers", query: { page: number; page_size: number }, row: () => T) => { asked.push({ list, page: query.page }); return { items: (query.page - 1) * query.page_size < total[list] ? [row()] : [], total: total[list], page: query.page, page_size: query.page_size as 25 }; };
     const transport: InvoiceWorkspaceTransport = {
       ...api,
-      listInvoices: async (_scope, query) => ({ ...rows("invoices", query, savedInvoice), stage_counts: {}, summaries: [], query_version: "synthetic-version", issuance_available: false }),
+      listInvoices: async (_scope, query) => ({ ...rows("invoices", query, savedInvoice), stage_counts: {}, summaries: [] }),
       listCustomers: async (_scope, query) => rows("customers", query, savedCustomer),
     };
     return <ConnectedInvoicingWorkspace scope={invoiceScope} business="Negocio de muestra" capabilities={{ prepare: true, download: false }} currency="DOP" transport={transport} />;

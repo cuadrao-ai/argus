@@ -8,6 +8,7 @@ from psycopg import Cursor
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
+from pydantic import ValidationError
 
 from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import TrustedActor
@@ -27,8 +28,8 @@ from argus.domain.idempotency import canonical_digest
 from .calculation import draft_amounts, invoice_amounts
 from .issue_rows import issuance_view, latest_issue, live
 from .operations import operations
-from .queries import CURRENT, STAGE
-from .validation import customer_to_save, draft_errors, fiscal_blockers
+from .queries import CURRENT, LISTED, ROW
+from .validation import customer_to_save, draft_errors
 
 
 class InvoiceError(ActionError):
@@ -221,8 +222,8 @@ class Store:
     @staticmethod
     def invoice_view(db: Cursor, row: dict) -> Invoice:
         current = db.execute(
-            f"select r.id as revision_id,r.data,r.amounts,{STAGE} as stage"
-            f" from {CURRENT} where i.id=%s",
+            f"select revision_id,data,amounts,stage,{ROW} as row"
+            f" from (select {LISTED} from {CURRENT} where i.id=%s) listed",
             (row["id"],),
         ).fetchone()
         issue = latest_issue(db, row["space_id"], row["id"])
@@ -246,7 +247,7 @@ class Store:
             "stage": row["stage"],
             "data": data,
             "field_errors": draft_errors(data),
-            "fiscal_blockers": fiscal_blockers(data),
+            "row": row["row"],
             "amounts": InvoiceAmounts.model_validate(row["amounts"])
             if row["amounts"]
             else None,
@@ -282,11 +283,13 @@ class Store:
         with self.transaction(actor, grant, write=True) as db:
             replay = self.replay(db, actor.space_id, key, request)
             if replay:
-                # It is about a draft, and can be older than what a draft shows now.
-                data = InvoiceDraft.model_validate(replay["data"])
-                return Invoice.model_validate(
-                    {"stage": "draft", **replay, **_computed(data)}
-                )
+                try:
+                    return Invoice.model_validate(replay)
+                except ValidationError:
+                    # An answer remembered in an older shape is not repeated:
+                    # the invoice answers as it is now.
+                    row = self.invoice_row(db, actor.space_id, UUID(replay["id"]))
+                    return self.invoice_view(db, row)
             if body.data.customer_id:
                 self.customer_row(db, actor.space_id, body.data.customer_id)
             if invoice_id is None:

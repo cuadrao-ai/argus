@@ -1,5 +1,5 @@
 """Every invoicing route answers one refusal while Facturación is off, and the
-invoice page tells clients whether issuance is wired before any click."""
+invoice page answers only what a client reads."""
 
 from __future__ import annotations
 
@@ -34,16 +34,9 @@ ROUTE_IDS = {"customer_id": UUID(int=1), "invoice_id": UUID(int=2)}
 def client(monkeypatch):
     monkeypatch.setenv("CUADRAO_BUSINESS_INVOICING_ENABLED", "true")
 
-    def page(store, actor, grant, query, *, issuance_available):
+    def page(store, actor, grant, query):
         return InvoicePage(
-            items=(),
-            total=0,
-            page=1,
-            page_size=25,
-            stage_counts={},
-            summaries=(),
-            query_version="synthetic",
-            issuance_available=issuance_available,
+            items=(), total=0, page=1, page_size=25, stage_counts={}, summaries=()
         )
 
     monkeypatch.setattr(business_invoices, "invoices", page)
@@ -92,11 +85,18 @@ def test_every_invoicing_route_refuses_while_off(client, monkeypatch, off, metho
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_page_says_available_when_the_fiscal_service_is_wired(client):
+def test_the_page_answers_only_what_a_client_reads(client):
     client.app.state.fiscal_sandbox = object()
     response = client.get("/business/invoices")
     assert response.status_code == 200, response.text
-    assert response.json()["issuance_available"] is True
+    assert set(response.json()) == {
+        "items",
+        "total",
+        "page",
+        "page_size",
+        "stage_counts",
+        "summaries",
+    }
 
 
 @pytest.mark.parametrize(
