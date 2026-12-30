@@ -2727,7 +2727,7 @@ approved copy:
 
 Issue #3080 is the contract: every state, with its words and its buttons. This part says how
 the screens are built. They are the connected screens, which a Business has while invoicing is
-on. [The invoicing example](#the-invoicing-example) shares their components and shows more.
+on. [The invoicing example](#the-invoicing-example) is the same screens with made-up data.
 
 Two sections share one switch, «Facturas» and «Clientes». On a phone the page's name and the
 button to create share the first row, and the search stands beside the settings. From the
@@ -2887,15 +2887,29 @@ deleted.
 
 #### The invoicing example
 
-The example is Facturación with made-up data (`InvoicingPreview`). It shares the lists, the
-customer's form, the frame and the steps above, and it shows every piece that the connected
-screens hide. #2937 owns what it takes from here next. Until then it differs in this:
+The example is Facturación with made-up data (`InvoicingPreview`), in development only. It
+draws the pieces of the connected screens: the lists, the tabs and their rule, the state beside
+an invoice, the customer's form, the frame, the steps, Revisar, and the sheet and the foot of
+the open invoice. It reads `invoice-hidden-pieces.ts` too, so a hidden piece is hidden in both
+(#2937). It differs in this:
 
-- `InvoiceDocument` draws its invoice, and the example adds up its own amounts.
-- Its list groups Moneda | Total | Por cobrar, with one currency filter. Its cards show only in
-  Todas and follow the filters across pages: two currencies, and a dossier for the rest. An
-  amount never changes currency.
-- Its step 4 prepares an email. An underline tab bar shows the invoice or the email, and quiet
+- `InvoiceDocument` draws its invoice, marked as a sample, and the example adds up its own
+  amounts.
+- «Emitir factura» issues the sample on this computer only. Nothing leaves it, and the invoice
+  opens as «Emitida».
+- «Descargar factura» prints the sample document, and the open invoice has no «Más».
+- It keeps the choice of currency: one filter and the column «Moneda» in its list, and the
+  choice in step 2. An amount never changes currency.
+- The customer's panel lists «Facturas vinculadas».
+
+Each hidden piece keeps its design in the example for the day it returns:
+
+- Cobros bring back the tabs «Por cobrar» and «Cobradas», the payment states and the cards.
+  The cards show only in Todas and follow the filters across pages: two currencies, and a
+  dossier for the rest.
+- Correcciones bring back the tab «Anuladas».
+- The column «Por cobrar» returns in the group Moneda | Total | Por cobrar.
+- Step 4 prepares an email. An underline tab bar shows the invoice or the email, and quiet
   links open the other steps.
 - Programadas makes drafts on a date, from a saved draft. Paused schedules and archived
   customers stay visible. A date is planned, not proof that the draft was made. Month-end and

@@ -57,7 +57,7 @@ test("Facturación: a click on another invoice's cell swaps the dossier, and a c
     await page.press(page.row("M-002").querySelectorAll("td")[2]);
     assert.ok(page.tray()?.textContent?.includes("Colmado Aurora"), "a click on another row's date cell swaps the dossier");
     assert.equal(page.row("M-002").dataset.selected, "true");
-    await page.press(document.querySelector('[data-testid="invoice-results-summary"]')!);
+    await page.press(document.querySelector('[data-testid="invoicing-preview"]')!);
     assert.ok(page.tray() === null, "a click on the page beside it closes it");
   } finally {
     await page.unmount();

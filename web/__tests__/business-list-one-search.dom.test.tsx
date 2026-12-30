@@ -6,11 +6,15 @@ import type { BusinessCapture, GrantedSpace, ReceiptSummary } from "@/lib/busine
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { invoiceScope, savedCustomer } from "./fixtures/business-invoice-fixture";
+import { invoicePiecesBack } from "./fixtures/invoice-pieces";
 
 // A Business list screen offers one search: on a wide screen with the bar's search on, the list lends its query to
 // the top bar and drops its own field; a phone, or a build without bar search, keeps the list's own field.
 const realListSearch = { ...await import("@/components/business-app/foundation/list-search") };
 const barSearch = (available: boolean) => mock.module("@/components/business-app/foundation/list-search", () => ({ ...realListSearch, barSearchAvailable: available }));
+
+/** Programadas has its own search, which the example shows again while a test puts its piece back. */
+const piecesBack = invoicePiecesBack();
 
 const original = { node: process.env.NODE_ENV, mock: process.env.NEXT_PUBLIC_MOCK_AUTH, fetch: globalThis.fetch, grant: getChosenGrant() };
 let cleanup = async () => {};
@@ -25,6 +29,7 @@ afterEach(async () => {
   if (original.node === undefined) Reflect.deleteProperty(process.env, "NODE_ENV"); else Reflect.set(process.env, "NODE_ENV", original.node);
   if (original.mock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = original.mock;
   barSearch(realListSearch.barSearchAvailable);
+  piecesBack.clear();
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -151,7 +156,7 @@ test("each Facturación section at a wide width shows only the bar's search, sco
 });
 
 test("the Facturación preview's three sections at a wide width show only the bar's search", async () => {
-  barSearch(true);
+  barSearch(true); piecesBack.add("schedules");
   const page = await mount("invoicing", previewInvoicing, { width: 1440 });
   await page.settle(() => page.scope() !== null);
   for (const [name, place] of [["Facturas", "En Facturas"], ["Clientes", "En Clientes"], ["Programadas", "En Programadas"]] as const) {
@@ -173,6 +178,7 @@ test("a phone keeps each list's own search field", async () => {
   await connected.section("Clientes");
   assert.deepEqual(connected.searches(), { bar: 0, own: 1 }, "Clientes");
   await cleanup(); cleanup = async () => {};
+  piecesBack.add("schedules");
   const preview = await mount("invoicing", previewInvoicing, { width: 390 });
   for (const name of ["Facturas", "Clientes", "Programadas"]) {
     await preview.section(name);
@@ -187,6 +193,7 @@ test("without the bar's search every list keeps its own field and the bar lends 
   assert.equal(inbox.searches().own, 1, "Bandeja");
   assert.equal(inbox.scope(), null);
   await cleanup(); cleanup = async () => {};
+  piecesBack.add("schedules");
   const preview = await mount("invoicing", previewInvoicing, { width: 1440 });
   for (const name of ["Facturas", "Clientes", "Programadas"]) {
     await preview.section(name);

@@ -173,11 +173,11 @@ describe("invoice corrections", () => {
   });
 });
 
-test("document types require customer identity only for fiscal credit and separate processing from payment", () => {
+test("document types require customer identity only for fiscal credit, and issuing neither delivers nor collects", () => {
   assert.equal(validDraft({ ...draft(), documentType: "E31" }), false);
   assert.equal(validDraft({ ...draft(), documentType: "E31", customer: { ...draft().customer, taxId: "123456789" } }), true);
   const state = invoiceReducer([draft()], { type: "issue", id: "one" });
-  assert.equal(state[0].fiscal.status, "processing");
+  assert.deepEqual([state[0].issuance, state[0].fiscal.status], ["issued", "accepted"]);
   assert.equal(state[0].delivery, "not_sent");
   assert.equal(state[0].payments.length, 0);
   assert.deepEqual(invoiceReducer(state, { type: "issue", id: "one" }), state);

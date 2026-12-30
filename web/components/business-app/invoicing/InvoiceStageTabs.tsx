@@ -1,21 +1,22 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import BusinessListTabs from "../foundation/BusinessListTabs";
 import { useInvoiceWords } from "./InvoiceDocument";
+import { TABS, shownTabs } from "./InvoicesView";
+import { invoicePieceShown } from "./invoice-hidden-pieces";
 import { matchesInvoice, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
-import styles from "./invoicing-preview.module.css";
+import lists from "./lists.module.css";
 
-const STAGES: readonly InvoiceFilter[] = ["all", "draft", "outstanding", "paid", "void"];
+/** The tabs that payments and corrections add, each with its piece. */
+const LATER = [["outstanding", "payments"], ["paid", "payments"], ["void", "corrections"]] as const;
+const CONNECTED: Partial<Record<InvoiceFilter, string>> = TABS;
 
+/** The tabs of the example's list: those of the connected list by its rule, then those of the pieces that show. */
 export default function InvoiceStageTabs({ value, invoices, onChange }: { value: InvoiceFilter; invoices: InvoicePreview[]; onChange: (value: InvoiceFilter) => void }) {
-  const { word } = useInvoiceWords();
-  const tabs = useRef<HTMLDivElement>(null);
-  useEffect(() => { tabs.current?.querySelector<HTMLButtonElement>(`#invoice-stage-${value}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [value]);
-  return <div ref={tabs} className={styles.stageTabs} role="tablist" aria-label={word("views")}>{STAGES.map((stage, index) => <button key={stage} type="button" role="tab" id={`invoice-stage-${stage}`} aria-controls="invoice-stage-results" aria-selected={value === stage} tabIndex={value === stage ? 0 : -1} onClick={() => onChange(stage)} onKeyDown={event => {
-    const next = event.key === "Home" ? 0 : event.key === "End" ? STAGES.length - 1 : event.key === "ArrowRight" ? (index + 1) % STAGES.length : event.key === "ArrowLeft" ? (index + STAGES.length - 1) % STAGES.length : null;
-    if (next === null) return;
-    event.preventDefault();
-    onChange(STAGES[next]);
-    tabs.current?.querySelector<HTMLButtonElement>(`#invoice-stage-${STAGES[next]}`)?.focus();
-  }}>{word(stage)}<span>{invoices.filter(invoice => matchesInvoice(invoice, stage)).length}</span></button>)}</div>;
+  const { word, t } = useInvoiceWords();
+  const held = (tab: InvoiceFilter) => invoices.filter(invoice => matchesInvoice(invoice, tab)).length;
+  const tabs: InvoiceFilter[] = [...shownTabs(value, held), ...LATER.filter(([, piece]) => invoicePieceShown(piece)).map(([tab]) => tab)];
+  const name = (tab: InvoiceFilter) => { const connected = CONNECTED[tab]; return connected ? t(connected) : word(tab); };
+  return <div className={lists.tabs}><BusinessListTabs label={word("views")} idPrefix="invoice-stage" controls="invoice-stage-results" value={value} onChange={onChange}
+    items={tabs.map(tab => ({ value: tab, label: tab === "all" ? name(tab) : <>{name(tab)} <small>{held(tab)}</small></> }))} /></div>;
 }

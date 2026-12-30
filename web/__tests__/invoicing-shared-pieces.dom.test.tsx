@@ -49,7 +49,7 @@ const datePill = (within: string) => document.querySelector(`${within} button > 
 const currencyPill = (within: string) => document.querySelector<HTMLButtonElement>(`${within} button[aria-label^="Moneda:"]`);
 const currencyChoices = (within: string) => [...document.querySelectorAll<HTMLButtonElement>(`${within} [role="dialog"][aria-label="Moneda"] button`)];
 
-test("an invoice shows in the purchase document viewer, in the editor and in the customer view", async () => {
+test("an invoice shows in the purchase document viewer, in the editor and when it is open", async () => {
   const page = await mount(async () => {
     const InvoicingPreview = await sample();
     const { default: DossierDocument } = await import("@/components/business-app/dossier/DossierDocument");
@@ -66,8 +66,7 @@ test("an invoice shows in the purchase document viewer, in the editor and in the
     assert.deepEqual(shown(), { surface: purchase, invoices: 1, outside: 1 }, "the editor's live document");
     await page.press(document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Cerrar"]'), "Cerrar");
     await page.click("M-002");
-    await page.click("Vista del cliente");
-    assert.deepEqual(shown(), { surface: purchase, invoices: 1, outside: 1 }, "the customer view");
+    assert.deepEqual(shown(), { surface: purchase, invoices: 1, outside: 1 }, "the open invoice");
   } finally { await page.unmount(); }
 });
 
@@ -91,7 +90,6 @@ test("the invoice list has the Registros date and currency pills and shows one c
     const pill = () => currencyPill(here);
     const rows = () => [...workspace.querySelectorAll("tbody tr td:first-child")].map(cell => cell.textContent);
     const stages = () => [...workspace.querySelectorAll('[role="tab"]')].map(tab => tab.textContent).join(" ");
-    const summary = () => [...workspace.querySelectorAll('[data-testid="invoice-results-summary"] [data-currency]')].map(row => `${row.getAttribute("data-currency")} ${row.textContent}`);
     const choose = async (currency: string) => { await page.press(pill(), "Moneda"); await page.click(currency, workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!); };
 
     assert.equal(datePill("#registros")?.textContent, "Todas las fechas", "Registros shows its date pill");
@@ -109,23 +107,22 @@ test("the invoice list has the Registros date and currency pills and shows one c
     await page.click("DOP", workspace.querySelector('[role="dialog"][aria-label="Moneda"]')!);
 
     assert.deepEqual(rows(), ["M-001", "M-002", "M-003", "M-004"]);
-    assert.equal(stages(), "Todas4 Borradores1 Por cobrar2 Cobradas0 Anuladas0");
-    assert.deepEqual(summary(), ["DOP RD$3,200.00", "DOP RD$0.00", "DOP RD$3,200.00"], "Facturado, Cobrado and Por cobrar in DOP");
-    // The draft M-001 moves to USD.
+    assert.equal(stages(), "Todas Por resolver 1 Borradores 1 Emitidas 2");
+    // The draft M-001 moves to USD. «Revisar» opens the last step, and the currency is two steps before it.
     const drawer = () => document.querySelector('[data-testid="side-drawer"]')!;
     await page.click("M-001");
-    await page.click("Editar borrador", drawer());
-    await page.click("Siguiente", drawer());
+    await page.click("Revisar", drawer());
+    await page.click("Volver", drawer()); await page.click("Volver", drawer());
     await page.press(drawer().querySelector<HTMLButtonElement>('button[aria-label="Moneda: DOP"]'), "Moneda de la factura");
     await page.click("USD", drawer());
     await page.click("Guardar borrador", drawer());
-    const shown = () => ({ rows: rows(), stages: stages(), summary: summary(), count: workspace.querySelector('[data-testid="records-count"]')?.textContent });
-    assert.deepEqual(shown(), { rows: ["M-002", "M-003", "M-004"], stages: "Todas3 Borradores0 Por cobrar2 Cobradas0 Anuladas0", summary: ["DOP RD$3,200.00", "DOP RD$0.00", "DOP RD$3,200.00"], count: "1–3 de 3 facturas" }, "DOP leaves the USD draft out of the list, the counts and the cards");
+    const shown = () => ({ rows: rows(), stages: stages(), count: workspace.querySelector('[data-testid="records-count"]')?.textContent });
+    assert.deepEqual(shown(), { rows: ["M-002", "M-003", "M-004"], stages: "Todas Por resolver 1 Borradores 0 Emitidas 2", count: "1–3 de 3 facturas" }, "DOP leaves the USD draft out of the list and the counts");
     await choose("USD");
     assert.equal(pill()?.getAttribute("aria-label"), "Moneda: USD");
-    assert.deepEqual(shown(), { rows: ["M-001"], stages: "Todas1 Borradores1 Por cobrar0 Cobradas0 Anuladas0", summary: [], count: "1–1 de 1 factura" }, "USD shows only its draft, which has no issued amount");
+    assert.deepEqual(shown(), { rows: ["M-001"], stages: "Todas Borradores 1 Emitidas 0", count: "1–1 de 1 factura" }, "USD shows only its draft");
     await choose("EUR");
-    assert.deepEqual(shown(), { rows: [], stages: "Todas0 Borradores0 Por cobrar0 Cobradas0 Anuladas0", summary: ["EUR €0.00", "EUR €0.00", "EUR €0.00"], count: "0–0 de 0 facturas" }, "EUR has no invoice");
+    assert.deepEqual(shown(), { rows: [], stages: "Todas Borradores 0 Emitidas 0", count: "0–0 de 0 facturas" }, "EUR has no invoice");
     await page.click("Limpiar filtros", workspace);
     assert.equal(pill()?.getAttribute("aria-label"), "Moneda: DOP", "clearing returns to the currency the list opened in");
     assert.deepEqual(rows(), ["M-002", "M-003", "M-004"]);

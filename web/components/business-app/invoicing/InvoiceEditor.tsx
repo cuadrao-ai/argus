@@ -27,6 +27,7 @@ import { controlId, focusField, focusInvalid } from "./focus-field";
 import { stillRefused } from "./refused-fields";
 import type { Clock } from "./use-invoice-reads";
 import type { ReviewView } from "./use-invoice-review";
+import { useSampleReview } from "./use-sample-review";
 import { useInvoiceIssuer } from "./use-invoice-issuer";
 import { useLiveAmounts } from "./use-live-amounts";
 import InvoiceCustomerStep, { NOBODY, showsForm } from "./InvoiceCustomerStep";
@@ -57,10 +58,15 @@ export type ConnectedInvoiceEditor = {
   onReview: (invoice: InvoicePreview, options: { newCustomer: boolean }) => void; onLeaveReview: () => void; onPress: () => void; onIssue: (byPointer: boolean) => void; onCheck: () => void; onBusiness: () => void;
 };
 
+/** What Revisar needs from the screen around the editor. The example answers it with its sample. */
+export type InvoiceReviewer = Pick<ConnectedInvoiceEditor, "review" | "canManage" | "onPress" | "onIssue" | "onCheck" | "onBusiness" | "onReview" | "onLeaveReview">;
+/** For the example: `atReview` opens a draft where «Revisar» of its panel leads, and `onIssue` issues it in the sample. */
+export type SampleInvoiceEditor = { atReview: boolean; onIssue: (invoice: InvoicePreview) => void };
+
 /** `proceed` is the way out that waits for the save. */
 export type SaveOptions = { newCustomer: boolean; proceed?: () => void };
 
-export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection }: { connection?: ConnectedInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: SaveOptions) => void; onClose: () => void }) {
+export default function InvoiceEditor({ initial, business, customers, onAddCustomer, onSave, onClose, connection, sample }: { connection?: ConnectedInvoiceEditor; sample?: SampleInvoiceEditor; initial: InvoicePreview; business: string; customers: BusinessCustomer[]; onAddCustomer: (customer: BusinessCustomer) => void; onSave: (invoice: InvoicePreview, options?: SaveOptions) => void; onClose: () => void }) {
   const { word, t, locale } = useInvoiceWords();
   const { isBelowDesktop } = useResponsiveLayout();
   const [draft, setDraft] = useState(initial);
@@ -74,16 +80,18 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   // The step was opened from Revisar, so both ways out of it go back there.
   const [returning, setReturning] = useState(false);
   const [wrong] = useState(() => firstWrong(connection?.fieldErrors ?? {}));
-  const [ownStep, setStep] = useState<EditorStep>(wrong?.step ?? "customer");
+  const [ownStep, setStep] = useState<EditorStep>(wrong?.step ?? (sample?.atReview ? "review" : "customer"));
   // Each arrival starts its step again, also when a refusal brings the person back to the same one. `field` is what they come for.
   const [arrival, setArrival] = useState<{ count: number; field: string | null }>({ count: 0, field: wrong?.field ?? null });
   const [chosenLine, setChosenLine] = useState(() => wrong && lineField(wrong.field)?.[0] || null);
   // What the check of the example found, and the invoice that it read.
-  const [own, setOwn] = useState<{ errors: Record<string, string>; input: InvoicePreview } | null>(null);
+  const [own, setOwn] = useState<{ errors: Record<string, string>; input: InvoicePreview } | null>(() => sample?.atReview ? { errors: invoiceDraftErrors(initial), input: initial } : null);
   // The save in flight is on the way to Revisar.
   const [toReview, setToReview] = useState(false);
   const [refused, setRefused] = useState(connection?.refused ?? null);
-  const review = connection && connection.review.kind !== "idle" ? connection.review : null, step: EditorStep = review ? "review" : ownStep;
+  const sampleReview = useSampleReview(!connection && ownStep === "review" && !invoicePieceShown("email") ? draft : null, business, () => sample?.onIssue(draft));
+  const reviewer = connection ?? sampleReview;
+  const review = reviewer.review.kind !== "idle" ? reviewer.review : null, step: EditorStep = review ? "review" : ownStep;
   const sending = review?.kind === "issuing" || review?.kind === "lost";
   if (connection && connection.adopted !== adopted) { setAdopted(connection.adopted); setDraft(initial); setAddingCustomer(false); }
   const live = useLiveAmounts({ key: amountsKey(draft), saved: connection?.savedInput && connection.amounts ? { key: amountsKey(connection.savedInput), amounts: connection.amounts } : null, paused: !connection || step === "review", ask: signal => connection!.askAmounts(draft, signal), clock: connection?.clock });
@@ -100,7 +108,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     setRefused(connection.refused);
     if (wrong) open(wrong.step, returning || toReview, wrong.field);
   }
-  const goTo = (next: EditorStep, fromReview = false, field: string | null = null) => { if (review) connection?.onLeaveReview(); open(next, fromReview, field); };
+  const goTo = (next: EditorStep, fromReview = false, field: string | null = null) => { if (review) reviewer.onLeaveReview(); open(next, fromReview, field); };
   const line = draft.items.find(item => item.id === chosenLine) ?? draft.items[0];
   // What a step says first. It takes the focus when no field needs it.
   const saying = useRef<HTMLElement | null>(null), holdSaying = (node: HTMLElement | null) => { saying.current = node; };
@@ -163,7 +171,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   useLayoutEffect(() => setDirty(changed), [setDirty, changed]);
   // A request in flight answers into the panel that sent it, so the panel stays until it does.
   const close = () => { if (!connection?.busy && review?.kind !== "issuing" && leave()) onClose(); };
-  const tabbed = step === "review" && !connection;
+  const tabbed = !connection && step === "review" && !review;
   const links = <nav className={styles.reviewEditLinks} aria-label={word("edit")}>{EDITOR_STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} onClick={() => goTo(candidate, true)}>{word(`editor_step_${candidate}`)}</button>)}</nav>;
   const copy = review && "copy" in review ? review.copy : null;
   const beside = wide && !isBelowDesktop;
@@ -188,7 +196,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
   const nextButton = <PanelButton type="submit" form={formId} blocked={locked} className={step === "customer" ? undefined : BESIDE_TOTAL}>{word("next")}</PanelButton>;
   const complete = () => { const missing = review?.kind === "fields" ? firstWrong(review.errors) : null; goTo(missing?.step ?? "customer", true, missing?.field); };
   // An Editor cannot change the Business, so there is nothing to press.
-  const primary = connection && review && (review.kind !== "issuer" || connection.canManage) ? <ReviewPrimary view={review} className={!isBelowDesktop ? "w-full" : goesOut ? BESIDE_TOTAL : ""} onPress={connection.onPress} onIssue={connection.onIssue} onCheck={connection.onCheck} onBusiness={connection.onBusiness} onComplete={complete} onRetry={() => connection.onReview(draft, { newCustomer: addingCustomer })} /> : null;
+  const primary = review && (review.kind !== "issuer" || reviewer.canManage) ? <ReviewPrimary view={review} className={!isBelowDesktop ? "w-full" : goesOut ? BESIDE_TOTAL : ""} onPress={reviewer.onPress} onIssue={reviewer.onIssue} onCheck={reviewer.onCheck} onBusiness={reviewer.onBusiness} onComplete={complete} onRetry={() => reviewer.onReview(draft, { newCustomer: addingCustomer })} /> : null;
   // On Revisar the way back waits as the X does, without fading.
   const backButton = !back || review?.kind === "lost" ? null : <PanelButton tone="secondary" blocked={locked || sending} className={review ? "opacity-100!" : undefined} onClick={back}>{t("common.back")}</PanelButton>;
   const foot = isBelowDesktop
@@ -208,7 +216,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     <div ref={page} className={styles.formCard}>
       {connection?.status}
       <div key={`${step}-${arrival.count}`} className={review ? `${frame.step} ${frame.review}` : frame.step}>
-        {review ? <InvoiceReviewStep words={holdSaying} view={review} invoice={draft} canManage={connection!.canManage} primary={isBelowDesktop ? null : primary} paper={beside ? null : paper} onStep={(target, field) => goTo(target, true, field)} /> : <div>
+        {review ? <InvoiceReviewStep words={holdSaying} view={review} invoice={draft} canManage={reviewer.canManage} primary={isBelowDesktop ? null : primary} paper={beside ? null : paper} onStep={(target, field) => goTo(target, true, field)} /> : <div>
           <h3 ref={holdSaying} tabIndex={-1} className={frame.heading}>{word(step === "customer" ? "editor_customer_heading" : step === "review" ? "editor_review_heading" : `editor_step_${step}`)}</h3>
           {step === "items" && (!connection || invoicePieceShown("currency") || initial.currency !== "DOP") ? <div id={controlId("currency")}><ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { edit(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker>{reported("currency") ? <InvoiceNote tone="error">{reported("currency")}</InvoiceNote> : null}</div> : null}
           {step === "review" ? <p className={frame.under}>{word("editor_help_review")}</p> : null}
@@ -218,7 +226,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         : step === "items" ? <><InvoiceLinesStep id={formId} items={draft.items} currency={draft.currency} open={line?.id ?? ""} locked={locked} included={draft.fiscalInput.tax_inclusion === "included"} netOf={netOf} netBefore={item => netIn(live.room, item)} reported={reported}
           onOpen={setChosenLine} onItems={change => edit(current => ({ ...current, items: change(current.items) }))} onKind={kind => connection?.onKind(kind)} onNext={next} />{connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}</>
         : step === "terms" ? <InvoiceTermsStep id={formId} invoice={draft} example={!connection} locked={locked} needsTaxId={needsTaxId} field={arrival.field} reported={reported} onChange={edit} onNext={invoice => { setDraft(invoice); next(invoice); }} />
-        : connection && !invoicePieceShown("email") ? null : <form id={formId} noValidate onSubmit={event => { event.preventDefault(); if (!locked && !connection) prepareEmail(); }}><fieldset className={styles.formCard} disabled={locked}>
+        : !invoicePieceShown("email") ? null : <form id={formId} noValidate onSubmit={event => { event.preventDefault(); if (!locked && !connection) prepareEmail(); }}><fieldset className={styles.formCard} disabled={locked}>
         {connection ? null : links}
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={emailAddress.max_length} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
         <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={CC_LINE_LENGTH} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />

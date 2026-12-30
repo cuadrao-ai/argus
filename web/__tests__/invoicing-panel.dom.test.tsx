@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { invoicePiecesBack } from "./fixtures/invoice-pieces";
 import { pageInset } from "./support/page-inset";
+
+// The tabs of payments and corrections show with their pieces.
+invoicePiecesBack("payments", "corrections");
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
@@ -86,17 +90,17 @@ test("invoice stage tabs announce real counts and support arrow, Home and End ke
   const root = createRoot(host);
   await act(async () => root.render(<Example />));
   const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  assert.deepEqual(tabs.map(tab => tab.textContent), ["Todas4", "Borradores1", "Por cobrar1", "Cobradas0", "Anuladas1"]);
+  assert.deepEqual(tabs.map(tab => tab.textContent), ["Todas", "Por resolver 1", "Borradores 1", "Emitidas 2", "Por cobrar 1", "Cobradas 0", "Anuladas 1"]);
   assert.equal(tabs.filter(tab => tab.tabIndex === 0).length, 1);
   await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
-  assert.ok(document.activeElement === tabs[4]);
-  assert.equal(tabs[4].getAttribute("aria-selected"), "true");
-  assert.equal(host.querySelector('[role="tabpanel"]')!.getAttribute("aria-labelledby"), tabs[4].id);
-  await act(async () => tabs[4].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+  assert.ok(document.activeElement === tabs[6]);
+  assert.equal(tabs[6].getAttribute("aria-selected"), "true");
+  assert.equal(host.querySelector('[role="tabpanel"]')!.getAttribute("aria-labelledby"), tabs[6].id);
+  await act(async () => tabs[6].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
   assert.ok(document.activeElement === tabs[0]);
   await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
-  assert.ok(document.activeElement === tabs[4]);
-  await act(async () => tabs[4].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
+  assert.ok(document.activeElement === tabs[6]);
+  await act(async () => tabs[6].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
   assert.ok(document.activeElement === tabs[0]);
   await act(async () => root.unmount()); host.remove();
 });

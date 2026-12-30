@@ -1,4 +1,5 @@
 import type { ColumnLayout, LayoutColumn } from "../transacciones/records-view-preferences";
+import { invoicePieceShown } from "./invoice-hidden-pieces";
 
 const LABELS = {
   customer: "customer",
@@ -12,9 +13,10 @@ export type CustomerColumnKey = keyof typeof LABELS;
 type CustomerColumn = LayoutColumn & { key: CustomerColumnKey };
 export type CustomerColumnLayout = ColumnLayout<CustomerColumn>;
 
-export const SAMPLE_CUSTOMER_COLUMNS = Object.keys(LABELS) as CustomerColumnKey[];
 /** The columns the server fills. It holds no payment, activity or schedule yet, so the connected list offers none of those. */
 export const SERVER_CUSTOMER_COLUMNS: readonly CustomerColumnKey[] = ["customer", "last_invoice", "created"];
+/** The columns of the example: the server's, and those of the pieces that show. */
+export const sampleCustomerColumns = () => (Object.keys(LABELS) as CustomerColumnKey[]).filter(key => SERVER_CUSTOMER_COLUMNS.includes(key) || invoicePieceShown(key === "next_schedule" ? "schedules" : "payments"));
 
 export function customerColumnLayout(keys: readonly CustomerColumnKey[]): CustomerColumnLayout {
   return {

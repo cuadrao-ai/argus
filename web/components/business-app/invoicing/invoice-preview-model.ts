@@ -2,7 +2,7 @@ import emailAddress from "@cuadrao/shared/email-address.json";
 import lines from "@cuadrao/shared/invoice-lines.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { businessDay } from "@/lib/business-day";
-import type { InvoiceDraft } from "@/lib/business-invoices-api";
+import type { InvoiceDraft, InvoiceStage, PrintedInvoice } from "@/lib/business-invoices-api";
 import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-reports-api";
 import { emailAddressValid } from "@/lib/email-address";
 import { customerErrors, customerPath } from "./customer-validation";
@@ -33,7 +33,7 @@ export type InvoicePreview = {
   payments: InvoicePayment[];
   corrections: InvoiceCorrection[];
 };
-export type InvoiceFilter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "void";
+export type InvoiceFilter = "all" | "to_resolve" | "draft" | "issued" | "outstanding" | "overdue" | "paid" | "void";
 export const CURRENCIES = recordsCurrencySchema.options;
 
 const { whole_digits, decimals, max_quantity } = lines.numbers;
@@ -104,6 +104,22 @@ export function invoiceAmounts(invoice: Pick<InvoicePreview, "items" | "payments
   const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
   return { subtotal, discount, tax, total, paid, balance: total - paid };
 }
+const written = (cents: number) => (cents / 100).toFixed(2);
+/** The copy of a sample invoice that is ready to issue, with the sample's own sums. Null while something is missing or wrong in it. */
+export function sampleCopy(invoice: InvoicePreview, business: string): PrintedInvoice | null {
+  const totals = invoiceAmounts(invoice), { payment_type, income_type } = invoice.fiscalInput, lines: PrintedInvoice["lines"] = [];
+  if (!validDraft(invoice) || !totals || !income_type || payment_type !== "cash" && payment_type !== "credit") return null;
+  for (const item of invoice.items) {
+    const sum = invoiceLineAmounts(item), price = hundredths(item.price);
+    if (!sum || price === null) return null;
+    lines.push({ description: item.description, quantity: item.quantity, unit_price: written(price), discount: written(sum.discount), net: written(sum.subtotal - sum.discount), tax: written(sum.tax) });
+  }
+  return {
+    document_type: invoice.documentType, number: null, issued_on: invoice.issuedOn, due_on: invoice.dueOn, payment_type, income_type, lines,
+    seller: { rnc: "", legal_name: "", trade_name: business }, buyer: { name: invoice.customer.name, tax_id: invoice.customer.taxId, address: invoice.customer.address },
+    totals: { subtotal: written(totals.subtotal), discount: written(totals.discount), tax: written(totals.tax), total: written(totals.total) },
+  };
+}
 export function invoiceEmailDraft(invoice: InvoicePreview): InvoiceEmailDraft {
   return invoice.emailDraft ?? { to: invoice.customer.email, cc: "", message: "" };
 }
@@ -173,11 +189,15 @@ export function correctionErrors(invoice: InvoicePreview, request: Pick<InvoiceC
     || (request.kind === "full_cancellation" && request.amount !== amount.creditable)) errors.amount = "correction_amount";
   return errors;
 }
+const STAGE_AFTER: Record<InvoiceFiscalStatus, InvoiceStage> = { not_submitted: "issued", accepted: "issued", accepted_observations: "issued", processing: "processing", rejected: "rejected", uncertain: "uncertain", failed: "uncertain" };
+/** The stage that the server names for an invoice like this one. */
+export const invoiceStage = ({ issuance, fiscal }: Pick<InvoicePreview, "issuance" | "fiscal">): InvoiceStage => issuance === "issued" ? STAGE_AFTER[fiscal.status] : issuance;
 export function matchesInvoice(invoice: InvoicePreview, filter: InvoiceFilter, today = businessDay()) {
-  const amounts = invoiceSettlement(invoice);
+  const amounts = invoiceSettlement(invoice), stage = invoiceStage(invoice);
   if (filter === "all") return true;
   if (filter === "void") return isInvoiceVoid(invoice);
-  if (filter === "draft") return invoice.issuance === "draft";
+  if (filter === "draft" || filter === "issued") return stage === filter;
+  if (filter === "to_resolve") return stage === "rejected" || stage === "uncertain";
   if (invoice.issuance !== "issued" || !amounts || isInvoiceVoid(invoice)) return false;
   if (filter === "paid") return amounts.balance <= 0 && amounts.paid > 0;
   return amounts.balance > 0 && (filter !== "overdue" || invoice.dueOn < today);
@@ -209,7 +229,7 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
   }
   return invoices.map(invoice => {
     if (invoice.id !== action.id) return invoice;
-    if (action.type === "issue") return invoice.issuance === "draft" && validDraft(invoice) ? { ...invoice, issuance: "issued", fiscal: { status: "processing" } } : invoice;
+    if (action.type === "issue") return invoice.issuance === "draft" && validDraft(invoice) ? { ...invoice, issuance: "issued", fiscal: { status: "accepted" } } : invoice;
     if (action.type === "prepare") return invoice.issuance === "issued" && (action.preparation.channel === "link" || emailAddressValid(action.preparation.email)) ? { ...invoice, delivery: "prepared", deliveryPreparation: action.preparation } : invoice;
     if (action.type === "correct") {
       if (!action.correction.id.trim() || invoice.corrections.some(item => item.id === action.correction.id || correctionStatus(item) === "pending")

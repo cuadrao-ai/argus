@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
+import { invoicePiecesBack } from "./fixtures/invoice-pieces";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 
 await keepOwnListSearch();
+/** A test of schedules, of the balance or of the email puts its piece back. */
+const piecesBack = invoicePiecesBack();
+afterEach(() => piecesBack.clear());
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing" });
@@ -45,10 +49,13 @@ async function mount(width = 1440) {
   const close = async () => { const control = document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Close"]'); assert.ok(control); await act(async () => control.click()); };
   /** Closes the editor and keeps its draft. */
   const keepDraft = async () => { await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click()); await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(node => node.textContent === "Save draft")!.click()); };
-  return { act, click, fill, close, keepDraft, button, render, original, unmount: async () => { await act(async () => root.unmount()); host.remove(); } };
+  /** «Review» of an open draft leads to the last step. This goes back to the first one. */
+  const editDraft = async () => { await click("Review"); for (let step = 0; step < 3; step++) await click("Back"); };
+  return { act, click, fill, close, keepDraft, editDraft, button, render, original, unmount: async () => { await act(async () => root.unmount()); host.remove(); } };
 }
 
 test("scheduled drafts reuse the customer and source, survive nested discard, and pause contextually", async () => {
+  piecesBack.add("schedules").add("balance");
   const page = await mount();
   try {
     await page.render(page.original, "seeded");
@@ -59,7 +66,7 @@ test("scheduled drafts reuse the customer and source, survive nested discard, an
     assert.ok(!cells[5].textContent?.includes("RD$"));
     assert.ok(document.querySelector('[class*="phoneList"]')?.textContent?.includes("RD$"));
     await page.click("M-001");
-    await page.click("Edit draft");
+    await page.editDraft();
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Monthly service");
     await page.click("Save draft");
@@ -231,7 +238,7 @@ test("invoice steps open expanded, validate the current section and preserve liv
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
-    await page.click("Edit draft");
+    await page.editDraft();
     assert.equal(document.querySelector('[data-testid="side-drawer"]')?.getAttribute("data-expanded"), "true");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
     assert.ok(document.querySelector('input[id$="-description"]') === null);
@@ -272,10 +279,9 @@ test("phone saves incomplete drafts", async () => {
     await page.click("Taller Brisacliente001@example.test");
     await page.keepDraft();
     assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
-    assert.equal(page.button("Issue in sample").disabled, true);
-    await page.click("Edit draft");
-    await page.click("Next");
-    await page.click("Next");
+    await page.click("Review");
+    assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Check these details");
+    await page.click("Complete");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Details");
     assert.equal(document.querySelector('input[id$="-description"]')?.getAttribute("aria-invalid"), "true");
     assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
@@ -285,11 +291,12 @@ test("phone saves incomplete drafts", async () => {
 
 
 test("invoice review keeps item discounts and email preparation in the same draft", async () => {
+  piecesBack.add("email");
   const page = await mount();
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
-    await page.click("Edit draft");
+    await page.editDraft();
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Design service");
     await page.click("Discount");
@@ -308,7 +315,7 @@ test("invoice review keeps item discounts and email preparation in the same draf
     assert.ok(preview?.textContent?.includes("A separate message"));
     assert.ok(!preview?.textContent?.includes("Invoice note"));
     await page.keepDraft();
-    await page.click("Edit draft");
+    await page.editDraft();
     await page.click("Next");
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-discount"]')?.value, "10.00");
     await page.click("Next");
@@ -329,7 +336,7 @@ test("saved invoice customer fields validate without truncation and preview keep
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
-    await page.click("Edit draft"); await page.click("Edit");
+    await page.editDraft(); await page.click("Edit");
     const section = document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]')!;
     const invalidTaxId = "18273456542732632632535232323";
     await page.fill("#invoice-taxId", invalidTaxId);
@@ -361,7 +368,7 @@ test("the document type belongs to terms, where fiscal credit asks for the missi
   try {
     await page.render(page.original, "seeded");
     await page.click("M-001");
-    await page.click("Edit draft");
+    await page.editDraft();
     const types = () => document.querySelectorAll('[role="radiogroup"][aria-label="Document type"]').length;
     assert.equal(types(), 0);
     await page.click("Next");
@@ -386,7 +393,7 @@ test("the example adds, folds and removes lines with its own sums", async () => 
   const folded = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-editor"] form button[aria-expanded="false"]:not([id])')];
   try {
     await page.render(page.original, "seeded");
-    await page.click("M-001"); await page.click("Edit draft"); await page.click("Next");
+    await page.click("M-001"); await page.editDraft(); await page.click("Next");
     await page.fill('input[id$="-description"]', "");
     await page.click("Add another product or service");
     assert.deepEqual([lines(), folded().length, document.activeElement === description()], [1, 0, true]);
@@ -410,7 +417,7 @@ test("the example says what is wrong with a number when the person leaves it", a
   const page = await mount();
   try {
     await page.render(page.original, "seeded");
-    await page.click("M-001"); await page.click("Edit draft"); await page.click("Next");
+    await page.click("M-001"); await page.editDraft(); await page.click("Next");
     await page.fill('input[id$="-description"]', "Service"); await page.click("Discount");
     const leave = async (key: string, value: string) => { await page.fill(`input[id$="-${key}"]`, value); await page.act(async () => document.querySelector<HTMLInputElement>(`input[id$="-${key}"]`)!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))); return document.querySelector(`input[id$="-${key}"]`)?.getAttribute("aria-invalid") === "true"; };
     assert.deepEqual([await leave("price", "0"), await leave("quantity", "0"), await leave("price", "12.5"), await leave("quantity", "1000"), await leave("discount", "12500.01"), await leave("discount", "12500")], [true, true, false, false, true, false]);

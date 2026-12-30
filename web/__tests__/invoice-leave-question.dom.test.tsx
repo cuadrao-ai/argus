@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue, PanelGuard } from "@/components/business-app/BusinessWorkspace";
+import { invoicePiecesBack } from "./fixtures/invoice-pieces";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 import { translate } from "./support/i18n-instance";
 
 // A typed payment, correction or delivery is never dropped without the one leave question.
 
 await keepOwnListSearch();
+invoicePiecesBack("payments", "corrections", "delivery", "schedules");
 let cleanup = async () => {};
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz?view=invoicing&invoicePreview=seeded" }); (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 afterEach(async () => { await cleanup(); cleanup = async () => {}; (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
@@ -45,7 +47,8 @@ async function mount(width: number) {
     openInvoice: (name: string) => press(phone
       ? [...document.querySelectorAll<HTMLButtonElement>('[class*="phoneList"] > button')].find(node => node.textContent?.includes(name))
       : [...document.querySelectorAll("tbody tr")].find(node => node.textContent?.includes(name))?.querySelector<HTMLButtonElement>("button"), name),
-    title: () => document.querySelector('[data-testid="side-drawer"] h2, [role="dialog"] h2')?.textContent ?? null,
+    /** The number of the open invoice, or the title of the form over it. */
+    title: () => { const title = document.querySelector('[data-testid="side-drawer"] h2, [role="dialog"] h2'); return (title?.querySelector(".sr-only") ?? title)?.textContent?.trim() ?? null; },
     close: () => press([...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Cerrar"]')].filter(node => node.querySelector("svg")).at(-1), "Cerrar"),
     systemBack: () => act(async () => { window.history.back(); await new Promise(resolve => setTimeout(resolve, 20)); }),
     question: () => document.querySelector('[role="alertdialog"] h2')?.textContent ?? null,
