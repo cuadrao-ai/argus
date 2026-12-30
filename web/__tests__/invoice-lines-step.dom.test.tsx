@@ -77,6 +77,30 @@ test.each([["letters", "abc", MISSING], ["zero", "0", "Escribe un monto mayor qu
   assert.deepEqual([page.heading(), notes("price"), focusIn()], ["Detalles", [says], "price"]);
 });
 
+test("a description that a send has no room for says so when the person leaves it, and keeps every letter", async () => {
+  const page = await creating(), long = "x".repeat(limits.line.description_sent + 1);
+  await page.writeLine({ description: "" });
+  await page.act(async () => { input("description")?.focus(); input("description")?.blur(); });
+  await page.fill(LINE_INPUT("description"), long);
+  assert.deepEqual(notes("description"), [""], "an empty field says nothing when the person leaves it, and a field is quiet while the person types");
+  await page.act(async () => { input("description")?.focus(); input("description")?.blur(); });
+  assert.deepEqual([notes("description"), input("description")?.value.length], [["Usa 80 caracteres o menos."], long.length]);
+  await page.click("Siguiente");
+  assert.equal(page.heading(), "Detalles");
+  await page.fill(LINE_INPUT("description"), long.slice(1));
+  assert.deepEqual(notes("description"), [""]);
+  await page.click("Siguiente");
+  assert.equal(page.heading(), "Condiciones");
+});
+
+test("a rate from before that no invoice has says so under the ITBIS, and a rate of the buttons goes on", async () => {
+  const page = await editing([item(1, { tax: "10" })]);
+  await page.click("Siguiente");
+  assert.deepEqual([page.heading(), chip()?.getAttribute("aria-expanded"), noteOf(itbis())], ["Detalles", "true", "Usa 0, 16 o 18%."]);
+  await page.click("18%"); await page.click("Siguiente");
+  assert.equal(page.heading(), "Condiciones");
+});
+
 test("the price gets its cents when the person leaves it", async () => {
   const page = await creating();
   await page.writeLine({ price: "2500" });

@@ -5,7 +5,7 @@ import { businessDay } from "@/lib/business-day";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { recordsCurrencySchema, type RecordsCurrency } from "@/lib/business-reports-api";
 import { emailAddressValid } from "@/lib/email-address";
-import { customerErrors, customerPath } from "./customer-validation";
+import { customerErrors, customerPath, letters, tooLong } from "./customer-validation";
 
 export type InvoiceCurrency = RecordsCurrency;
 /** The id of a customer that is only in its invoice: Clientes has no copy. */
@@ -47,13 +47,15 @@ const quantityFits = (quantity: number | null): quantity is number => quantity !
 const timesPrice = (quantity: number, price: number) => Number((BigInt(quantity) * BigInt(price) + BigInt(50)) / BigInt(100));
 
 const RATES = lines.itbis_rates.map(String);
+/** The rates that a send takes: the ones of the buttons, and the 0% of an old draft. */
+const SENT_RATES = [...RATES, "0"];
 /** What the ITBIS buttons of a line offer, in their order. A new line starts with the first. */
 export const TAX_CHOICES: readonly string[] = [...RATES, "exempt"];
 /** The ITBIS of a line: a rate, or `exempt`. «0» is only in old drafts. Null when it holds none that an invoice can have. */
 export function taxChoice({ tax, taxTreatment }: Pick<InvoiceItem, "tax" | "taxTreatment">): string | null {
   const rate = hundredths(tax);
   if (taxTreatment === "exempt") return rate === 0 ? "exempt" : null;
-  return taxTreatment === "taxable" ? [...RATES, "0"].find(known => hundredths(known) === rate) ?? null : null;
+  return taxTreatment === "taxable" ? SENT_RATES.find(known => hundredths(known) === rate) ?? null : null;
 }
 export const withTax = (choice: string): Pick<InvoiceItem, "tax" | "taxTreatment"> => choice === "exempt" ? { tax: "0", taxTreatment: "exempt" } : { tax: choice, taxTreatment: "taxable" };
 export type LineKind = NonNullable<InvoiceItem["classification"]>;
@@ -67,19 +69,25 @@ export const linePath = (id: string, field: string) => `items.${id}.${field}`;
 export const lineField = (path: string): [id: string, field: string] | null => { const [, id, field] = /^items\.(.+)\.([a-z_]+)$/.exec(path) ?? []; return field ? [id, field] : null; };
 /** What a person fills in a line, in the order of the screen. */
 export const LINE_FIELDS = ["description", "quantity", "price", "classification", "tax_treatment", "discount"] as const;
-type LineField = typeof LINE_FIELDS[number];
-/** What is missing or wrong in a line, with the server's own reasons. `invoice-line-cases.json` is the table that both run for its numbers. */
+/** A reason about the rate has the name `tax`. The ITBIS of the screen shows it. */
+type LineField = typeof LINE_FIELDS[number] | "tax";
+/** What is missing or wrong in a line, with the server's own reasons. `invoice-ready-cases.json` is the table that both run. */
 export function lineErrors(item: InvoiceItem): Partial<Record<LineField, string>> {
   const errors: Partial<Record<LineField, string>> = {};
-  const quantity = hundredths(item.quantity), price = hundredths(item.price), discount = hundredths(item.discount?.trim() || "0");
-  if (!item.description.trim()) errors.description = "required";
+  const quantity = hundredths(item.quantity), price = hundredths(item.price), rate = hundredths(item.tax), discount = hundredths(item.discount?.trim() || "0");
+  const description = tooLong(item.description, limits.line.description_sent) ?? (item.description.trim() ? null : "required");
+  if (description) errors.description = description;
   if (!quantityFits(quantity)) errors.quantity = quantity === null ? "decimal" : "quantity";
   if (!item.price.trim()) errors.price = "required";
   else if (!price) errors.price = price === 0 ? "zero" : "decimal";
   if (!item.classification) errors.classification = "required";
-  if (taxChoice(item) === null) errors.tax_treatment = "required";
+  if (rate === null) errors.tax = "decimal";
+  else if (!SENT_RATES.some(known => hundredths(known) === rate)) errors.tax = "unsupported_tax_rate";
+  if (!item.taxTreatment) errors.tax_treatment = "required";
+  else if (rate && !errors.tax && item.taxTreatment === "exempt") errors.tax_treatment = "exempt_requires_zero";
   if (discount === null) errors.discount = "decimal";
-  else if (quantityFits(quantity) && price && discount > timesPrice(quantity, price)) errors.discount = "amount";
+  // The server compares a discount only on a line whose other numbers are right.
+  else if (quantityFits(quantity) && price && rate !== null && rate <= 10000 && discount > timesPrice(quantity, price)) errors.discount = "amount";
   return errors;
 }
 export function invoiceLineAmounts(item: InvoiceItem) {
@@ -126,16 +134,24 @@ export function validIsoDate(value: string) {
 export function validDraft(invoice: InvoicePreview) {
   return Object.keys(invoiceDraftErrors(invoice)).length === 0;
 }
-/** What is missing or wrong in step 3, with the server's own names and reasons. Only a credit has a due date to answer. */
-export function termsErrors({ issuedOn, dueOn, fiscalInput: { payment_type, income_type, tax_inclusion } }: Pick<InvoicePreview, "issuedOn" | "dueOn" | "fiscalInput">): Record<string, string> {
-  const errors: Record<string, string> = {};
+/** The texts of the printed note, by the server's rule. Terms that fit their own field of a send are not one of them. */
+function printedTexts({ notes, terms, instructions }: Pick<InvoicePreview, "notes" | "terms" | "instructions">): [field: string, text: string][] {
+  const texts = { notes, terms: letters(terms) > limits.invoice.payment_term_sent ? terms : "", instructions };
+  return Object.entries(texts).filter(([, text]) => text);
+}
+/** What is missing or wrong in step 3, with the server's own names and reasons. Only a credit has a due date to answer. `invoice-ready-cases.json` is the table that both run. */
+export function termsErrors(invoice: Pick<InvoicePreview, "issuedOn" | "dueOn" | "fiscalInput" | "notes" | "terms" | "instructions">): Record<string, string> {
+  const { issuedOn, dueOn, fiscalInput: { payment_type, income_type, tax_inclusion } } = invoice, errors: Record<string, string> = {};
   if (!payment_type) errors.payment_type = "required";
   else if (payment_type === "free") errors.payment_type = "unsupported_payment_type";
   if (payment_type === "credit" && !validIsoDate(dueOn)) errors.due_on = "date";
-  else if (payment_type === "credit" && dueOn < issuedOn) errors.due_on = "due_date";
+  else if (payment_type === "credit" && validIsoDate(issuedOn) && dueOn < issuedOn) errors.due_on = "due_date";
   if (tax_inclusion !== "excluded") errors.tax_inclusion = tax_inclusion ? "excluded_required" : "required";
   if (!validIsoDate(issuedOn)) errors.issued_on = "date";
   if (!income_type) errors.income_type = "required";
+  // The texts print together, with a blank line between them, and all of them answer for the room.
+  const printed = printedTexts(invoice), room = limits.invoice.printed_note_sent;
+  if (letters(printed.map(([, text]) => text).join("\n\n")) > room) for (const [field] of printed) errors[field] = `provider_combined_max_${room}`;
   return errors;
 }
 /** What is missing or wrong in an invoice, by the name that the server gives to each field. */

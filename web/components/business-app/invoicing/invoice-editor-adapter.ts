@@ -3,6 +3,7 @@ import { businessDay } from "@/lib/business-day";
 import { ONLY_IN_INVOICE, newLine, type InvoiceItem, type InvoicePreview, type LineKind } from "./invoice-preview-model";
 import type { BusinessCustomer } from "./customer-preview-model";
 import { formatCustomerTaxId } from "./customer-validation";
+import { dueDate } from "./invoice-due-date";
 
 /** A customer on the screen: a saved one, or one that has no id yet. */
 export type CustomerRecord = Pick<SavedCustomer, "data" | "archived"> & Partial<Pick<SavedCustomer, "created_at" | "updated_at">> & { id: string | null };
@@ -12,7 +13,7 @@ export function customerForEditor(customer: CustomerRecord): BusinessCustomer {
 export function invoiceForEditor(data: InvoiceDraft, id: string): InvoicePreview {
   return {
     id, reference: "", customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? ONLY_IN_INVOICE : ""), name: data.customer_input.name, email: data.customer_input.email, phone: data.customer_input.phone, taxId: formatCustomerTaxId(data.customer_input.tax_id), address: data.customer_input.address },
-    documentType: data.document_type, currency: data.currency, issuedOn: data.issued_on, dueOn: data.due_on,
+    documentType: data.document_type, currency: data.currency, issuedOn: data.issued_on, dueOn: dueDate({ issuedOn: data.issued_on, fiscalInput: data }, data.due_on),
     items: data.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount, classification: item.classification, taxTreatment: item.tax_treatment, unit: item.unit })), terms: data.terms, notes: data.notes, instructions: data.instructions,
     emailDraft: { ...data.delivery, cc: data.delivery.cc.join(", ") }, fiscalInput: { payment_type: data.payment_type, income_type: data.income_type, tax_inclusion: data.tax_inclusion },
     fiscal: { status: "not_submitted" }, issuance: "draft", delivery: "not_sent", payments: [], corrections: [],
@@ -38,6 +39,5 @@ export function linkedDraftFromEditor(draft: InvoicePreview, base: InvoiceDraft,
 }
 /** `kind`: the last answer to «¿Es un producto o un servicio?». */
 export function newInvoiceDraft(kind: LineKind | null = null): InvoiceDraft {
-  const today = businessDay();
-  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: today, due_on: today, items: [lineForServer(newLine(crypto.randomUUID(), kind))], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded" };
+  return { customer_id: null, customer_input: { name: "", email: "", tax_id: "", address: "", phone: "", notes: "" }, currency: "DOP", document_type: "E32", issued_on: businessDay(), due_on: "", items: [lineForServer(newLine(crypto.randomUUID(), kind))], terms: "", instructions: "", notes: "", delivery: { to: "", cc: [], message: "" }, payment_type: "cash", income_type: 1, tax_inclusion: "excluded" };
 }

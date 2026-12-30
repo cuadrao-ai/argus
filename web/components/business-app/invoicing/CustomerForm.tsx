@@ -22,7 +22,8 @@ export default function CustomerForm({ id, initial: saved, nameRef, onSave, onDi
   // A value nobody touched goes back as it came: the server keeps an older one that today's rule would refuse.
   const valueOf = (key: CustomerField) => draft[key] === initial[key] ? saved[key] : draft[key].trim();
   const fields = useCustomerFields({
-    values: draft, initial, checkPhone: connection?.checkPhone,
+    // The name that a customer already has is checked only when somebody changes it.
+    values: draft, initial, must: initial.name ? [] : ["name"], checkPhone: connection?.checkPhone,
     onChange: (key, value) => setDraft(current => ({ ...current, [key]: value })),
     reported: key => {
       const field = serverField(key), code = connection?.fieldErrors[field];

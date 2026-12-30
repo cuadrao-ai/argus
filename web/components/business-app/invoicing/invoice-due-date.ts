@@ -14,8 +14,8 @@ const daysAfter = (issuedOn: string, days: number) => shiftDay(issuedOn || busin
 export function dueAnswer({ issuedOn, dueOn, fiscalInput }: Dates): Due {
   return fiscalInput.payment_type === "credit" ? DUE_DAYS.find(days => daysAfter(issuedOn, days) === dueOn) ?? dueOn : FIRST_DUE;
 }
-/** The due date of an invoice. The server wants one on every invoice, and one that is paid at once is due on its own date. */
+/** The due date of an invoice. Only a credit has one. */
 export function dueDate({ issuedOn, fiscalInput }: Omit<Dates, "dueOn">, answer: Due): string {
-  if (fiscalInput.payment_type !== "credit") return issuedOn;
+  if (fiscalInput.payment_type !== "credit") return "";
   return typeof answer === "number" ? daysAfter(issuedOn, answer) : answer;
 }

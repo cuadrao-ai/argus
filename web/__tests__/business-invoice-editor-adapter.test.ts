@@ -14,6 +14,13 @@ test("save/reload preserves draft decimal text, complete inputs and unknown fisc
   expect(editor.payments).toEqual([]); expect(editor.delivery).toBe("not_sent");
 });
 
+test("only a credit has a due date: a new invoice holds none, and the one that an older draft kept is not read", () => {
+  const old = { ...readyInvoice(), payment_type: "cash" as const, issued_on: "2026-12-25", due_on: "2026-12-10" };
+  expect(newInvoiceDraft().due_on).toBe("");
+  expect([invoiceForEditor(old, invoiceId).dueOn, invoiceForEditor({ ...old, payment_type: "credit" }, invoiceId).dueOn]).toEqual(["", "2026-12-10"]);
+  expect(draftFromEditor(invoiceForEditor(old, invoiceId), old, []).due_on).toBe("");
+});
+
 test("a new invoice starts with the last answer to «¿Es un producto o un servicio?», and asks when there is none", () => {
   const [line] = newInvoiceDraft("goods").items;
   expect([line.classification, line.tax, line.tax_treatment, line.quantity, line.unit]).toEqual(["goods", "18", "taxable", "1", undefined]);

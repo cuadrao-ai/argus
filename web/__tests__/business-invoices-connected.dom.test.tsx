@@ -218,17 +218,19 @@ test("terminal directory failure offers retry without an endless loading state o
   try { assert.ok(document.querySelector('[role="alert"]')); assert.ok(!document.body.textContent?.includes("You do not have access")); assert.equal(page.calls.length, 0); assert.ok(page.button("Retry")); }
   finally { await page.close(); }
 });
-test("connected customers accept backend name/address limits and visibly reject tax33 before sending", async () => {
+test("connected customers type up to the saved limits, and a new name, address or number that an invoice cannot send stops before sending", async () => {
   const page = await mount();
   try {
     await page.click("Customers"); await page.click("Add customer");
-    assert.equal(document.querySelector<HTMLInputElement>("#customer-name")?.maxLength, 200); assert.equal(document.querySelector<HTMLInputElement>("#customer-address")?.maxLength, 500); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.maxLength, 32);
+    const field = (key: string) => document.querySelector<HTMLInputElement>(`#customer-${key}`), wrong = () => ["name", "address", "taxId"].map(key => field(key)?.getAttribute("aria-invalid"));
+    assert.deepEqual(["name", "address", "taxId"].map(key => field(key)?.maxLength), [200, 500, 32]);
     await page.fill("#customer-name", "N".repeat(180)); await page.fill("#customer-address", "A".repeat(400)); await page.fill("#customer-taxId", "3".repeat(33)); await page.click("Save customer");
-    assert.equal(page.calls.filter(call => call.method === "POST").length, 0); assert.equal(document.querySelector<HTMLInputElement>("#customer-taxId")?.getAttribute("aria-invalid"), "true");
-    await page.fill("#customer-taxId", ""); await page.click("Save customer");
+    assert.equal(page.calls.filter(call => call.method === "POST").length, 0); assert.deepEqual(wrong(), ["true", "true", "true"]);
+    assert.deepEqual([field("name")?.value.length, field("address")?.value.length], [180, 400], "nothing cuts what the person typed");
+    await page.fill("#customer-name", "N".repeat(150)); await page.fill("#customer-address", "A".repeat(100)); await page.fill("#customer-taxId", ""); await page.click("Save customer");
     const writes = page.calls.filter(call => call.method === "POST" && call.path.endsWith("/customers")); assert.equal(writes.length, 1);
-    const body = writes[0].body as { data: { name: string; address: string } }; assert.equal(body.data.name, "N".repeat(180)); assert.equal(body.data.address, "A".repeat(400));
-    await page.reopen(); await page.click("Customers"); await page.openCustomer("N".repeat(180)); assert.ok(document.querySelector('[data-testid="customer-dossier"]')?.textContent?.includes("A".repeat(400)));
+    const body = writes[0].body as { data: { name: string; address: string } }; assert.equal(body.data.name, "N".repeat(150)); assert.equal(body.data.address, "A".repeat(100));
+    await page.reopen(); await page.click("Customers"); await page.openCustomer("N".repeat(150)); assert.ok(document.querySelector('[data-testid="customer-dossier"]')?.textContent?.includes("A".repeat(100)));
   } finally { await page.close(); }
 });
 test("a new connected draft does not display the internal English new reference", async () => {
