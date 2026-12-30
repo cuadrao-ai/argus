@@ -11,6 +11,7 @@ from pydantic import Field, model_validator
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.contracts.invoice_issuance import (
+    IncomeKind,
     InvoiceAttempt,
     InvoiceIssuance,
     PrintTaxBucket,
@@ -107,7 +108,7 @@ class InvoiceDraft(Contract):
     notes: str = Field(default="", max_length=_INVOICE["notes"])
     delivery: DeliveryPreparation = DeliveryPreparation()
     payment_type: Literal["cash", "credit", "free"] | None = None
-    income_type: Literal[1, 2, 3, 4, 5, 6] | None = None
+    income_type: IncomeKind | None = None
     tax_inclusion: Literal["excluded", "included"] | None = None
 
     @model_validator(mode="after")

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import editCases from "@cuadrao/shared/invoice-edit-cases.json";
+import incomeTypes from "@cuadrao/shared/invoice-income-types.json";
 import limits from "@cuadrao/shared/invoice-text-limits.json";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { observeBrowserAuth } from "@/lib/browser-auth-generation";
@@ -20,6 +21,16 @@ test("incomplete save sends the exact submitted fields with one idempotency key 
   expect(new Headers(calls[0].options?.headers).get("X-Business-Grant")).toBe(invoiceScope.grantId);
   expect(JSON.parse(String(calls[0].options?.body))).toEqual({ data, expected_version: null });
   expect(result.data.customer_input.name).toBe(data.customer_input.name); expect(result.data.customer_id).toBeNull(); expect(calls[0].options?.credentials).toBe("omit");
+});
+test("the app sends a draft with the lengths that only the server measures", () => {
+  const draft = readyInvoice(), long = "1".repeat(500);
+  const typed = { ...draft, issued_on: long, due_on: long, items: [{ ...draft.items[0], id: long, quantity: long, price: long, tax: long, discount: long }], delivery: { ...draft.delivery, cc: Array.from({ length: 50 }, () => "copia@example.test") } };
+  expect(invoiceDraftSchema.safeParse(typed).success).toBe(true);
+});
+test("a draft takes the types of income of the file that the server reads, and no other", () => {
+  const takes = (income_type: number) => invoiceDraftSchema.safeParse({ ...readyInvoice(), income_type }).success;
+  expect(incomeTypes.codes.filter(takes)).toEqual(incomeTypes.codes);
+  expect([Math.min(...incomeTypes.codes) - 1, Math.max(...incomeTypes.codes) + 1].filter(takes)).toEqual([]);
 });
 test("server money stays decimal text and payment/delivery remain explicitly unknown and unsent", () => {
   const record = { ...savedInvoice(), amounts: { subtotal: "9007199254740993.01", discount: "0.00", tax: "0.00", total: "9007199254740993.01" } };

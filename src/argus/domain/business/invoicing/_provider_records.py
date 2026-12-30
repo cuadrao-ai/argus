@@ -125,8 +125,6 @@ def emission_hint(raw: bytes) -> EmissionHint | None:
 
 
 def _named_document(raw: bytes) -> EmissionHint | None:
-    if len(raw) > 32768:
-        raise FiscalProviderError("invalid_callback")
     data = read_json(raw)
     if data == {"message": "Test message"}:
         return None
