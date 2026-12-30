@@ -7,7 +7,7 @@ import { refusalOf, type Refusal } from "./invoice-words";
 import { systemClock, type Clock } from "./use-invoice-reads";
 
 /** How long Emitir shows before a tap on it counts, so a tap meant for the button that was in its place sends nothing. A press on it before that starts the wait again, so someone who keeps clicking there sends nothing. The click of such a press never counts, however late the person lets go. */
-const SHOWN_MS = 600;
+export const SHOWN_MS = 600;
 /** After a tap with no answer the server can still be recording the send, so the screen reads this much later. */
 const UNANSWERED_MS = 3000;
 

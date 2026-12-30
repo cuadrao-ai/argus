@@ -20,8 +20,10 @@ import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import styles from "./lists.module.css";
 
 /** The tabs with their words. The server owns which invoices «Por resolver» holds. */
-const TABS = { all: "business.invoicing.all", to_resolve: "business.reception_preview.attention", draft: "business.invoicing.draft", issued: "business.invoicing.issued" } as const;
+export const TABS = { all: "business.invoicing.all", to_resolve: "business.reception_preview.attention", draft: "business.invoicing.draft", issued: "business.invoicing.issued" } as const;
 type InvoiceTab = keyof typeof TABS;
+/** «Por resolver» shows only while it holds an invoice, or while it is the tab that is open. */
+export const shownTabs = (open: string, held: (tab: InvoiceTab) => number): InvoiceTab[] => (Object.keys(TABS) as InvoiceTab[]).filter(tab => tab !== "to_resolve" || tab === open || held(tab) > 0);
 export type InvoiceListQuery = InvoiceQuery & { stage: InvoiceTab };
 
 type Props = {
@@ -53,7 +55,7 @@ export default function InvoicesView({ page, counted, pending, query, onQuery, p
   const { isBelowTablet: phone } = useResponsiveLayout();
   const id = useId();
   const held = (tab: InvoiceTab) => page?.stage_counts[tab] ?? 0;
-  const tabs = (Object.keys(TABS) as InvoiceTab[]).filter(tab => tab !== "to_resolve" || tab === query.stage || held(tab) > 0);
+  const tabs = shownTabs(query.stage, held);
   const resolving = tabs.includes("to_resolve"), wasResolving = useRef(resolving);
   useEffect(() => {
     // The tab that left had the focus.
