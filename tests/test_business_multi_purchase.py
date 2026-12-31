@@ -1,24 +1,42 @@
 """A read with several purchases, or one it cannot settle, still becomes one
 draft a person can finish: shared facts known, the amount left open, and
-every read purchase kept on the draft as evidence. Never a refusal."""
+every read purchase kept on the draft as evidence. Never a refusal. A read
+with no total keeps every other fact it read."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from argus.domain.business.actions import mutations, sources
+from argus.domain.business.actions import dossier, listos, mutations, sources
 from argus.domain.business.authority import ActionError
-from argus.domain.business.contracts.facts import BusinessResolution
+from argus.domain.business.bandeja_group import listo_gaps
+from argus.domain.business.contracts.checks import DgiiQr
+from argus.domain.business.contracts.facts import (
+    BusinessFacts,
+    BusinessResolution,
+    Known,
+    Unknown,
+)
+from argus.domain.business.fact_blockers import blockers
+from argus.domain.business.review_flags import review_flags
+from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from argus.domain.ingestion.documents.extractor import batch_from_result
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractionBatch,
     ExtractionResult,
 )
+from argus.llm.local_reader_fixtures import purchase
 
+from tests.business.test_venta import _draft
+from tests.dgii_qr_support import URL
+from tests.tax_id_support import business_rnc
 from tests.test_business_attachment_preparation import checked  # noqa: F401
 
 
@@ -263,7 +281,9 @@ def test_an_unreadable_read_is_still_refused_to_the_document_layer(
         _prepared(checked, monkeypatch, batch)
 
 
-def _projected(draft: DocumentDraft, **result: object) -> ExtractionBatch:
+def _projected(
+    draft: DocumentDraft, *, qr: DgiiQr | None = None, **result: object
+) -> ExtractionBatch:
     """The real projection of one synthetic read."""
 
     observations = result.get("observations")
@@ -273,12 +293,13 @@ def _projected(draft: DocumentDraft, **result: object) -> ExtractionBatch:
         ]
     return batch_from_result(
         ExtractionResult.model_validate(
-            dict(complete=True, readable=True, pages_read=[1], **result)
+            {"complete": True, "readable": True, "pages_read": [1], **result}
         ),
         draft.sha256,
         draft.connection_id,
         draft.created_at,
         1,
+        dgii_qr=qr,
     )
 
 
@@ -459,3 +480,172 @@ def test_the_observation_reader_skips_what_the_projection_skips(
         (1, Decimal("245")),
         (2, Decimal("95")),
     ]
+
+
+OWN, SUPPLIER, CLIENT = business_rnc(), business_rnc(), business_rnc()
+DAY, TOTAL = "2026-10-11", "3072.00"
+#: One receipt of each kind of document, as it prints its two parties.
+DOCUMENTS = {
+    "purchase": dict(merchant="Ferretería La Esquina", rnc=SUPPLIER, ecf="E310000000011"),
+    "sale": dict(
+        merchant="El Negocio", rnc=OWN, ecf="E310000000012",
+        buyer_name="Cliente Norte", buyer_rnc=CLIENT,
+    ),
+    "credit note": dict(merchant="Ferretería La Esquina", rnc=SUPPLIER, ecf="E340000000013"),
+}
+#: What a receipt prints besides its total.
+PRINTED = {
+    "nothing else": {},
+    "item lines": dict(items=[dict(id="1", total="1850.00"), dict(id="2", total="1073.73")]),
+    "amounts and mixed lines": dict(
+        subtotal="2500.00", discount="100.00", itbis="432.00", service="240.00",
+        items=[
+            dict(id="1", kind="good", total="1500.00"),
+            dict(id="2", kind="service", total="1000.00"),
+        ],
+    ),
+}
+
+
+def _read(
+    printed: dict,
+    total: str | None,
+    source_id: UUID,
+    *,
+    before: BusinessFacts | None = None,
+    qr: DgiiQr | None = None,
+) -> tuple[ExtractionBatch, mutations.AttachmentProjection]:
+    """One receipt as the reader returns it and the record it becomes: with its
+    total and the purchase row at that total, or with neither."""
+
+    draft = _draft()
+    receipt = {
+        "occurred_on": DAY, "payment_form": "01", "currency": None, **printed, "total": total,
+    }
+    batch = _projected(
+        draft,
+        qr=qr,
+        complete=total is not None,
+        observations=[purchase(receipt)] if total else [],
+        receipt=receipt,
+    )
+    event = mutations.new_candidate(str(uuid4()), draft.created_at)
+    return batch, mutations.project_read(
+        event, before, source_id, batch, draft, read_tax_id=lambda: OWN
+    )
+
+
+def _gaps(read: mutations.AttachmentProjection) -> tuple[str, ...]:
+    """What keeps the record of this read out of Listos."""
+
+    resolution = BusinessResolution(
+        document_type=read.document_type, facts=read.facts,
+        read_purchases=read.purchases, read_total=read.total,
+    )
+    event = replace(
+        mutations.new_candidate(str(uuid4()), _draft().created_at),
+        resolution={"business": resolution.model_dump(mode="json")},
+    )
+    return listo_gaps(
+        listos._standing(
+            event, resolution, blocked=blockers(read.facts, ()),
+            flags=review_flags(read.facts), read="finished", repeated=None,
+            uploaded=None, business_tax_id=OWN,
+        )
+    )
+
+
+def _suggested(
+    monkeypatch: pytest.MonkeyPatch, batch: ExtractionBatch, read: mutations.AttachmentProjection
+) -> dict:
+    """The answers the dossier suggests for this record from its stored read."""
+
+    stored = (uuid4(), batch.model_dump(mode="json"))
+    monkeypatch.setattr(dossier, "newest_read", lambda *args, **kwargs: stored)
+    monkeypatch.setattr(dossier, "last_choices", lambda *args: {})
+    linked = dossier.review_sources(
+        SimpleNamespace(), uuid4(), "open", read.facts, None, read.document_type
+    )
+    return linked.suggestions.model_dump(exclude_none=True)
+
+
+@pytest.mark.parametrize("document", DOCUMENTS)
+@pytest.mark.parametrize(
+    "printed,currency",
+    [
+        ("nothing else", None),
+        ("item lines", None),
+        ("amounts and mixed lines", None),
+        ("nothing else", "DOP"),
+    ],
+)
+def test_a_read_with_no_total_keeps_every_other_fact_it_read(
+    monkeypatch: pytest.MonkeyPatch, document: str, printed: str, currency: str | None
+) -> None:
+    """A read that names its currency and prices a line or an amount is not
+    in the table: ``priced_amounts`` books that amount for review."""
+
+    source_id = uuid4()
+    receipt = {**DOCUMENTS[document], **PRINTED[printed], "currency": currency}
+    (clear, with_total), (damaged, without) = (
+        _read(receipt, total, source_id) for total in (TOTAL, None)
+    )
+
+    assert without.facts.amount.state == "unknown"
+    assert without.facts.model_dump(exclude={"amount"}) == with_total.facts.model_dump(
+        exclude={"amount"}
+    )
+    assert replace(without, facts=with_total.facts) == with_total
+    assert set(_gaps(without)) == {*_gaps(with_total), "missing_amount"}
+    suggested = _suggested(monkeypatch, damaged, without)
+    assert suggested == _suggested(monkeypatch, clear, with_total)
+    assert {answer["source"] for answer in suggested.values()} == {"receipt"}
+
+
+def test_purchases_the_read_cannot_price_still_share_nothing() -> None:
+    """Several purchases keep only what they share, with a receipt beside them too."""
+
+    draft = _draft()
+    batch = _projected(
+        draft,
+        observations=[
+            _row("1,500.00", "Colmado", "2026-10-11"),
+            _row("2,300.00", "Farmacia", "2026-10-12"),
+        ],
+        receipt={**DOCUMENTS["purchase"], "occurred_on": DAY},
+    )
+    assert mutations.read_refusal(batch) is None
+    read = mutations.project_read(
+        mutations.new_candidate(str(uuid4()), draft.created_at), None, uuid4(),
+        batch, draft, read_tax_id=lambda: OWN,
+    )
+    assert (read.facts.occurred_on.state, read.facts.kind.state) == ("unknown", "unknown")
+
+
+@pytest.mark.parametrize("total", [TOTAL, None])
+def test_a_read_never_replaces_the_date_a_person_gave(total: str | None) -> None:
+    typed = BusinessFacts(
+        occurred_on=Known(value=date.fromisoformat(DAY), origin="member_set", source_ids=(uuid4(),))
+    )
+    left_blank = BusinessFacts(occurred_on=Unknown(origin="member_set", source_ids=(uuid4(),)))
+
+    for held in (typed, left_blank):
+        _, read = _read(DOCUMENTS["purchase"], total, uuid4(), before=held)
+        assert read.facts.occurred_on == held.occurred_on
+
+    another_day = typed.occurred_on.model_copy(update={"value": date(2026, 10, 12)})
+    with pytest.raises(ActionError, match="receipt_requires_review"):
+        _read(
+            DOCUMENTS["purchase"], total, uuid4(),
+            before=typed.model_copy(update={"occurred_on": another_day}),
+        )
+
+
+@pytest.mark.parametrize("total", [TOTAL, None])
+def test_the_qr_date_replaces_the_date_the_reader_read(total: str | None) -> None:
+    stated = date(2026, 10, 9)
+    qr = parse_dgii_url(URL).model_copy(
+        update={"encf": DOCUMENTS["purchase"]["ecf"], "rnc_emisor": SUPPLIER, "fecha_emision": stated}
+    )
+    _, read = _read(DOCUMENTS["purchase"], total, uuid4(), qr=qr)
+    assert (read.facts.occurred_on.value, read.facts.occurred_on.origin) == (stated, "qr_decoded")
