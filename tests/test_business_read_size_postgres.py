@@ -254,13 +254,14 @@ RECORDED_AT = "100"
 #: The calls over their limit, each with the wire bytes it is sent at
 #: ``RECORDED_AT`` receipts.
 OVER_LIMIT = {
-    "GET /business/overview": 911_191,
-    "POST /business/reports/export/preview": 601_591,
-    "GET /business/workspace": 19_607,
-    "GET /business/setup": 47_941,
-    "GET /business/search": 251_302,
-    "POST /business/drafts/{id}/approve": 489_765,
-    "PATCH /business/fiscal-profile, first RNC": 49_952,
+    # The accepted-heavy seed reads money rows and closed arrivals as well as open reviews.
+    "GET /business/overview": 348_294,
+    # Search reads the shown receipts' review standings and approved 606 facts.
+    "GET /business/search": 122_219,
+    # The write and its complete dossier plus the open-receipt counts exceed the small seed.
+    "POST /business/drafts/{id}/approve": 435_820,
+    # A first RNC rechecks the identity of every open draft.
+    "PATCH /business/fiscal-profile, first RNC": 21_074,
 }
 #: How far over its recorded bytes a named call may be sent. Two runs of one
 #: tree differ by less.

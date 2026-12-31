@@ -60,8 +60,8 @@ def _heads_read() -> Iterator[list[ReceiptHeads]]:
     taken: list[ReceiptHeads] = []
     loaded = BusinessService.open_receipts
 
-    def recorded(self, scope):  # noqa: ANN001, ANN202
-        receipts, rows = loaded(self, scope)
+    def recorded(self, scope, **kwargs):  # noqa: ANN001, ANN202
+        receipts, rows = loaded(self, scope, **kwargs)
         taken.append(rows.heads)
         return receipts, rows
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, TypedDict
 
 from argus.domain.business.bandeja_group import Attention, bandeja_label
@@ -345,13 +345,25 @@ def live_upload(source: str, status: str) -> bool:
 
 @dataclass(frozen=True)
 class ReceiptHead:
-    """A receipt its one linked draft closed, as the heads read holds it. No
+    """A receipt one linked draft owns, as the heads read holds it. No
     row of its upload, its read or its draft's event was read."""
 
     upload_id: str
     draft: ListedDocument
     #: The upload is the second part of its receipt.
     receipt_part: bool
+    #: The stored upload arrival when the reader asks for a day or latest arrival.
+    saved_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class ReceiptDateHead:
+    """The month-close day of a receipt one unambiguous bridge draft owns."""
+
+    receipt: ReceiptHead
+    day: date | None
+    currency: str | None
+    read_day: str | None
 
 
 @dataclass(frozen=True)
@@ -368,9 +380,11 @@ class ReceiptHeads:
     seen: Mapping[str, str | None]
     #: The drafts of ``closed`` that no upload of ``whole`` links.
     unread: tuple[str, ...]
+    #: Unambiguous open receipts read by date for the month close or preview.
+    dates: tuple[ReceiptDateHead, ...] = ()
 
     @classmethod
-    def of(cls, rows: Iterable[Mapping[str, Any]]) -> ReceiptHeads:
+    def of(cls, rows: Iterable[Mapping[str, Any]], *, dates: bool = False) -> ReceiptHeads:
         """From the heads read: one row for each draft an upload links, or
         one with no draft."""
 
@@ -380,31 +394,48 @@ class ReceiptHeads:
         supporting = frozenset(
             upload for upload, found in linked.items() if found[0]["supporting"]
         )
-        closed = {
+        single = {
             upload: head
             for upload, found in linked.items()
-            if upload not in supporting and (head := _closed_head(found)) is not None
+            if upload not in supporting
+            and (dates or draft_status(found[0]["state"]) in CLOSED)
+            and (head := _single_head(found)) is not None
+        }
+        closed = {
+            upload: head for upload, head in single.items()
+            if draft_status(head.draft.state) in CLOSED
+        }
+        by_date = {
+            upload: ReceiptDateHead(
+                head,
+                date.fromisoformat(day) if (day := linked[upload][0]["draft_day"]) is not None else None,
+                linked[upload][0]["draft_currency"], linked[upload][0]["read_day"],
+            )
+            for upload, head in single.items() if dates and upload not in closed
         }
         whole = tuple(
-            upload for upload in linked if upload not in closed and upload not in supporting
+            upload for upload in linked
+            if upload not in closed and upload not in by_date and upload not in supporting
         )
         held = {row["draft_id"] for upload in whole for row in linked[upload]}
+        unread = {head.draft.id for head in closed.values()} | {
+            head.receipt.draft.id for head in by_date.values()
+        }
         return cls(
             tuple(closed.values()),
             whole,
             supporting,
             {upload: found[0]["completion_cursor"] for upload, found in linked.items()},
-            tuple(sorted({head.draft.id for head in closed.values()} - held)),
+            tuple(sorted(unread - held)),
+            tuple(by_date.values()),
         )
 
 
-def _closed_head(linked: Sequence[Mapping[str, Any]]) -> ReceiptHead | None:
-    """The head of an upload its one linked draft closed. None when a rule
-    could read more of it than a head holds: it is not a live receipt with a
-    stored draft, it does not link one closed draft and no other, that draft
-    is not a listed event, or a legacy review reads it, as the event a file
-    observed or a possible duplicate an event names. Its rows are read whole
-    then."""
+def _single_head(linked: Sequence[Mapping[str, Any]]) -> ReceiptHead | None:
+    """One listed bridge draft owns a live receipt. Read whole if a rule
+    needs more than the head holds: there is no stored receipt, more than
+    one linked draft, an unlisted event, or a legacy review as the event
+    a file observed or a possible duplicate an event names."""
 
     if len(linked) != 1:
         return None
@@ -412,7 +443,6 @@ def _closed_head(linked: Sequence[Mapping[str, Any]]) -> ReceiptHead | None:
     if (
         not row["saved"]
         or not live_upload(row["source"], row["status"])
-        or draft_status(row["state"]) not in CLOSED
         or not row["listed"]
         or row["observed"]
         or row["named"]
@@ -424,6 +454,7 @@ def _closed_head(linked: Sequence[Mapping[str, Any]]) -> ReceiptHead | None:
             row["draft_id"], row["state"], row["created_at"], row["deleted"], row["facts"]
         ),
         bool(row["receipt_part"]),
+        row.get("saved_at"),
     )
 
 

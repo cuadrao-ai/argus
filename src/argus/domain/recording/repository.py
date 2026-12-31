@@ -104,6 +104,8 @@ class FinancialAccountRepository(Protocol):
         scope: OwnerScope,
     ) -> CreateResult: ...
 
+    def list_account_facts(self, *, user_id: str, scope: OwnerScope) -> list[AccountFacts]: ...
+
     def list_accounts(
         self, *, user_id: str, scope: OwnerScope
     ) -> list[StoredAccount]: ...
@@ -214,6 +216,11 @@ class InMemoryFinancialAccountRepository:
             if item.account.user_id == user_id
             and holds(scope, self._spaces.get(item.account.id))
         ]
+
+    def list_account_facts(self, *, user_id: str, scope: OwnerScope) -> list[AccountFacts]:
+        with self._lock:
+            return sorted((item.account for item in self.held(user_id, scope)),
+                          key=lambda account: (account.created_at, account.id))
 
     def list_accounts(self, *, user_id: str, scope: OwnerScope) -> list[StoredAccount]:
         with self._lock:

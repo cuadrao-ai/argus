@@ -147,6 +147,10 @@ class ConnectionRepository(Protocol):
         """Every connection in ``scope``, or only those named by ``ids``."""
         ...
 
+    def has_live_source(
+        self, *, user_id: str, scope: OwnerScope, source: SourceKind, exclude_ids: Sequence[str]
+    ) -> bool: ...
+
     def find_live(
         self, *, source: SourceKind, external_ref: str
     ) -> list[SourceConnection]: ...
@@ -300,6 +304,16 @@ class InMemoryConnectionRepository:
             if r.user_id == user_id and r.scope == scope and (ids is None or r.id in ids)
         ]
         return sorted(rows, key=lambda r: (r.created_at, r.id))
+
+    def has_live_source(
+        self, *, user_id: str, scope: OwnerScope, source: SourceKind, exclude_ids: Sequence[str]
+    ) -> bool:
+        excluded = set(exclude_ids)
+        return any(
+            r.user_id == user_id and r.scope == scope and r.source == source
+            and r.status in LIVE and r.id not in excluded
+            for r in self._rows.values()
+        )
 
     def find_live(
         self, *, source: SourceKind, external_ref: str

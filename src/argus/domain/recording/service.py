@@ -21,6 +21,7 @@ from argus.domain.recording.accounts import (
     OPTIONAL_ASSET_TYPES,
     UNSET,
     AccountEdit,
+    AccountFacts,
     normalize_nickname,
     plan_account_edit,
     validate_share,
@@ -130,6 +131,9 @@ class FinancialAccountService:
             scope=scope,
             **({"connection": connection} if connection is not None else {}),
         )
+
+    def list_account_facts(self, *, user_id: str, scope: OwnerScope) -> list[AccountFacts]:
+        return self._repository.list_account_facts(user_id=user_id, scope=scope)
 
     def list_accounts(
         self,

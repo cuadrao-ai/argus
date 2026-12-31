@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from copy import copy
 from dataclasses import dataclass, replace
+from datetime import date, datetime
 from types import SimpleNamespace
-from typing import Annotated, TypeVar
+from typing import Annotated, Literal, TypeVar
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -51,7 +52,10 @@ from argus.domain.business.contracts.facts import (
     BusinessAccountFunding,
     BusinessResolution,
     Known,
+    fiscal_number_field,
+    include_606_for,
     personal_mark_admits,
+    personal_share,
 )
 from argus.domain.business.people import named_deletion, people
 from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
@@ -63,6 +67,7 @@ from argus.domain.business.receipts import (
     record_title,
 )
 from argus.domain.business.record_origin import (
+    DraftArrival,
     OriginUpload,
     UploadIntake,
     draft_arrivals,
@@ -450,7 +455,8 @@ def linked_drafts(
     tx,  # noqa: ANN001
     connection_ids: list[str],
     intake: UploadIntake | None = None,
-    events: Mapping[str, ImportEvent] | None = None,
+    events: dict[str, ImportEvent] | None = None,
+    *, names: bool = True,
 ) -> dict[str, list[dict]]:
     """The bridge drafts each receipt is linked to, one query for all of them.
     A row's ``attention`` is its duplicate warning while nobody settled it.
@@ -479,8 +485,8 @@ def linked_drafts(
         "select distinct s.connection_id,l.receipt_part," + document_columns +
         " exists(select 1 from public.business_draft_sources p where p.draft_id=e.id and p.receipt_part) as joined,"
         " e.id," + ("" if events is not None else f" {_EVENT_COLUMNS_SQL},") +
-        " o.connection_id as duplicate_receipt_id,"
-        + MARKER_COLUMNS
+        " o.connection_id as duplicate_receipt_id"
+        + ("," + MARKER_COLUMNS if names else "")
         + " from public.business_sources s"
         " join public.business_draft_sources l on l.source_id=s.id and l.space_id=s.space_id"
         " join public.financial_import_events e on e.id=l.draft_id and e.owner_space_id=l.space_id"
@@ -491,7 +497,7 @@ def linked_drafts(
         f"   and s2.connection_id is not null and {own_source_sql('s2')}"
         "   order by l2.receipt_part,s2.received_at,s2.id limit 1"
         " ) o on true"
-        + MARKER_JOIN
+        + (MARKER_JOIN if names else "")
         + " where s.space_id=%s and s.connection_id = any(%s) and e.user_id=%s"
         " and e.resolution ? 'business' order by e.id",
         (
@@ -514,7 +520,7 @@ def linked_drafts(
         tx, events_among(tx, RECEIPT_EVENT_STATES, pending_ids, events)
     ) if pending_ids else {}
     found: dict[str, list[dict]] = {}
-    markers = marker_people(tx, rows)
+    markers = marker_people(tx, rows) if names else {}
     arrivals = draft_arrivals(tx, list({row["id"] for row in rows}), intake)
     for row in rows:
         row["arrival"] = arrivals.get(row["id"])
@@ -530,11 +536,19 @@ def linked_drafts(
     return found
 
 
-def _take_events(tx, rows: list[dict], events: Mapping[str, ImportEvent]) -> None:
+def _take_events(tx, rows: list[dict], events: dict[str, ImportEvent]) -> None:
     """Give each linked row its event's columns from ``events``. A linked
     event they lack is read here."""
 
     missing = sorted({str(row["id"]) for row in rows} - events.keys())
+    # A selected receipt read may not have its bridge event yet. Give the
+    # standing and duplicate readers that very event, not another copy.
+    if missing:
+        events.update((event.id, event) for event in tx.imports.events_of(
+            RECEIPT_EVENT_STATES, missing, [],
+        ))
+        missing = sorted(set(missing) - events.keys())
+    # History excluded from the listed event read may still overlay a link.
     read = {
         str(row["id"]): row
         for row in tx.rows(
@@ -556,12 +570,13 @@ def overlaid(
     tx,  # noqa: ANN001
     views: list[dict],
     intake: UploadIntake | None = None,
-    events: Mapping[str, ImportEvent] | None = None,
+    events: dict[str, ImportEvent] | None = None,
+    *, names: bool = True,
 ) -> tuple[list[dict], dict[str, list[dict]]]:
     """Each receipt view under the bridge drafts it is linked to, and those
     drafts by receipt. ``events`` as ``linked_drafts`` takes them."""
 
-    drafts = linked_drafts(tx, [view["id"] for view in views], intake, events)
+    drafts = linked_drafts(tx, [view["id"] for view in views], intake, events, names=names)
     output = []
     for view in views:
         linked = drafts.get(view["id"], [])
@@ -595,6 +610,13 @@ def overlaid(
 
 def _without_legacy_owner(view: dict) -> dict:
     return {**view, "draft_id": None} if "draft_id" in view else view
+
+
+def _draft_date_currency(day: date | None, currency: str | None) -> dict[str, str | None]:
+    return {
+        "occurred_on": day.isoformat() if day is not None else None,
+        "currency": currency,
+    }
 
 
 def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
@@ -665,9 +687,7 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
         "enterable": False,
         "expense_id": str(row["activity_id"]) if row["activity_id"] else None,
         "amount": value(facts.amount),
-        "currency": value(facts.currency),
-        "occurred_on": (value(facts.occurred_on) or None)
-        and value(facts.occurred_on).isoformat(),
+        **_draft_date_currency(facts.occurred_on.value, facts.currency.value),
         "category_id": value(facts.category_id),
         "account_id": str(funding.account_id)
         if isinstance(funding, BusinessAccountFunding)
@@ -721,6 +741,7 @@ def bridged(
     summaries: list[dict],
     intake: UploadIntake | None = None,
     rows: ReceiptRows | None = None,
+    *, counts_only: bool = False,
 ) -> list[dict]:
     """Every receipt view the API returns passes here: with the hosted bridge,
     a linked draft owns the receipt's state. ``rows``: the stored rows of
@@ -730,9 +751,10 @@ def bridged(
 
     if not summaries:
         return summaries
-    views = _named_deletions(
-        context, project(context, summaries, intake=intake, rows=rows)
-    )
+    views = project(context, summaries, intake=intake, rows=rows, counts_only=counts_only)
+    if counts_only:
+        return views
+    views = _named_deletions(context, views)
     can_delete = "approve" in (
         context.record_context.capabilities if context.record_context else ()
     )
@@ -785,14 +807,15 @@ def _receipt_views(
     list_only: bool = False,
     rows: ReceiptRows | None = None,
     intake: UploadIntake | None = None,
+    counts_only: bool = False,
 ) -> list[dict]:
     if not receipts:
         return []
     with one_read(context.service.imports.store):
         items = bridged(
             context,
-            *_origin_views(context, receipts, detail=detail, intake=intake),
-            rows=rows,
+            *_origin_views(context, receipts, detail=detail, senders=not counts_only, intake=intake),
+            rows=rows, counts_only=counts_only,
         )
     return _kept(items, list_only=list_only)
 
@@ -809,7 +832,20 @@ def _kept(items: list[dict], *, list_only: bool) -> list[dict]:
     ]
 
 
-def _closed_views(heads: Iterable[ReceiptHead], intake: UploadIntake) -> list[dict]:
+def _head_received_at(
+    head: ReceiptHead, intake: UploadIntake, arrivals: Mapping[UUID, DraftArrival]
+) -> datetime:
+    arrival = arrivals.get(UUID(head.draft.id))
+    if arrival is not None:
+        return arrival.received_at
+    assert head.saved_at is not None
+    return intake.arrival(head.upload_id, head.saved_at)
+
+
+def _closed_views(
+    heads: Iterable[ReceiptHead], intake: UploadIntake,
+    arrivals: Mapping[UUID, DraftArrival] | None = None,
+) -> list[dict]:
     """Each closed receipt that was read by its head alone, as ``counts``
     reads a receipt. Its status, deleted mark, activity and group come from
     the owners that give them to the row of a receipt read whole."""
@@ -827,6 +863,8 @@ def _closed_views(heads: Iterable[ReceiptHead], intake: UploadIntake) -> list[di
             "deleted": deletion(head.draft.state, {"deleted": head.draft.deleted}),
             "_secondary_part": head.receipt_part,
         }
+        if arrivals is not None:
+            view["received_at"] = _head_received_at(head, intake, arrivals)
         view["activity"] = project_activity(view, completion=None, seen=None).wire()
         view["bandeja_group"] = group_of(view, None)
         views.append(view)
@@ -886,10 +924,11 @@ def search_receipt_facts(
     ids = uploads | linked_receipt_ids
     if not ids:
         return {}, {}
-    receipts = context.service.receipts(context.scope, sorted(ids))
-    views = _receipt_views(
-        context, [receipt for receipt in receipts if receipt.id in uploads]
-    )
+    with one_read(context.service.imports.store):
+        receipts, rows = context.service.stored_receipts(context.scope, sorted(ids))
+        views = _receipt_views(
+            context, [receipt for receipt in receipts if receipt.id in uploads], rows=rows
+        )
     return {view["id"]: view for view in views if view["id"] in document_ids}, {
         receipt.id: receipt.draft.media_type
         for receipt in receipts
@@ -909,17 +948,19 @@ def _summaries(
     rows: ReceiptRows | None,
     view: str,
     intake: UploadIntake | None = None,
+    *, counts_only: bool = False,
 ) -> list[dict]:
     from argus.domain.business.receipts import CLOSED
 
-    items = _receipt_views(context, receipts, list_only=True, rows=rows, intake=intake)
+    items = _receipt_views(context, receipts, list_only=True, rows=rows, intake=intake, counts_only=counts_only)
     if view == "inbox":
         items = [item for item in items if item["status"] not in CLOSED]
     return sorted(items, key=lambda row: row["received_at"], reverse=True)
 
 
 def summaries_and(
-    context: BusinessContext, also: Callable[[], Also], *, whole: bool = True
+    context: BusinessContext, also: Callable[[], Also], *, whole: bool = True,
+    closed_arrivals: bool = False, counts_only: bool = False,
 ) -> tuple[list[dict], list[dict], Also]:
     """Every receipt's summary, the closed receipts that have none, and what
     ``also`` reads of the same Business in the one read transaction the
@@ -931,13 +972,18 @@ def summaries_and(
     service = context.service
     with one_read(service.imports.store) as tx:
         receipts, rows = (
-            service.stored_receipts if whole else service.open_receipts
-        )(context.scope)
+            service.stored_receipts(context.scope) if whole else
+            service.open_receipts(context.scope, arrivals=closed_arrivals)
+        )
         closed = rows.heads.closed if rows is not None and rows.heads is not None else ()
         intake = UploadIntake.stored(tx) if closed else None
+        arrivals = (
+            draft_arrivals(tx, [UUID(key) for key in {head.draft.id for head in closed}], intake)
+            if closed and closed_arrivals else None
+        )
         return (
-            _summaries(context, receipts, rows, "all", intake),
-            _closed_views(closed, intake) if intake is not None else [],
+            _summaries(context, receipts, rows, "all", intake, counts_only=counts_only),
+            _closed_views(closed, intake, arrivals) if intake is not None else [],
             also(),
         )
 
@@ -955,7 +1001,7 @@ def _listed_summaries(
         return views
     with reading(store.authority, store.context) as tx:
         return [
-            row for row in overlaid(tx, views, intake, rows.events if rows else None)[0]
+            row for row in overlaid(tx, views, intake, rows.events if rows else None, names=False)[0]
             if not row.get("_secondary_part") and not row.get("_converted_parent")
         ]
 
@@ -971,13 +1017,36 @@ def summaries_and_read_dates(
 
     from argus.domain.business.receipts import read_date
 
-    with one_read(context.service.imports.store):
-        # The month close counts only what the Bandeja still lists.
-        receipts, rows = context.service.open_receipts(context.scope)
+    with one_read(context.service.imports.store) as tx:
+        # The month close counts only what the Bandeja still lists. A single
+        # bridge draft with no legacy review has all of that receipt's day
+        # in its head. Ambiguous and legacy receipts keep the full overlay.
+        receipts, rows = context.service.open_receipts(context.scope, dates=True)
         dates = {
             receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
         }
-        return then(_listed_summaries(context, receipts, rows), dates)
+        views = _listed_summaries(context, receipts, rows)
+        heads = rows.heads.dates if rows is not None and rows.heads is not None else ()
+        if heads:
+            intake = UploadIntake.stored(tx)
+            arrivals = draft_arrivals(
+                tx, [UUID(key) for key in {head.receipt.draft.id for head in heads}], intake
+            )
+            for head in heads:
+                receipt = head.receipt
+                if receipt.receipt_part:
+                    continue
+                email = intake.emails.get(receipt.upload_id)
+                views.append({
+                    "id": receipt.upload_id,
+                    "status": draft_status(receipt.draft.state),
+                    "email_original": bool(email and email[1]),
+                    "received_at": _head_received_at(receipt, intake, arrivals),
+                    **_draft_date_currency(head.day, head.currency),
+                })
+                if head.read_day:
+                    dates[receipt.upload_id] = head.read_day
+        return then(views, dates)
 
 
 def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa: ANN001
@@ -991,7 +1060,8 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
     data = context.service.overview(context.scope, start, end)
     period_rows = data.pop("expenses")
     views, counts, rows = receipts_and(
-        context, lambda: _with_records(context, period_rows)
+        context, lambda: _with_records(context, period_rows, totals_only=True),
+        whole=False, closed_arrivals=True, counts_only=True,
     )
     data["last_received_at"] = max((view["received_at"] for view in views), default=None)
     data["ready_to_review_count"] = counts["ready_to_review_count"]
@@ -1023,35 +1093,57 @@ def receipt_summary(context: BusinessContext, receipt) -> dict:  # noqa: ANN001
 
 
 def linked_records(
-    tx, activity_ids: list[str], *, include_title_source: bool = False  # noqa: ANN001
+    tx, activity_ids: list[str], *, purpose: Literal["full", "title", "totals"] = "full"  # noqa: ANN001
 ) -> dict[str, dict[str, str | bool | None]]:
-    """Activity id to the bridge draft that recorded it and, when the draft is
-    linked to exactly one receipt, that receipt. A draft linked to several
-    receipts or to none names no receipt: the person opens the draft."""
+    """Read the draft that recorded each activity. The full expense row needs
+    its receipt, title and named marks; search needs only the title, and the
+    overview only the marks that place its money in the totals."""
 
     if not activity_ids:
         return {}
     from argus.domain.business.config import business_receipt_documents_enabled
 
-    enabled = business_receipt_documents_enabled()
+    full = purpose == "full"
+    title = purpose != "totals"
+    facts_sql = "e.resolution" if full else (
+        "case when e.resolution->'business' not in ('null'::jsonb,'{}'::jsonb) then "
+        + (
+            "jsonb_build_object('counterparty',e.resolution#>'{business,facts,counterparty,value}')"
+            if purpose == "title" else
+            "jsonb_build_object("
+            "'share',e.resolution#>'{business,facts,business_share,value,kind}',"
+            "'origin',e.resolution#>'{business,facts,business_share,origin}',"
+            "'kind',e.resolution#>'{business,facts,kind,value}',"
+            "'ncf',e.resolution#>'{business,facts,fiscal,ncf,value}',"
+            "'ecf',e.resolution#>'{business,facts,fiscal,ecf,value}',"
+            "'answer',e.resolution#>'{business,facts,fiscal,include_606,value}')"
+        )
+        + " end as facts"
+    )
+    enabled = full and business_receipt_documents_enabled()
     document_columns = " f.child_draft_id is not null as receipt_document," if enabled else ""
     document_join = (
         " left join public.business_receipt_documents f"
         " on f.child_draft_id=e.id and f.space_id=e.owner_space_id" if enabled else ""
     )
-    rows = tx.rows(
-        "select e.activity_id, e.id as draft_id, s.connection_id, e.resolution,"
-        + document_columns + MARKER_COLUMNS
-        + " from public.financial_import_events e"
+    source_join = (
         " left join public.business_draft_sources l on l.draft_id=e.id"
         " and l.space_id=e.owner_space_id"
         " left join public.business_sources s on s.id=l.source_id"
         f" and s.space_id=l.space_id and s.connection_id is not null and {OWN_SOURCE_SQL}"
-        + document_join + MARKER_JOIN
+    ) if full else ""
+    rows = tx.rows(
+        "select e.activity_id, e.id as draft_id,"
+        + (" s.connection_id," if full else " null as connection_id,")
+        + facts_sql
+        + ("," + document_columns + MARKER_COLUMNS if full else "")
+        + " from public.financial_import_events e"
+        + source_join + document_join + (MARKER_JOIN if full else "")
         + " where e.owner_space_id=%s and e.user_id=%s and e.activity_id = any(%s)"
         " and e.resolution ? 'business'"
         # The latest revised draft speaks for its activity, whatever order the rows come in.
-        " order by e.updated_at desc, e.id desc, s.received_at, s.id",
+        " order by e.updated_at desc, e.id desc"
+        + (", s.received_at, s.id" if full else ""),
         (
             tx.context.actor.space_id,
             tx.context.owner_id,
@@ -1061,24 +1153,41 @@ def linked_records(
     drafts: dict[str, set[str]] = {}
     receipts: dict[str, set[str]] = {}
     marks: dict[str, dict] = {}
-    arrivals = draft_arrivals(tx, list({row["draft_id"] for row in rows}))
-    markers = marker_people(tx, rows)
+    arrivals = draft_arrivals(tx, list({row["draft_id"] for row in rows})) if title else {}
+    markers = marker_people(tx, rows) if full else {}
     for row in rows:
         activity = str(row["activity_id"])
         drafts.setdefault(activity, set()).add(str(row["draft_id"]))
         if row["connection_id"] and not row.get("receipt_document"):
             receipts.setdefault(activity, set()).add(str(row["connection_id"]))
-        typed = (row.get("resolution") or {}).get("business")
-        if typed and activity not in marks:
-            facts = BusinessResolution.model_validate(typed).facts
-            arrival = arrivals.get(row["draft_id"])
-            title = record_title(facts.counterparty.value, arrival.filename if arrival else None)
-            marks[activity] = {
-                **record_marks(facts, row, markers),
-                "merchant": title["title"],
-            }
-            if include_title_source:
-                marks[activity]["title_is_file_name"] = title["title_is_file_name"]
+        if activity not in marks:
+            if full:
+                typed = (row.get("resolution") or {}).get("business")
+                if not typed:
+                    continue
+                facts = BusinessResolution.model_validate(typed).facts
+                marks[activity] = record_marks(facts, row, markers)
+                counterparty = facts.counterparty.value
+            else:
+                stored = row["facts"]
+                if stored is None:
+                    continue
+                if purpose == "title":
+                    marks[activity] = {}
+                    counterparty = stored["counterparty"]
+                else:
+                    personal = personal_share(stored["share"], stored["origin"])
+                    fiscal = fiscal_number_field(ncf=stored["ncf"], ecf=stored["ecf"])
+                    marks[activity] = {
+                        "personal": personal, "fiscal_value": fiscal,
+                        "include_606": include_606_for(personal, fiscal, stored["kind"], stored["answer"]),
+                    }
+            if title:
+                arrival = arrivals.get(row["draft_id"])
+                named = record_title(counterparty, arrival.filename if arrival else None)
+                marks[activity]["merchant"] = named["title"]
+                if purpose == "title":
+                    marks[activity]["title_is_file_name"] = named["title_is_file_name"]
     return {
         activity: {
             "draft_id": ids.pop() if len(ids) == 1 else None,
@@ -1091,7 +1200,9 @@ def linked_records(
     }
 
 
-def _with_records(context: BusinessContext, expenses: list[dict]) -> list[dict]:
+def _with_records(
+    context: BusinessContext, expenses: list[dict], *, totals_only: bool = False
+) -> list[dict]:
     """Saved expenses with the draft that recorded them and the receipt it came
     from. The legacy lookup reaches a receipt through import observations,
     which a bridge draft never has, so an expense approved from a draft had
@@ -1101,7 +1212,9 @@ def _with_records(context: BusinessContext, expenses: list[dict]) -> list[dict]:
     if not isinstance(store, GrantImportStore) or not expenses:
         return expenses
     with reading(store.authority, store.context) as tx:
-        found = linked_records(tx, [item["id"] for item in expenses])
+        found = linked_records(
+            tx, [item["id"] for item in expenses], purpose="totals" if totals_only else "full"
+        )
     return [
         {
             **item,
