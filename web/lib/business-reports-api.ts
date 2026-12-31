@@ -230,7 +230,8 @@ export type ExportPreview = z.infer<typeof exportPreviewSchema>;
 export type RecordsExportChoice =
   | { mode: "table"; columns: string[]; currencies: "all" | "current"; format: "xlsx" | "csv" }
   | { mode: "dgii"; format: "xlsx" | "csv" };
-export type RecordsExportFile = { blob: Blob; filename: string };
+/** `inviteCard`: the form of a file after which the server offers the invitation card. Absent means no card. */
+export type RecordsExportFile = { blob: Blob; filename: string; inviteCard?: DgiiFileForm };
 const FILE_TYPES = new Set(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv"]);
 
 export function previewRecordsExport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ExportPreview> {
@@ -242,7 +243,7 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
     // The server names the file; the web saves it under that name.
     const filename = serverFileName(response);
     if (!FILE_TYPES.has(type) || !filename) throw new Error("Invalid Registros export file");
-    return { blob: await response.blob(), filename };
+    return { blob: await response.blob(), filename, inviteCard: dgiiFileFormSchema.parse(response.headers.get("X-Invite-Card")) ?? undefined };
   }, "resource");
 }
 export function listBusinessReportViews(scope: ReportScope, signal?: AbortSignal): Promise<SavedReportView[]> {

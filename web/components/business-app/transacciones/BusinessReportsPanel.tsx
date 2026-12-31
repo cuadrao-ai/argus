@@ -16,6 +16,7 @@ import BusinessAddMenu from "../BusinessAddMenu";
 import { RecordsExportButton } from "./RecordsExportButton";
 import RecordsExportPanel from "./RecordsExportPanel";
 import { useRecordsExportJob } from "./records-export-job";
+import { useExportInviteCard } from "./useExportInviteCard";
 import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { clearRecordsExportRequest, useRecordsExportRequested } from "./records-export-request";
 import { useRecordsPeriodLabel } from "./RecordsDatePreview";
@@ -272,6 +273,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const periodLabel = useRecordsPeriodLabel();
   // The export works on the table's request as it stood when Exportar was pressed.
   const { job: exportJob, panel: exporting } = useRecordsExportJob();
+  const inviteCard = useExportInviteCard();
   const exportRequested = useRecordsExportRequested();
   const exportTransport = transport ?? liveReportingTransport;
   const exportGeneration = exportPreviewGeneration(scope, locale, records.listVersion ?? null);
@@ -436,6 +438,6 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
         <RecordsPagePreview records={rows} preferences={table.preferences} onSortChange={() => undefined} density={table.preferences.density} resetKey={scopeKey} rowRef={rowRef} emptyContent={emptyContent} connected={{ answer: table.answer, onPage: (page) => load({ ...state.request, page }), onPageSize: (page_size) => recipe({ page_size }), onSort: currentFormat ? (sort) => recipe({ sort: recordsSortToReport(sort) }) : undefined }} />
       </RecordGlanceContext.Provider></RecordArrivalsContext.Provider>}
     </section>
-    {exporting && !accessDenied && exporting.scope.userId === userId && exporting.scope.businessId === businessId && exporting.scope.grantId === grantId ? <RecordsExportPanel panel={exporting} generation={exportGeneration} transport={exportTransport} onReviewFiscal={(review) => recipe({ filters: review.request.filters })} onOpenBandeja={chosen?.capabilities.includes("prepare") ? () => openPanel({ kind: "inbox" }, { keepsBack: true }) : undefined} onClose={() => exportJob.close()} /> : null}
+    {exporting && !accessDenied && exporting.scope.userId === userId && exporting.scope.businessId === businessId && exporting.scope.grantId === grantId ? <RecordsExportPanel panel={exporting} generation={exportGeneration} transport={exportTransport} onReviewFiscal={(review) => recipe({ filters: review.request.filters })} onOpenBandeja={chosen?.capabilities.includes("prepare") ? () => openPanel({ kind: "inbox" }, { keepsBack: true }) : undefined} inviteCard={inviteCard} onClose={() => exportJob.close()} /> : null}
   </PullToRefresh>;
 }

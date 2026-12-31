@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { LogoutOptions } from "@/lib/account-deletion-api";
 import type { ApiUser } from "@/lib/argus-api";
 import type { PersonalInvitationSource } from "@/lib/personal-invitations";
-import ProfileMenu from "@/components/sidebar/ProfileMenu";
+import ProfileMenu, { type InvitationOpenRequest } from "@/components/sidebar/ProfileMenu";
 
 export default function BusinessPhoneAccount({
   avatar,
@@ -18,6 +18,7 @@ export default function BusinessPhoneAccount({
   settingsOpenRequest = 0,
   heldFilesRequest = 0,
   invitationSource,
+  invitationOpenRequest,
 }: {
   avatar?: ReactNode;
   onLogout: (options?: LogoutOptions) => void;
@@ -28,6 +29,8 @@ export default function BusinessPhoneAccount({
   settingsOpenRequest?: number;
   heldFilesRequest?: number;
   invitationSource?: PersonalInvitationSource | null;
+  /** A request from the page to open the invitation window. On a phone this menu is the one that holds it. */
+  invitationOpenRequest?: InvitationOpenRequest | null;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -52,6 +55,7 @@ export default function BusinessPhoneAccount({
         onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
         heldFilesRequest={heldFilesRequest}
         invitationSource={invitationSource}
+        invitationOpenRequest={invitationOpenRequest}
         anchorRef={buttonRef}
         placement="header"
       />

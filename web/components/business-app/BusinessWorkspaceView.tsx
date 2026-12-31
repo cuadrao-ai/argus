@@ -172,7 +172,7 @@ export default function BusinessWorkspaceView({ sampleInvitations = false }: { s
             {!mobileShell.isBelowTablet && <div className="pointer-events-auto min-w-0 flex-1">{workspace.headerSearch?.(shellBridge)}</div>}
             <div className="ml-auto flex shrink-0 justify-end pointer-events-auto items-center gap-2">
               {workspace.headerActions(shellBridge)}
-              {layout.businessPhone && <BusinessPhoneAccount avatar={avatar(32)} {...profile} />}
+              {layout.businessPhone && <BusinessPhoneAccount avatar={avatar(32)} {...profile} invitationOpenRequest={invitationOpenRequest} />}
               {!mobileShell.isBelowTablet && <div ref={setProfileSlot} className="relative" />}
             </div>
           </header>

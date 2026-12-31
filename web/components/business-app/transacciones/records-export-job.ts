@@ -8,6 +8,7 @@ import { reportFailure, type ReportFailure, type ReportingTransport } from "@/li
 import { reportRequestSchema, type RecordsExportChoice, type RecordsExportFile, type ReportRequest, type ReportScope } from "@/lib/business-reports-api";
 import { RecordsExportPreviews } from "./records-export-preview";
 import { chooseSavePlace, saveToPlace, type SaveAsPlace } from "@/lib/save-file-as";
+import { withdrawToastQuestions } from "../foundation/toasts";
 
 /** What Exportar was opened on: the table's request as it stood, and how the screen names it. */
 export type ExportPanelRequest = { scope: ReportScope; request: ReportRequest; periodLabel: string; filterCount: number; dgiiForm?: DgiiFileForm | null };
@@ -119,6 +120,8 @@ export class RecordsExportJob {
   /** Call it in the click itself: the browser opens Save As only during the click, before the server builds the file. */
   async start(run: ExportRun) {
     if (this.pending) return;
+    // A question from the last export does not outlive the start of the next one.
+    withdrawToastQuestions();
     const pending = new AbortController();
     this.pending = pending;
     const { signal } = pending;

@@ -1,4 +1,4 @@
-import { apiFetch } from "./argus-api-transport";
+import { apiFetch, apiFetchNoContent } from "./argus-api-transport";
 import type { ApiLanguage } from "./argus-api";
 
 const PATH = "/personal-invitations";
@@ -29,6 +29,11 @@ export function personalInvitationSource(expectedUserId: string): PersonalInvita
       method: "POST", expectedUserId, body: JSON.stringify(request),
     }),
   };
+}
+
+/** The card after a clean export was drawn, or closed for good. The server keeps the count; a failed write shows nothing. */
+export function recordInvitationCard(event: "shown" | "closed", expectedUserId: string): void {
+  void apiFetchNoContent(`${PATH}/card/${event}`, { method: "POST", expectedUserId }).catch(() => undefined);
 }
 
 export const PERSONAL_INVITE_DUPLICATE = "personal_invite_email_duplicate";

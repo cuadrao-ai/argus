@@ -17,11 +17,12 @@ import DgiiRegistryTag from "../DgiiRegistryTag";
 import { primaryButtonClass, quietButtonClass } from "../business-ui";
 import GuideCard from "../foundation/GuideCard";
 import { BUSINESS_VISIT_TOAST_SCOPE } from "../foundation/toast-outcomes";
-import { showToast } from "../foundation/toasts";
+import { showToast, type ToastQuestion } from "../foundation/toasts";
 import { exportFailureText, failureOn, pendingFiscalReview, useRecordsExportJob, type ExportPanelRequest, type ExportReview } from "./records-export-job";
 import { RecordsLoadingBar } from "./RecordsLoadingPreview";
 import { exportPreviewGeneration, exportPreviewKey } from "./records-export-preview";
 import { useTransaccionesWords } from "./transacciones-words";
+import type { ExportInviteCard } from "./useExportInviteCard";
 import styles from "./records-filter-preview.module.css";
 import frameStyles from "./records-export-panel.module.css";
 
@@ -45,10 +46,10 @@ function NoticeAction({ children }: { children: ReactNode }) {
 }
 
 /** The result of a finished export, said once in a toast. */
-function sayExported(t: TFunction, result: "saved" | "downloaded", file: RecordsExportFile) {
-  if (result === "saved") showToast({ kind: "success", text: t("business.transactions.reporting.export.saved") });
+function sayExported(t: TFunction, result: "saved" | "downloaded", file: RecordsExportFile, turnsInto?: ToastQuestion) {
+  if (result === "saved") showToast({ kind: "success", text: t("business.transactions.reporting.export.saved"), turnsInto });
   // The same bytes again, never a second request.
-  else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) } });
+  else showToast({ kind: "success", text: t("business.transactions.reporting.export.done"), scope: BUSINESS_VISIT_TOAST_SCOPE, action: { label: t("business.transactions.reporting.export.download_again"), run: () => saveBlobDownload(file.blob, file.filename) }, turnsInto });
 }
 
 function fitExportFrame(frame: HTMLElement) {
@@ -102,6 +103,8 @@ export type RecordsExportProps = {
   onReviewFiscal: (review: ExportReview) => void;
   /** Opens the Bandeja. Absent for a person who cannot work there: the count shows with no link. */
   onOpenBandeja?: (panel: ExportPanelRequest) => void;
+  /** Words the question the result notice may turn into. Absent, or no answer for a file, means no question. */
+  inviteCard?: ExportInviteCard;
   onClose: () => void;
 };
 
@@ -109,7 +112,7 @@ export type RecordsExportProps = {
  * Exportar in Registros: the table as the person sees it, or the month's 606
  * lines, as one Excel or CSV file. Every count and notice is the server's.
  */
-export default function RecordsExportPanel({ panel, generation: currentGeneration, transport, onReviewFiscal, onOpenBandeja, onClose }: RecordsExportProps) {
+export default function RecordsExportPanel({ panel, generation: currentGeneration, transport, onReviewFiscal, onOpenBandeja, inviteCard, onClose }: RecordsExportProps) {
   const { request, periodLabel, filterCount } = panel;
   const { t, locale } = useTransaccionesWords();
   const { isBelowDesktop } = useResponsiveLayout();
@@ -162,7 +165,7 @@ export default function RecordsExportPanel({ panel, generation: currentGeneratio
   const download = () => {
     if (!choice || !count || !selection) return;
     const filename = (mode === "dgii" && dgii ? dgii : selection).filenames[format];
-    void job.start({ panel, choice, filename, exportFile: transport.exportFile, onSaved: (result, file) => sayExported(t, result, file) });
+    void job.start({ panel, choice, filename, exportFile: transport.exportFile, onSaved: (result, file) => sayExported(t, result, file, inviteCard?.(file)) });
   };
 
   const toggle = (key: string) => setChosen(columns.includes(key) ? columns.filter((item) => item !== key) : fileColumns.map((column) => column.key).filter((item) => item === key || columns.includes(item)));
