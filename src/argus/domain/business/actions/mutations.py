@@ -825,7 +825,7 @@ def project_read(
         }
     if chosen is not None and (amount := _read_amount(chosen.amount)) is not None:
         facts = _mark_unverified_review(facts, amount)
-    if not ambiguous:
+    if not ambiguous or read.unpriced is not None:
         for name, fact in read_amount_facts(batch.receipt, source_id).items():
             facts[name] = fact.model_dump(mode="json")
             values[name] = fact.value
@@ -1189,14 +1189,20 @@ class _PurchaseRead:
     bill: bool
     booked_from_bill: bool
     ambiguous: bool
+    #: The receipt's date and supplier with no amount, when the read books no
+    #: purchase and is not flagged ambiguous. None otherwise.
+    unpriced: SimpleNamespace | None
 
     @property
     def candidate(self) -> SimpleNamespace:
         """One clean purchase becomes the draft's facts. Several purchases, or
         an ambiguous read, still become one draft: it keeps only what every
         read purchase shares, leaves the amount for a person, and carries each
-        read purchase as evidence, so there is always something to review."""
+        read purchase as evidence, so there is always something to review. A
+        read that books no purchase keeps what its receipt printed."""
 
+        if self.unpriced is not None:
+            return self.unpriced
         return _consensus(self.purchases) if self.ambiguous else self.purchases[0]
 
 
@@ -1219,10 +1225,16 @@ def _purchase_read(batch: ExtractionBatch) -> _PurchaseRead:
         purchases = [_review_purchase(item) for item in priced]
     elif not purchases and (chosen := _total_without_currency(batch)) is not None:
         purchases = [_review_purchase(chosen)]
-    ambiguous = len(purchases) != 1 or any(
-        issue.code == "receipt_purchase_ambiguous" for issue in batch.issues
-    )
-    return _PurchaseRead(purchases, chosen, bill, booked_from_bill, ambiguous)
+    flagged = any(issue.code == "receipt_purchase_ambiguous" for issue in batch.issues)
+    unpriced = None
+    if not purchases and not flagged and batch.receipt is not None:
+        unpriced = _bill_purchase(
+            ReceiptDetails(
+                merchant=batch.receipt.merchant, occurred_on=batch.receipt.occurred_on
+            )
+        )
+    ambiguous = len(purchases) != 1 or flagged
+    return _PurchaseRead(purchases, chosen, bill, booked_from_bill, ambiguous, unpriced)
 
 
 def _booked_rows(batch: ExtractionBatch) -> list:
