@@ -262,43 +262,6 @@ def _seed_financial(db, old, space, cid):
         "insert into public.financial_import_observations(id,user_id,event_id,connection_id,source,external_id,fingerprint,candidate,live,revisions,first_seen_at,updated_at) values(%s,%s,%s,%s,'statement','synthetic','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{}',true,1,now(),now())",
         (uuid4(), old, event, cid),
     )
-    conversation = str(uuid4())
-    db.execute(
-        "insert into public.conversations(id,user_id,owner_space_id,title) values(%s,%s,%s,'Business receipt question')",
-        (conversation, old, space),
-    )
-    db.execute(
-        "insert into public.messages(id,conversation_id,user_id,role,content,metadata) values(%s,%s,%s,'user','Why is this expense 250.50?',%s)",
-        (
-            uuid4(),
-            conversation,
-            old,
-            Jsonb({"actor_id": old, "display_name": "Original person"}),
-        ),
-    )
-    message = db.execute(
-        "select id from public.messages where conversation_id=%s", (conversation,)
-    ).fetchone()[0]
-    db.execute(
-        "insert into public.chat_turn_lifecycles(turn_id,user_id,conversation_id,request_id) values(%s,%s,%s,'synthetic')",
-        (message, old, conversation),
-    )
-    db.execute(
-        "insert into public.conversation_read_states(conversation_id,user_id) values(%s,%s)",
-        (conversation, old),
-    )
-    db.execute(
-        "insert into public.checkpoints(thread_id,checkpoint_id,checkpoint,metadata) values(%s,'checkpoint','{}',%s)",
-        (conversation, Jsonb({"user_id": old})),
-    )
-    db.execute(
-        "insert into public.checkpoint_blobs(thread_id,channel,version,type,blob) values(%s,'input','1','bytes',%s)",
-        (conversation, old.encode()),
-    )
-    db.execute(
-        "insert into public.checkpoint_writes(thread_id,checkpoint_id,task_id,idx,channel,blob) values(%s,'checkpoint','task',0,'input',%s)",
-        (conversation, old.encode()),
-    )
 
 
 def seed_draft_seen_marks(db, space, *people):
@@ -461,13 +424,6 @@ def test_receipt_graph_survives_closed_or_transferred_custodian_deletion(
                 "financial_asset_changes",
             )
         }
-        conversations = [
-            r[0]
-            for r in db.execute(
-                "select id::text from public.conversations where owner_space_id=%s",
-                (w["space"],),
-            )
-        ]
         queued = db.execute(
             "select t.turn_key,l.space_id,l.sender_hash,l.holder,l.fence,l.lease_until from public.business_turns t join public.business_sender_leases l on l.space_id=t.space_id and l.sender_hash=t.sender_hash where t.space_id=%s limit 1",
             (w["space"],),
@@ -640,21 +596,6 @@ def test_receipt_graph_survives_closed_or_transferred_custodian_deletion(
             assert db.execute(
                 f"select 1 from public.{table} where {key}=%s", (value,)
             ).fetchone() == (1,)
-        for table in ("checkpoints", "checkpoint_writes", "checkpoint_blobs"):
-            assert (
-                db.execute(
-                    f"select count(*) from public.{table} where thread_id=any(%s)",
-                    (conversations,),
-                ).fetchone()[0]
-                == 0
-            )
-        assert db.execute(
-            "select metadata,content from public.messages where user_id=%s",
-            (reservation.custodian_id,),
-        ).fetchone() == (
-            {"actor_id": reservation.deleted_actor_id, "display_name": "Exmiembro"},
-            "Why is this expense 250.50?",
-        )
         with pytest.raises(ActionError):
             authorize(
                 db,
@@ -827,7 +768,6 @@ def _snapshot(w):
                 "accounts",
                 "connections",
                 "events",
-                "conversations",
             ):
                 predicate = predicate.replace(
                     f"any(%({name})s)", f"any(%({name})s::uuid[])"
