@@ -1100,9 +1100,9 @@ class AccountDeletionService:
 
     def _settle_late_writes(self, user_id: str, subject: str) -> None:
         """Every RESTRICT key to auth.users, read from the catalog. A write
-        that committed after the data step (a plan edit already in flight) is
-        scrubbed once more by deletion_finish; anything still holding the
-        person keeps the run pending instead of failing the Admin API delete."""
+        that committed after the data step is scrubbed once more by
+        deletion_finish; anything still holding the person keeps the run
+        pending instead of failing the Admin API delete."""
 
         query = "select argus_private.deletion_auth_blockers(%s)"
         try:
