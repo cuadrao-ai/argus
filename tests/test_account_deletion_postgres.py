@@ -43,18 +43,16 @@ class Crash(Exception):
 BANNED: set[str] = set()
 
 
-def gotrue_admin_create(user_id: str, email: str) -> int:
+def gotrue_admin_create(user_id: str, email: str) -> None:
     """What GoTrue's admin create writes, in its order (supabase/auth,
     internal/api/admin.go, adminUserCreate, at ce9a8eee): app_metadata is set
     to {"provider": "email", "providers": ["email"]} and tx.Create(user)
     INSERTs the row with it, so no "placeholder" key yet; then, in the same
     transaction, UpdateAppMetaData merges the caller's app_metadata, Confirm
     sets email_confirmed_at and Ban sets banned_until (BANNED records it
-    too). Returns how often the guest handoff trigger function ran in that
-    transaction."""
+    too)."""
 
     with psycopg.connect(DSN) as c, c.transaction():
-        c.execute("set local track_functions = 'all'")
         c.execute(
             "insert into auth.users(id,email,encrypted_password,is_anonymous,raw_app_meta_data,raw_user_meta_data)"
             " values (%s,%s,%s,false,%s,'{}')",
@@ -77,11 +75,6 @@ def gotrue_admin_create(user_id: str, email: str) -> int:
             "update auth.users set banned_until = now() + %s::interval where id=%s",
             (PLACEHOLDER_BAN.replace("h", " hours"), user_id),
         )
-        calls = c.execute(
-            "select pg_stat_get_xact_function_calls("
-            "'argus_private.bind_guest_signup_handoff'::regproc)"
-        ).fetchone()[0]
-    return int(calls or 0)
 
 
 class SqlAuthAdmin:
@@ -91,14 +84,13 @@ class SqlAuthAdmin:
         self.crash_on_delete = crash_on_delete
         self.after_create = after_create
         self.created: list[str] = []
-        self.handoff_calls: list[int] = []
         self.creates = 0
         self.deleted: list[str] = []
         self.locked: list[str] = []
 
     def create_placeholder(self, *, user_id: str, email: str) -> None:
         assert email.startswith("exmiembro+") and email.endswith("@" + PLACEHOLDER_DOMAIN)
-        self.handoff_calls.append(gotrue_admin_create(user_id, email))
+        gotrue_admin_create(user_id, email)
         BANNED.add(user_id)
         self.creates += 1
         self.created.append(user_id)
@@ -251,7 +243,7 @@ def _ids(conn, sql, person):  # noqa: ANN001
 
 def _side_effect_free(placeholder, email):  # noqa: ANN001
     """Marcus: a placeholder create sends no email, records no signup or
-    analytics event, and makes no profile and no beta admission."""
+    analytics event, and makes no profile."""
     with psycopg.connect(DSN) as c:
         assert set(_rows_holding(c, placeholder)) == {
             "argus_private.account_placeholders",
@@ -351,8 +343,6 @@ def test_deleting_a_sharing_person_preserves_their_shared_records(lane, world): 
     # Marcus (3): one create per shared group, each side-effect free (checked
     # in the hook). No household gets a placeholder.
     assert admin.creates == len(set(admin.created)) == len(groups)
-    # B2: on GoTrue's real create path the guest handoff trigger never ran.
-    assert admin.handoff_calls and set(admin.handoff_calls) == {0}
     assert sorted(admin.deleted) == sorted(
         [a, *[p for p in admin.created if p in admin.deleted[1:]]]
     )
@@ -615,7 +605,6 @@ def test_definers_need_the_deletion_writer(lane, world):  # noqa: F811
     with psycopg.connect(DSN) as conn:
         for sql in (
             "select argus_private.deletion_finish(%s, null)",
-            "select argus_private.deletion_remove_households_and_plans(%s)",
         ):
             with pytest.raises(psycopg.Error, match="deletion"):
                 conn.execute(sql, (world["a"],))

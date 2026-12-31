@@ -30,8 +30,6 @@ Supabase owns:
 - private-alpha access-welcome claims and delivery evidence
 - user profiles
 - preferences
-- stored rows of the retired chat product (conversations, messages), until
-  their drop migration
 - feedback
 - telemetry-ready product state
 
@@ -88,14 +86,6 @@ feedback
 usage_counters
 ```
 
-Retired (#2815), waiting for their drop migration; no route or worker reads or
-writes them:
-```text
-conversations
-messages
-chat_turn_lifecycles
-```
-
 Default-off, registered-only (`ARGUS_FINANCIAL_ACCOUNTS_ENABLED`):
 ```text
 financial_accounts
@@ -104,29 +94,9 @@ financial_record_revisions
 financial_account_idempotency
 ```
 
-Retired Household surface; these tables remain for existing data and account erasure:
-```text
-households
-household_members
-household_invitations
-household_account_grants
-```
-
-Retained rows of the removed beta invites; no route reads or writes them:
-```text
-beta_invitations
-invite_referrals
-invite_sender_refs
-beta_admissions
-argus_private.invite_code_digests
-beta_invite_quota_grants
-```
-
 Default-off, registered-only (`ARGUS_INGESTION_ENABLED`):
 ```text
 financial_source_connections
-financial_source_gmail_senders
-financial_shortcut_device_tokens
 financial_import_events
 financial_import_observations
 financial_import_account_links
@@ -201,10 +171,6 @@ private_alpha_allowlist
    └── argus_private.access_request_mail       # recipient email, cascade on deletion
 argus_private.access_request_notice_days      # anonymous daily count
 profiles
-   ├── conversations
-   │      ├── messages
-   │      └── chat_turn_lifecycles
-   │
    ├── usage_counters
    └── feedback
 ```
@@ -310,82 +276,6 @@ product behavior reads it, and no API path writes it.
   duplicate path without a profile write or a username-dependent public error.
 ---
 
-## 5.1 guest_workspaces
-
-Legacy workspace record for one temporary anonymous identity. No app or API
-creates guest workspaces after #2170. Keep the rows and expiry job until an
-approved database retirement removes them together.
-
-### Fields
-- `user_id`: `uuid` (Primary Key, references `profiles.id`)
-- `conversation_id`: `uuid` (Unique, nullable, references `conversations.id`)
-- `status`: `active`, `claiming`, `claimed`, or `expired`
-- `created_at`: `timestamptz`
-- `expires_at`: `timestamptz`
-- `claimed_by`: `uuid` (Nullable, references `profiles.id`)
-- `claimed_at`: `timestamptz` (Nullable)
-- `updated_at`: `timestamptz`
-
-### Invariants
-- The owner must be a verified anonymous Supabase Auth user when the workspace
-  is created.
-- Exactly one workspace exists per anonymous owner and at most one
-  conversation may bind to it.
-- Expiry uses a fixed seven-day window after creation. Message, simulation, feedback, and
-  conversation activity cannot extend it.
-- Browser roles may read only their own active workspace and cannot mutate
-  expiry, claim, or cleanup state.
-- Cleanup locks `auth.users` and the workspace, re-verifies anonymous identity
-  truth, removes the eligible graph, and deletes the Auth row in the same
-  database transaction. A converted or permanent account is never eligible.
-- Cleanup deletes conversation messages/jobs, guest feedback text, and the
-  checkpoint rows whose `thread_id` matches the guest conversation before the
-  transactional Auth deletion removes the remaining owner-scoped product rows.
-  It also removes safely transferred source identities after a fifteen-minute
-  reconciliation grace and abandoned bootstrap identities after five minutes.
-  Privacy-safe append-only cost and route/security evidence may retain nullable
-  attribution; transcript-bearing state may not.
-
----
-
-## 5.2 guest_workspace_handoffs
-
-Legacy claim records from the former signup and login handoff. The app no longer
-creates or claims them. The stored rows, their database guards, and cleanup
-remain until the separate database retirement.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `secret_hash`: `text` (SHA-256 hex digest; the opaque secret is never stored)
-- `source_user_id`: `uuid` (References the anonymous `profiles.id`)
-- `destination_email_hash`: `text` (SHA-256 of the normalized destination
-  email; required)
-- `destination_user_id`: `uuid` (Nullable until a signup insert trigger or
-  verified login resolves the permanent `auth.users.id`; cleared if that Auth
-  user is deleted)
-- `source_conversation_id`: `uuid` (References the one guest conversation)
-- `pending_action`: `jsonb` (Nullable typed reason, conversation, action id, and
-  decision artifact id when applicable)
-- `handoff_kind`: `existing_account` or `new_account_signup`
-- `status`: `pending`, `consumed`, or `revoked`
-- `created_at`: `timestamptz`
-- `expires_at`: `timestamptz` (Exactly ten minutes after creation for an
-  existing-account handoff; the fixed guest workspace expiry for signup)
-- `consumed_at`: `timestamptz` (Nullable)
-
-### Invariants
-- Browser roles cannot read or execute against this table. Only the service
-  role may create or claim a handoff.
-- A pending source workspace has at most one handoff.
-- The retained signup trigger binds a destination only from a proof in Auth
-  metadata. Normal signup does not submit a guest handoff proof.
-- Source anonymous Auth deletion occurs in bounded cleanup only after a
-  fifteen-minute claim-reconciliation grace, and in the same transaction that
-  re-verifies the source owns no transferred product row. Any claim or cleanup
-  failure changes zero owners.
-
----
-
 # 6. private_alpha_allowlist
 
 Server-side access list for private alpha. This table is checked before signup
@@ -484,401 +374,6 @@ nonempty legacy tables.
 
 ---
 
-# 7. conversations
-
-Stores conversation history. The conversation routes were retired in #2001
-and #2701, and their code was deleted in #2815.
-
-**Retired (#2815).** No route reads or writes this table. Business custody
-movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
-Business's stored rows. The table stays in the database until its drop
-migration. The text below records the stored shape and the removed code's
-behavior. It is not a live contract.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `user_id`: `uuid` (References `profiles.id`)
-- `title`: `text`
-- `title_source`: `text` (Default: `'system_default'`)
-- `language`: `text` (Nullable)
-- `pinned`: `boolean` (Default: `false`)
-- `archived`: `boolean` (Default: `false`)
-- `deleted_at`: `timestamptz` (Nullable, for soft delete)
-- `last_message_preview`: `text` (Nullable)
-- `owner_space_id`: `uuid` (Nullable; with `user_id`, references
-  `spaces(id, created_by)` ON DELETE CASCADE)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Enums
-- **title_source**: `system_default`, `ai_generated`, `user_renamed`
-
-### Notes
-- Conversations use **soft delete** behavior.
-- `owner_space_id` null is a Personal (`/chat`) conversation; a Business
-  (`/biz`) conversation stores its space. Every conversation written before
-  Business existed is Personal, with no backfill. The rule lives in
-  `argus.domain.owner_scope`. Recents, History, search, computed answers
-  and delete-all filter by it; reads by conversation id stay owner-scoped.
-- A continued computed answer keeps its source's space; a public receipt fork
-  is Personal. Decisions, evidence decisions, shared receipts and memory never
-  attach to a Business conversation.
-- AI-generated titles should be created once sufficient context is established.
-- `language` can be stored at the thread level for continuity, but the user profile remains the primary source.
-- `last_message_preview` remains a private compatibility/search projection of
-  the immutable message. Reader previews derive from the latest owner-scoped
-  message metadata at read time, in a single bounded batch for the returned
-  page. No new column, per-language copy, backfill, or model call is required.
-  This also repairs existing English-authored artifact previews after a
-  workspace language change. Ordinary user/conversation text stays verbatim;
-  artifact previews contain only kind, symbols and strategy keys and render
-  through the frontend language bundle.
----
-
-# 8. messages
-
-**Retired (#2815).** No route reads or writes this table. Business custody
-movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
-Business's stored rows. The table stays in the database until its drop
-migration. The text below records the stored shape and the removed code's
-behavior. It is not a live contract.
-
-Represents individual messages within a conversation.
-
-### Fields
-- `id`: `uuid` (Primary Key)
-- `conversation_id`: `uuid` (References `conversations.id`)
-- `user_id`: `uuid` (References `profiles.id`)
-- `role`: `text` (e.g., `user`, `assistant`)
-- `content`: `text`
-- `metadata`: `jsonb` (Default: `{}`)
-- `created_at`: `timestamptz`
-
-### Enums
-- **role**: `user`, `assistant`, `system`, `tool`
-
-### Notes
-- Message identity, owner, conversation, role, content, and ordering are
-  immutable in Alpha. Narrow artifact metadata enrichments may update
-  `metadata`, but they must not change message identity or ordering.
-- Every durable message append uses the service-role-only
-  `append_conversation_message` RPC. The function locks the owned conversation
-  row, inserts the message, and updates `last_message_preview` in one
-  transaction. `PUBLIC`, `anon`, and `authenticated` cannot execute the
-  function or mutate `messages` directly.
-- Sanctioned non-turn edits of a pending confirmation card or an editable local
-  tool result use the service-role-only
-  `update_conversation_message_artifact` RPC on the same serialized spine: it
-  locks the owned conversation row and applies only while the caller's read
-  still holds, comparing both the row's `metadata` and the conversation's
-  latest message id (an empty result is the conflict signal, never a silent
-  last-writer win). When the rewritten row is the conversation's latest
-  message it carries `last_message_preview` with it while leaving
-  `updated_at` untouched, so a non-turn change never reorders recents.
-- `metadata.tool_result_cards` owns ordered general tool artifacts. Each card
-  stores call/artifact identity, input revision, declaration card type/version,
-  arguments, typed outcome, presentation and lifecycle state together. A local
-  recompute retains the unknown, treats zero as known, and increments the
-  revision through the same guarded writer. Sibling cards remain unchanged.
-  Tool outcomes do not require a Strategy, Idea, EvidenceArtifact or backtest
-  run. `metadata.tool_jobs` associates each asynchronous job with its call and
-  artifact identity; repeated calls remain independent through completion and
-  reload. The message remains the durable owner after direct edits, rather than
-  writing a competing checkpoint copy.
-- A computed answer is an artifact without a run. Its cards, one per
-  calculation, live in `metadata.tool_result_cards` and its one marker in
-  `metadata.computation`, which the chat turn, the recompute route and the
-  continue route all write from every card in order; nothing else is stored.
-  The marker is `{kind, inputs}` for one calculation and `{calculations: [{kind,
-  inputs}, ...]}` for an answer that weighs options; both read alike. A
-  research or no-search answer that computed its calculations carries the same
-  pair, beside its `research` sidecar when it retrieved, and
-  `metadata.answer_text_template` (`{cards: {<calculation name>: <artifact_id>},
-  text, language}`; one stored as `{artifact_id, text, language}` reads as its
-  one card), the prose with its figure references, which the recompute route
-  re-renders into `content` from the current cards. `metadata.answer_assumptions`
-  (`[{artifact_id, name}]`) names each assumed input that prose never names; the
-  app lists them under the answer, and the recompute route derives the list
-  again. A pending calculation
-  question keeps `{calculations, requested_field, requested_fields, evidence,
-  retrieved}` in its clarification payload until the reply completes it; a
-  payload stored with one `calculation` reads as a list of one. A research
-  answer whose calculations need figures only the reader knows stores the same
-  shape as `metadata.calculation_offer` instead; the typed `calculation_offer`
-  action turns it into that question.
-  `metadata.continued_from` (`{conversation_id, message_id}`) marks a result
-  continued in a new chat; the source message is never changed. Comparing,
-  refreshing and re-running a computed answer store nothing: the stored card
-  stays the durable truth and each read's result comes back beside it.
-- A confirmation card's liveness truth lives on its own row:
-  `metadata.confirmation_card.confirmation_state` (`active`, `consumed`,
-  `cancelled`, `superseded`). Run admission stamps `consumed` through the
-  guarded writer before dispatch; a run that dies without a result restores
-  `active`; a cancelled or superseded card is never restored. Every
-  liveness reader derives from one oracle over this field
-  (`confirmation_card_is_dead`), with a compatibility clause for durable
-  transcripts that predate the stamp and carry consumption only as later
-  result messages. No reader may re-implement the predicate or infer
-  liveness from job tables.
-- Job success is one-way against the card lifecycle: both success writers
-  (the worker's SQL update and the API gateway's PostgREST update) embed a
-  predicate generated beside the card-restore classification in
-  `argus.domain.backtest_job_lifecycle`, so success can only follow a state
-  a worker legitimately holds (queued, running, or a re-claimable failure).
-  A state the card was restored from can never convert into a result; a
-  refused success write leaves the terminal state standing and is logged by
-  its caller. This tightens a spine invariant so it can carry the
-  consumption feature; the unguarded write was correct self-healing before
-  cards were consumed at admission.
-- Recent-window reads use `list_messages(newest_first_window=True)`: the
-  newest N messages of the conversation restored to chronological order.
-  An ascending read with a limit returns the head of the conversation and
-  starves every recent-state reader on long conversations (#433).
-- Conversation message order is deterministic by `(created_at DESC, id DESC)`.
-  Under the conversation lock, a new append receives `created_at` at least one
-  microsecond newer than the current maximum. Metadata-only updates do not
-  change `created_at` or `id`, so they cannot promote an older message into the
-  latest response-option source.
-- A response-option request uses the same RPC as an atomic admission boundary.
-  It matches the owner, conversation, exact latest assistant id, canonical
-  metadata snapshot, option id, and replacement values before inserting the
-  preallocated request id. An exact replay returns the existing request and the
-  source immediately preceding it without inserting a duplicate; a stale or
-  mismatched claim returns no row.
-- `metadata` stores token usage, model identifiers, latency, and tool execution traces.
-- Every terminal assistant message for an ordinary non-backtest chat turn stores
-  immutable `metadata.agent_runtime_turn.turn_id`, `request_id`, `terminal`, and
-  terminal `status`. These values match its `chat_turn_lifecycles` row and make
-  terminal evidence discoverable if the lifecycle CAS does not complete.
-- Assumptions answers persist `metadata.response_intent.kind =
-  artifact_assumptions`, with `facts.artifact_kind`, `facts.asset_class`, and
-  `facts.display_facts`. The confirmation fact projector owns the values for
-  both the card and its answer; zero costs and the separate starting-capital
-  and recurring-contribution roles remain explicit numbers. These are ordinary
-  completed assistant messages even when `content` is empty. Reader language
-  and copy come from the typed facts, without another model call or a stored
-  per-language variant. Existing original prose stays immutable private
-  audit/model context and is never a fallback for a typed assumptions answer.
-  Old confirmation payloads can supply missing facts on read. Older freeform
-  assumptions messages without a typed assumptions discriminator cannot be
-  safely identified and keep ordinary transcript behavior; no prose classifier
-  or destructive historical rewrite is permitted.
-- Original result `content`, card `quick_take`/`breakdown`, and job
-  `result_readout` remain immutable private audit/model context. Public reader
-  projections omit them. New compositions store a closed
-  `result_readout_content` envelope on the run's result card (Quick take) or
-  assistant message metadata (Breakdown), with version, surface, authoring
-  workspace language, and complete accepted text or null on fallback. Job and
-  message read projections derive the Quick take envelope from its run card.
-  Readers may show its text only when their language matches; every other case
-  uses typed facts. This is additive JSON metadata, with no migration, backfill,
-  read-time model call or rewritten historical content. Source and fallback
-  provenance use the existing `result_readout_*` fields. The exact closed
-  transport is documented in API_CONTRACT.md's Message section.
-  A new draft's structured reported language must match the requested workspace
-  language before accepted text is stamped. Its quoted-figure references are
-  checked against one labeled fact sheet and remain internal; they do not
-  widen the persisted/public envelope. Language or reference mismatch stores
-  null text with the existing fallback/failure provenance, never a partial.
-  Existing `result_fact_bank` is a read projection, not a second metrics owner;
-  missing historical transport facts are repaired on read using owner and
-  conversation scoped run identity. Its `figures` (and a public run's
-  `figures`) are derived on read from the persisted two-decimal `metrics`,
-  never stored: one backend rounding, no client rounding, no backfill. No
-  language-specific rows or backfill are needed. Failed evidence lookup yields localized unavailable text, never
-  saved-prose fallback. Python and TypeScript AST guards pin private readers.
-- Message metadata may contain reloadable chat artifacts such as
-  `pending_strategy`, `confirmation_card`, `confirmation_payload`,
-  `result_card`, result identifiers, `chat_action`, `failed_action`,
-  `retry_last_turn`, `recovery`, `clarification`, and the additive
-  `discovery` sidecar (`argus_discovery/v1`: bounded sources, provider-resolved
-  candidates, and unverified names for grounded asset discovery; the Search
-  provider id is excluded by contract). These fields hydrate the
-  transcript, action affordances, and localized degraded-fallback UI; they do
-  not make free-form transcript text the source of truth for strategy state.
-  A typed `clarification.prompt_source` distinguishes exact LLM-authored prose
-  (`llm_generated`) from frontend-localized deterministic fallback
-  (`degraded_fallback`); structured options remain reloadable in both cases.
-  Degraded fallback `content` remains stored only as compatibility transport;
-  it is not projected into later model history or `last_message_preview`, so
-  Recents and conversation search do not expose the fallback language. Exact
-  `llm_generated` prose remains eligible for those continuity surfaces.
-  A confirmation card turn stores empty `content` and a card without
-  `summary`. Its `last_message_preview` holds the card's typed facts as
-  search text (symbols, strategy type, start and end dates), and later model
-  history reads the same facts instead of prose. Rows written before this
-  keep their stored English sentence and preview until the conversation's
-  next message; readers never receive the sentence and model history derives
-  from the stored card instead.
-- User-message `metadata.mentions` may additionally preserve a selected asset
-  or indicator's optional `message_range: { start, end }`. This is a UTF-16
-  display span into immutable `content`, stored only when it exactly matches
-  that mention's `insert_text`. It lets the transcript render the selected
-  occurrence of repeated text after reload. A missing or malformed range falls
-  back to legacy best-effort display matching; it is not resolution provenance,
-  runtime state, or an Omnisearch input, and needs no migration.
-- When a turn follows an artifact-backed setup, the runtime must reconstruct the
-  working draft from canonical artifact state before applying the new user
-  message as a patch. Canonical artifact state comes from, in order of
-  specificity, the structured action payload, active confirmation payload,
-  completed `backtest_runs.config_snapshot`, saved strategy state, or failed
-  action launch payload.
-- Persisted recovery or retry metadata is scoped to the failed turn/action it
-  references. Later turns that create a new draft, active confirmation,
-  completed result, or explicit cancellation should supersede stale retry
-  affordances during hydration.
-- Omnisearch may recall only `role = 'user'` message content. The partial
-  `idx_messages_user_content_norm_trgm` GIN index uses the same checked-in
-  Python 3.10-compatible normalized-content SQL expression as the bounded
-  search reader and `extensions.gin_trgm_ops`. The index adds no function,
-  view, grant, or RLS change; owner, active-conversation, guest-workspace, and
-  exact-token rechecks remain query predicates before ranking and limits.
-- A transcript jump reuses the owner-scoped message page read with
-  `anchor_message_id`. The anchor is resolved inside the requested
-  conversation, and the response remains capped at the requested page limit;
-  it is not a transcript scan or a new durable memory record.
----
-
-## 8.1 chat_turn_lifecycles
-
-**Retired (#2815).** No route reads or writes this table. Business custody
-movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
-Business's stored rows. The table stays in the database until its drop
-migration. The text below records the stored shape and the removed code's
-behavior. It is not a live contract.
-
-Represents one mutable current-state recovery record for each accepted ordinary
-chat turn: any `POST /api/v1/chat/stream` request not admitted as
-`chat.run_backtest`. Run actions use `backtest_jobs` instead. This table is not a
-second job queue, transcript, event ledger, or LangGraph state store. Messages
-remain immutable; message reads project the current lifecycle row into
-`metadata.agent_runtime_turn` without rewriting the message.
-
-### Fields
-- `turn_id`: `uuid` (Primary Key and reference to the accepted user
-  `messages.id`; this is also the `request_message_id`)
-- `user_id`: `uuid` (References `profiles.id` ON DELETE CASCADE)
-- `conversation_id`: `uuid` (References `conversations.id` ON DELETE CASCADE)
-- `assistant_message_id`: `uuid` (Nullable, unique, references `messages.id` ON
-  DELETE SET NULL)
-- `request_id`: `text` (The request correlation id used by responses, logs, and
-  route-receipt metadata)
-- `status`: `text`
-- `reconciled_outcome`: `text` (Nullable)
-- `failure_code`: `text` (Nullable, stable and user-safe)
-- `retryable`: `boolean` (Default: `false`)
-- `accepted_at`: `timestamptz`
-- `running_at`: `timestamptz` (Nullable)
-- `terminal_at`: `timestamptz` (Nullable)
-- `reconciled_at`: `timestamptz` (Nullable)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Enums and constraints
-- **status**: `accepted`, `running`, `completed`, `recoverable_failed`,
-  `abandoned`, `reconciled`.
-- **reconciled_outcome**: `completed` or `recoverable_failed`; required only
-  when `status = reconciled` and null otherwise. No-proof recovery uses
-  `status = abandoned` directly.
-- `turn_id` makes lifecycle creation idempotent for the accepted user message.
-- `assistant_message_id` is unique when present so one terminal assistant
-  message cannot settle two turns.
-- `abandoned` requires `assistant_message_id = null`; by definition no
-  qualifying terminal assistant message settled that turn.
-- Terminal statuses are `completed`, `recoverable_failed`, `abandoned`, and
-  `reconciled`.
-
-### Transition ownership and idempotency
-- The user message and `accepted` row are created in one database-owned
-  transaction after request admission succeeds.
-- One database compare-and-set function locks the lifecycle row and permits only
-  the transitions named in `docs/API_CONTRACT.md` under
-  `contract-chat-turn-lifecycle`.
-- Repeating the same target status, assistant-message link, failure code, and
-  reconciliation outcome returns the current row as a no-op. A different
-  terminal target is rejected.
-- Route receipts correlate through the same `user_id`, `conversation_id`,
-  `request_id`, and message ids; the lifecycle row does not duplicate receipt
-  payloads.
-- Owner-scoped RLS uses `auth.uid() = user_id`, and `authenticated` receives `SELECT` only. `INSERT`, `UPDATE`, and `DELETE` are revoked from `anon` and
-  `authenticated`; lifecycle creation and transitions use the server-side
-  transaction/CAS boundary only. Any database function used for that boundary
-  also revokes execution from `PUBLIC`, `anon`, and `authenticated`. The
-  frontend cannot mutate lifecycle state directly.
-
-### Reconciliation boundary
-- `accepted`/`running` rows become stale after 15 minutes according to database
-  time and `stale_since = COALESCE(running_at, accepted_at)`.
-- The next chat POST and conversation-message read reconcile at most 20 stale
-  rows for that conversation in `stale_since ASC, turn_id ASC` order. Private
-  alpha does not add a background sweeper.
-- Qualifying terminal evidence is an immutable assistant message whose
-  `user_id`, `conversation_id`, `metadata.agent_runtime_turn.turn_id`, and
-  `metadata.agent_runtime_turn.request_id` match the lifecycle row, whose
-  terminal flag is true, and whose terminal status is `completed` or
-  `recoverable_failed`.
-- Candidates use `created_at ASC, outcome_precedence ASC, id ASC`, with failure
-  precedence 0 and completed precedence 1. The first candidate wins and becomes
-  `assistant_message_id`; its status becomes `reconciled_outcome`. No
-  checkpointer state takes part. With no qualifying message, the row becomes `abandoned` with
-  `failure_code = turn_abandoned`.
-- For `abandoned`, the read-time projection belongs to the accepted user message
-  whose `id = turn_id`. It overlays terminal lifecycle, `turn_abandoned`
-  recovery, and typed `retry_last_turn` metadata without changing the immutable
-  message row. The frontend places the presentation-only recovery row directly
-  after that user message; the API does not create or persist an assistant
-message for this projection.
-
----
-
-## 8.2 conversation_read_states
-
-**Retired (#2815).** No route reads or writes this table. Business custody
-movement (`src/argus/domain/business/custody_graph.py`) still moves or clears a
-Business's stored rows. The table stays in the database until its drop
-migration. The text below records the stored shape and the removed code's
-behavior. It is not a live contract.
-
-Stores one durable read boundary and optional manual-unread flag for an owned
-conversation. It is not an event log and does not duplicate lifecycle, job,
-message, or result content.
-
-### Fields
-
-- `user_id`: `uuid` (Part of the primary key; references `profiles.id` with
-  update/delete cascade)
-- `conversation_id`: `uuid` (Part of the primary key)
-- `read_through_occurred_at`: `timestamptz` (Nullable)
-- `read_through_source_kind`: `text` (`chat_turn` or `backtest_job`, nullable)
-- `read_through_source_id`: `uuid` (Nullable)
-- `manual_unread_at`: `timestamptz` (Nullable and independent of read-through)
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-The three read-through fields are either all null or all non-null. Boundaries
-compare as `(occurred_at, source_kind_rank, source_id)`, with `chat_turn = 1`
-and `backtest_job = 2`, and advance monotonically. The primary key is
-`(user_id, conversation_id)`. A composite foreign key to
-`conversations(id, user_id)` uses `ON UPDATE CASCADE` and `ON DELETE CASCADE`,
-so guest claim transfers the state and conversation cleanup removes it in the
-same transaction.
-
-Authenticated owners may select their row through RLS but cannot insert,
-update, or delete it directly. Server-only RPCs own mutation, lock the
-conversation/read/source rows, and revalidate terminal eligibility before
-advancing a cursor. The retired conversation activity routes ranked up to 100
-owned conversations and reconciled up to 20 stale turns per batch. Historical
-messages and read cursors remain stored.
-
-The one-time read-state backfill, `baseline_conversation_activity_read_states`,
-ran when the table was created and marked only the newest eligible terminal
-boundary at or before its cutoff as read. Nothing called it again, and
-`20261110160100_drop_unowned_objects.sql` dropped it (#1890). Activity reads do
-not update conversation, message, job, Run, artifact, or sort timestamps.
-Migration `20261205170327_retire_conversation_activity_reader.sql` drops only `public.read_conversation_activity_sources(uuid, uuid[])`.
-
----
-
 # 9. Retired research, backtest and memory tables (dropped)
 
 Historical. Migration `20261213061937_drop_retired_chat_tables.sql` (#2815)
@@ -898,11 +393,6 @@ Tables, with their indexes, policies, triggers and keys:
   `memory_records`, `memory_provenance`, `memory_prompt_history`,
   `memory_reconciliations`, `memory_provider_projections`,
   `memory_provider_cleanup`.
-
-Triggers on kept tables: `revoke_public_excerpts_on_conversation_purge` and
-`revoke_public_excerpts_on_conversation_soft_delete` on `conversations`,
-`revoke_public_excerpts_on_message_delete` on `messages`, and
-`guard_guest_memory_zero_state` on `guest_workspaces`.
 
 Functions:
 
@@ -933,11 +423,9 @@ Functions:
 
 Other sections of this document that name these functions describe history.
 
-These stay, because account deletion, Business custody or a live trigger still
-reads them: `conversations`, `messages`, `chat_turn_lifecycles`,
-`conversation_read_states`, the `checkpoint*` tables, `argus_memory_vectors`,
-`guest_workspaces`, `guest_workspace_handoffs`, `visitor_usage_counters`,
-`guest_funnel_milestones`. The old access-welcome tables and three functions
+The remaining retired chat, guest, Household, beta invite and personal planning
+stores were dropped in #2815. Their runtime references were removed first.
+The old access-welcome tables and three functions
 are gone; the access-request mail row cascades from the allowlist.
 `argus_search_symbol_casefold(text)` also stays, with no caller left. No client
 role may run it or `set_updated_at()`. `usage_counters_resource_check` still lists
@@ -1164,51 +652,10 @@ Unknown positions remain absent from known subtotals and explicitly counted.
 Archived accounts retain their money in this projection.
 
 
-## 12.1.5 Retained Household and beta invite data
+## 12.1.5 Retired Household and beta invite data
 
-The retired Household routes no longer create or expose memberships, grants,
-invitations or shared plans. Existing Household rows, plan history, command
-receipts, and digest rows remain. Account erasure deletes the person's
-Household and personal-plan rows in one function,
-`argus_private.deletion_remove_households_and_plans` (migration
-`20261214015735_erasure_without_households.sql`), and removes identifying
-invite data. Nobody takes over the person's plans or admin role: a household
-nobody else ever joined is deleted whole, and an active household the person
-ran is closed with no admin. The beta invite routes and code are removed; the
-tables below stay until a later migration drops them.
-
-`argus_private.invite_code_digests` (migration
-`20261003150100_invite_code_digests_private.sql`, #789) holds one row per typed
-code: `digest` (primary key, `v2.<key id>.<HMAC-SHA-256 hex>`, enforced by a
-check), exactly one of
-`household_invitation_id` or `beta_invitation_id` (unique, cascading), `created_at`
-and `rehashed_at` (set when a code found under the previous secret moves to the
-current one for a beta code). The schema is unreachable for anon and authenticated; the table has
-RLS with no policy and no privilege for anon, authenticated or service_role.
-Only the backend database owner reads it. The earlier `code_hash` columns on
-`household_invitations` and `beta_invitations` are dropped.
-
-`beta_invitations` holds beta invites (`kind='beta'`, `max_uses=1`) and founder
-group links (`kind='group_link'`, a `source_label`, a cap in `max_uses`, an
-expiry, `use_count` and `overflow_count`). Creation is idempotent on
-`(created_by, idempotency_key)` with a request hash. `invite_referrals` is the
-who-invited-whom record: one row per beta invitation, existing Household invitation, or one row
-per group-link redemption, with `kind`, `inviter_origin_id` (the row that
-admitted the sender), a random `sender_ref`, and live `sender_user_id` and
-`acceptor_user_id`. Live ids use `ON DELETE SET NULL`; the `invite_sender_refs`
-mapping cascades, so after a deletion the row identifies nobody while counts
-and the chain survive. `beta_admissions` has one row per admitted person
-(`via` beta invitation, group link, household invitation, or an account that
-existed when the migration ran) and cascades with the account.
-`beta_invite_quota_grants` records founder grants above the 10 beta invites.
-All five tables have RLS on, explicit per-command policies (owner-scoped
-select, no client insert, update or delete) and every client privilege revoked.
-Only account erasure still touches them.
-
-All retained Household authorization tables and receipts have RLS enabled.
-Migration `20261209011151_retire_household_member_helper.sql` removed the old
-membership SQL helper and its three read policies. This code retirement does
-not change any database object, privilege or stored row.
+The old Household, beta invite and personal planning tables were dropped in
+#2815. Current personal invitations and Business invitations remain separate.
 
 # 14. usage_counters
 
@@ -1245,101 +692,6 @@ Tracks resource consumption for quotas and limits.
 
 ---
 
-## 14.1 visitor_usage_counters
-
-**Retired (#2815).** No route or worker reads or writes this table. The table
-and its stored rows stay in the database until its drop migration. The text
-below records the stored shape and the removed code's behavior. It is not a
-live contract.
-
-Tracks visitor-scoped and shared provider allowances without inventing a
-profile owner. This is intentionally separate from `usage_counters`, whose
-`user_id` is a foreign key to `profiles.id`. It also holds the guest compute
-anti-abuse ceiling (`guest_compute_turns`, one visitor-keyed row and one
-`session:<guest user id>` row, claimed atomically at turn start) and the
-signed-in compute ceiling (`account_compute_turns`, keyed on
-`user:<account id>`), which are not allowances and were never projected by
-the retired `GET /me/usage`. Signed-in research uses the same `user:<account id>`
-subject on `research_searches`.
-
-### Fields
-- `visitor_key`: `text` (opaque subject; never a raw address). `visitor:`
-  keys are a keyed digest. `user:<account id>` and `session:<guest user id>`
-  store the id as-is.
-- `resource`: `text` (`discovery_searches`, `research_searches`,
-  `guest_compute_turns`, `account_compute_turns`)
-- `period`: `text` (`day`)
-- `period_start`: `timestamptz`
-- `period_end`: `timestamptz`
-- `used_count`: `integer` (Default: `0`)
-- `limit_count`: `integer`
-- `created_at`: `timestamptz`
-- `updated_at`: `timestamptz`
-
-### Constraints, access, and retention
-- **Primary key**:
-  `(visitor_key, resource, period, period_start)`
-- **Window lookup index**:
-  `(visitor_key, resource, period_end)`
-- RLS is enabled with no policies. Only `service_role` has table access. The
-  functions `settle_visitor_usage`, `claim_research_usage` and
-  `purge_expired_visitor_usage` were dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815).
-- Expired rows are disposable operational data, but `period_end` is not a timer
-  and nothing in the database acts on it. The row has no owner to cascade from,
-  and no job purges it: the guest cleanup job was
-  removed in #2815. The app no longer writes this table, and its rows stay
-  until the separate database retirement drops it.
-
-### Compute ceilings (retired)
-- Nothing claims a `guest_compute_turns` or `account_compute_turns` unit.
-  The guest and signed-in claims
-  (`20260925120000_claim_guest_compute_usage.sql`,
-  `20260925140000_claim_registered_compute_usage.sql`) lost their callers with
-  the chat routes (#1625), and `20261110160100_drop_unowned_objects.sql`
-  dropped both functions (#1890). No row with either resource is written.
-
----
-
-## 14.2 guest_funnel_milestones
-
-Legacy at-most-once milestone claims. No live app or worker records these
-events. The expiry job still purges the retained rows.
-
-The subject is the same visitor key that meters guest allowances, not a
-`user_id`: renewing a temporary workspace mints a fresh `user_id`, so a
-user-keyed milestone would re-fire on every renewal. Like
-`visitor_usage_counters` this table is deliberately not foreign-key bound.
-
-### Fields
-- `subject_key`: `text` (visitor key; falls back to a pseudonymous actor hash
-  when no visitor key is bound to the request)
-- `milestone`: `text` (guest funnel event kind)
-- `recorded_at`: `timestamptz`
-- `expires_at`: `timestamptz`
-
-### Constraints, access, and retention
-- **Primary key**: `(subject_key, milestone)`. The primary key is the
-  idempotency guarantee. It holds across retries, restarts, concurrent
-  requests, and multiple workers in a way application logic cannot.
-- **Expiry index**: `(expires_at)`
-- RLS is enabled with no policies. Only `service_role` has table access. The
-  functions `claim_guest_funnel_milestone` and
-  `purge_expired_guest_funnel_milestones` were dropped by
-  `20261213061937_drop_retired_chat_tables.sql` (#2815).
-- Claims are marked expired 30 days after they are recorded, outliving the
-  seven-day guest workspace with headroom. A visitor-keyed table with no expiry
-  would become a durable visitor log.
-- `expires_at` is not a timer, and nothing in the database acts on it. The row
-  has no owner to cascade from, and no job purges it: the guest cleanup job was
-  removed in #2815. The app no longer writes this table, and its rows stay until the
-  separate database retirement drops it.
-- Before its drop, `claim_guest_funnel_milestone` also took over an
-  already-expired claim in the same statement.
-
-
----
-
 # 15. feedback
 
 Stores user-submitted bug reports, feature requests, general feedback, and
@@ -1369,14 +721,6 @@ per-account transaction lock and writes only when none exists.
 
 # 16. Soft Delete & Archive Rules
 
-### Soft Delete
-The retired **conversations** rows keep their soft-delete columns. The
-**strategies** and **collections** tables are dropped. No current surface reads or recovers them.
-
-### Archive
-The retired **conversations** rows keep their archive column. No current
-surface reads it.
-
 ### Account deletion (Lane 6)
 `POST /account/delete`, behind the default-off `CUADRAO_ACCOUNT_DELETION_ENABLED`,
 runs one deletion command for registered and guest accounts. The
@@ -1384,9 +728,9 @@ runs one deletion command for registered and guest accounts. The
 happens to each table. The person's legs in activities shared with someone
 else move to a nameless placeholder, one per
 [shared group](specs/lanes/account-deletion-fk-census.md#sharing-scopes-and-the-standalone-shared-group).
-Everything else of the person's is deleted, Household and personal-plan rows
-included, their feedback loses its email and user id, and the anonymous invite
-record stays.
+Everything else of the person's is deleted; their feedback loses its email and
+user id. Current Business history and personal invitation erasure follow their
+respective contracts.
 
 Three `argus_private` tables hold identifying data only while a run is in
 flight: `account_deletion_runs` (the user id and two hashes of it),
@@ -1430,28 +774,12 @@ Every user-owned table must enforce strict Row Level Security (RLS).
   grants a client write that a table-specific rule forbids.
 - RLS policies are not the only guard: client table, column and function
   privileges in `public` and `argus_private` are owned by
-  `tests/test_client_grants_postgres.py`. The early tables `conversations`,
-  `feedback`, `messages`, `profiles` and `usage_counters` carry no `anon` or
-  `authenticated` privilege except
+  `tests/test_client_grants_postgres.py`. The early tables `feedback`, `profiles`
+  and `usage_counters` carry no `anon` or `authenticated` privilege except
   `SELECT (id, avatar_theme, country, currency_override, preferred_name)`
   plus `UPDATE (avatar_theme, country, currency_override, preferred_name)` on
   `profiles` (`20261005090000_explicit_client_grants.sql`). The backend writes
   these tables with the service role.
-
-No route or worker reads or writes the conversation, message, lifecycle and
-read-state tables since #2815. Only account deletion and Business purge touch
-them. Their row security stays in force until their drop migration.
-
-### Chat-turn lifecycle
-- `chat_turn_lifecycles` grants authenticated owners `SELECT` only. No client
-  role may insert, update, delete, or execute its server transition function;
-  the server-side persistence boundary owns every write.
-
-### Conversation read state
-- `conversation_read_states` grants authenticated owners `SELECT` only.
-  `PUBLIC`, `anon`, and `authenticated` cannot write or execute its mutation,
-  read-source, reconciliation, or baseline functions; service-role persistence
-  owns those operations.
 
 ### Financial accounts
 - `financial_accounts`, `financial_records` and `financial_record_revisions`
@@ -1469,41 +797,29 @@ them. Their row security stays in force until their drop migration.
   `*_personal_read` policies for `authenticated` only. `financial_accounts` and
   `financial_source_connections` own the fact with `owner_space_id is null`.
   `financial_records`, `financial_asset_details`, `financial_asset_changes`,
-  `financial_observation_coverage`, `financial_goal_allocations`,
-  `financial_debt_plans`, `financial_import_account_links` and
-  `financial_source_gmail_senders` require a visible parent.
+  `financial_observation_coverage` and `financial_import_account_links` require
+  a visible parent.
   `financial_record_revisions` and the `financial_activity_*` tables follow
   `financial_records` through their `*_account_read` policies.
-  `financial_plan_links` asks `argus_private.financial_activity_is_personal`.
-  `chat_turn_lifecycles` and `conversation_read_states` ask
-  `argus_private.conversation_is_personal`.
 - `financial_import_events` and `financial_import_observations` had this limit
-  before. `financial_goals`, `financial_budgets`, `financial_expectations`,
-  `financial_plan_selections`, `profiles` and `guest_workspaces` have no Business
-  link. `business_consent_acceptances` stays readable: each row records the
-  reader's own acceptance.
+  before. `profiles` has no Business link. `business_consent_acceptances` stays
+  readable: each row records the reader's own acceptance.
 - `tests/test_business_former_owner_reads_postgres.py` proves transfer followed by
   revocation, and fails when a new client-readable table has no classification.
 
 ### Tables Requiring RLS
 - `private_alpha_allowlist`, `argus_private.access_request_mail`,
   `argus_private.access_request_notice_days`,
-  `profiles`, `conversations`, `messages`,
-  `chat_turn_lifecycles`, `conversation_read_states`, `feedback`,
-  `usage_counters`, `guest_workspaces`,
+  `profiles`, `feedback`, `usage_counters`,
   `financial_accounts`, `financial_records`, `financial_record_revisions`,
   `financial_account_idempotency`.
 
-### Guest ownership
-- Supabase anonymous identities use the `authenticated` role, so every guest
-  policy keeps `(select auth.uid()) = user_id`; role membership alone is never
-  authorization.
-- Expired guest identities cannot read or write product rows.
-- Another guest and a permanent user see zero guest workspace rows.
-- `profiles.avatar_theme` is a registered-account preference. The database
-  default keeps every row valid, but restrictive profile RLS policies use the
-  trusted `is_anonymous` JWT claim so a guest cannot read or write it through
-  the client role. The API omits the field from guest responses.
+### Registered ownership
+
+- Anonymous sessions use the authenticated role but cannot read or write
+  profiles. The restrictive profile policy refuses the trusted
+  `is_anonymous=true` JWT claim. Signed-in registered owners retain their
+  existing column permissions.
 
 ### Private Alpha Allowlist
 - No `anon` or `authenticated` role access is required.
@@ -1522,14 +838,6 @@ them. Their row security stays in force until their drop migration.
 ### Critical Performance Indexes
 - **private_alpha_allowlist**: `(email)` with active-row partial index
 - **profiles**: `(id)`, `(username)`
-- **conversations**: `(user_id, updated_at DESC)`, `(user_id, archived, deleted_at)`, `(user_id, pinned)`
-- **messages**: `(conversation_id, created_at DESC)`
-- **chat_turn_lifecycles**: `(conversation_id, status, updated_at)`,
-  `(user_id, status, updated_at)`, unique `(assistant_message_id)` where not null
-- **chat_turn_lifecycles activity reads**:
-  `(user_id, conversation_id, status, updated_at DESC, turn_id DESC)` for active
-  rows and `(user_id, conversation_id, status, terminal_at DESC, turn_id DESC)`
-  for terminal rows
 - **feedback**: `(user_id, created_at DESC)`
 - **usage_counters**: `(user_id, resource, period_start DESC)`
 - **usage_counters**: `(period_end)`
@@ -1607,100 +915,20 @@ and formatted amount derive from that account and revision after visibility filt
 A hidden source does not disclose its denomination through the legacy summary.
 
 The destination input is included in request identity only when non-null. Existing
-receipt and preview preimages remain identical when it is absent. Plan currency
-stays fixed and current attribution rejects pairs with any different-currency leg.
+receipt and preview preimages remain identical when it is absent.
 The write flag and acceptance boundary live in the
 [transfer contract](specs/lanes/cuadrao-cross-currency-transfers.md).
 
-### Connected Plan storage
-
-The Plan, budget, goal and debt services were removed in #2815, and no command or
-read for them is mounted. The tables in this section and the three sections after it
-stay until their retirement migration. The write and read behavior described is
-historical.
-
-The additive connected Plan migration stores owner-scoped expectations with versioned
-schedule segments, owner projection selection, occurrence-to-canonical-activity links,
-and idempotency receipts. It stores no actual balance or parallel ledger. Expectations
-contain only planned money; linked occurrence snapshots preserve the reviewed schedule
-and amount while actual amounts always derive from the current canonical activity.
-Owner-qualified foreign keys connect links to expectations and activity revisions.
-RLS allows registered owners to read their rows; writes remain service-only and receipt
-rows have no client grants. All Plan writes take the same financial activity owner lock
-before account locks. Recording from Plan composes the existing Money planner/persist
-inside that transaction. Read snapshots use repeatable read for planning and accounts.
-Schedule edits cut over only after every previously fulfilled date, including future
-prepayments. Amount/title edits retain occurrence identity and linked snapshots.
-
-### Connected personal spending budgets
-
-`financial_budgets` stores owner-scoped versioned definitions with stable IDs,
-name, positive limit in integer minor units, currency, calendar month, explicit
-account/category arrays, Uncategorized inclusion, and reversible archived state.
-The shared Plan selection owns the reporting time zone. Budget rows contain no
-actual totals. The account and category arrays are canonical sorted unique sets.
-A partial unique storage index rejects duplicate active owner/month/currency/
-account/category/Uncategorized scopes. Restoration observes the same constraint
-and current account eligibility. Archiving retains ownership checks even if an
-account no longer supports the definition's expense scope.
-
-Registered owners may SELECT their budget rows. Writes are service-only, and the
-existing financial_plan_receipts table retains exact accepted command results
-without client grants. Budget commands use the existing owner advisory lock,
-replay-before-version checks, account locks, and atomic transaction. Plan, Home,
-budget detail, and Search read the same repeatable-read owner snapshot.
-
-Recording's spending reducer derives full expense/refund amounts and loan interest/fee
-costs from current logical activity. Principal, transfers and card payments contribute
-zero. Linked refunds inherit scope from the current original purchase; linked payment
-returns retain the original cost scope. Their actual received timestamp owns period
-membership. Unlinked refunds use their recorded scope. Negative net spending is valid.
-Home's compatibility recorded_spending_minor field remains lifetime gross active
-expense activity only; monthly gross/net spending includes canonical loan costs.
-Archived accounts remain explicit scope members. Definition changes never write
-account records, cash forecasts, or bill-fulfillment links.
-
-### Connected personal savings goals
-
-`financial_goals` stores owner-qualified versioned definitions, immutable currency,
-target, optional date/destination, explicit unlinked allocation residuals,
-reversible archive state and contribution schedule segments. No saved total or
-account balance is persisted. Current Recording position/activity and one shared
-personal ownership rounding function supply actual money.
-
-The additive goal migration extends `financial_plan_links` with stable claim_id,
-nullable occurrence_id/expectation_id, goal_id and attribution. Existing expectation
-identity/snapshot, unique owner/activity and owner-qualified exact activity-revision
-foreign keys remain. A goal claim has attribution and/or its own occurrence;
-released attribution persists explicitly and retains fulfillment. Ad hoc claims
-cannot enter expectation-only readers. Accepted original personal amounts are
-provenance, never current-value fallback. Goal rows use registered-owner SELECT
-RLS and service-only writes. Existing Plan receipts, owner/account locks and
-repeatable-read snapshots own goal writes/reads and atomic contribution posting.
-
-
-## Connected debt intentions and dated payment returns
-
-`financial_debt_plans(id,user_id,debt_account_id,body)` stores only versioned intentions and explicit scenario assumptions, with an owner-qualified account FK, registered-owner SELECT RLS and service-only writes. A partial unique index permits one active plan per debt account; restoration checks that constraint. Balances and cumulative payment/cost counters are never stored here.
-
-`financial_plan_links.debt_plan_id` adds a mutually exclusive debt purpose to existing expectation/goal claims. Debt claims retain activity revision provenance and stable occurrence snapshots. Global owner/activity uniqueness remains. Non-debt occurrence uniqueness remains through a partial index; debt occurrences allow multiple payment claims. Extras have no occurrence. Every writer uses the existing Plan receipt, shared owner advisory lock, sorted account locks and current version checks.
+## Dated payment returns
 
 Loan source record revisions retain total movement and `details.interest_minor`. Destination movement retains principal, including zero principal. Fees derive losslessly as source total minus principal minus interest through the single Recording payment decoder. There is no second payment ledger. Real `payment_reversal` activity revisions retain inverse signed cash/debt movements, the explicit returned split, and generated owner-qualified original activity/revision FKs. Both original and dated return remain canonical activities. Paired corrections append revisions atomically and preserve former observation coverage. Current linked caps and account/date/category guards prevent contradictory corrections.
 
-Recording position and spending remain the actual owners. Loan interest and fees contribute once, scoped to funding account and selected/default existing category. Return costs reduce spending in the return period; principal and cards do not count. Debt progress, forecast remainders, recorded clear/reopening and savings backing concerns derive from current canonical revisions. Conditional payoff remains an explicit monthly model, separate from actual position and scheduled cash commitments.
-
-Debt-plan archive preserves canonical payments and claimed occurrence snapshots. The shared occurrence projection marks retained archived intentions `plan_archived`, suppressing only residual forecast movement. Restore derives the same residual from current canonical activity.
+Recording position and spending remain the actual owners. Loan interest and fees contribute once, scoped to funding account and selected/default existing category. Return costs reduce spending in the return period; principal and cards do not count.
 
 ## Retained shared Household planning storage
 
-`household_plan_bindings`, `household_plan_participants`,
-`household_plan_receipts`, definition and allocation revisions, and
-`household_plan_archived_*` stay in place as retained history until a later
-migration drops them. Account erasure deletes the person's rows in them. No
-Household planning command is mounted. Migration
-`20261214015735_erasure_without_households.sql` dropped the
-`shared_allocation_binding` and `shared_claim_binding` triggers, since nothing
-writes a shared plan row any more.
+Retired and dropped in #2815. See the account deletion section for the shared
+financial activity history that remains.
 
 ## Connected personal asset estimates and links
 
@@ -1802,7 +1030,7 @@ Capture never writes a row for a code that belongs to another Apple ID: that is
 
 ## Source connections
 
-`financial_source_connections` is shared with Business document intake. It retains ownership, source, status, timestamps, lease, cursor and sealed credentials for old personal sources. There is no API to open or sync those old sources. Existing credentials and their key fingerprints remain available for disconnect and account deletion. No rows, indexes, grants or tables are removed.
+`financial_source_connections` is shared with Business document intake. It retains ownership, source, status, timestamps, lease, cursor and sealed credentials for old personal sources. There is no API to open or sync those old sources. Existing credentials and their key fingerprints remain available for disconnect and account deletion. The connection table and its retained state remain.
 
 Registered owners may `SELECT` only the non-secret columns (column grant); no
 client role can read `secret_ciphertext`, `sync_cursor` or the lease, or write
@@ -1811,10 +1039,6 @@ anything. Proven by `tests/test_ingestion_connections_postgres.py`.
 These rows are connection state, never financial records. Imported evidence
 and review state belong to reconciliation; canonical activity remains in the
 existing activity tables written only through `MoneyService`.
-
-### Retained personal source data
-
-`financial_source_gmail_senders` retains sender rules under their original connection and owner. Clients can read only their own rows; they cannot write them. `financial_shortcut_device_tokens` retains per-device token digests. Clients have no access. Nothing writes either table any more, and their rows go with their connection. Both tables still have their existing cascading foreign keys, RLS and grants. See `tests/test_ingestion_gmail_postgres.py` and `tests/test_ingestion_shortcuts_postgres.py`.
 
 Held WhatsApp files (migration `20261125001000_whatsapp_held_files.sql`) are
 Personal uploads with `financial_source_connections.owner_space_id` null:
@@ -3401,8 +2625,7 @@ is closed to every client and service role.
 
 A departure and a custody move read and lock the rows to rewrite first, then write them
 in statements of at most `ROWS_PER_STATEMENT` rows. A row that moved in between stops
-the move, except in the `CASCADED` tables, which a foreign key rewrites. All of it is
-one transaction that holds the Business, and requests to that Business wait until it
+the move. All of it is one transaction that holds the Business, and requests to that Business wait until it
 commits. The same migration keeps that time in step with the number of rows:
 
 - `business_custody_changes_old_row_idx` serves one query, the guards' search for the
@@ -3589,21 +2812,6 @@ These live tables exist in the migrations but have no section above yet. The bas
 
 | Table | Area | Created in `supabase/migrations_archive/` |
 | --- | --- | --- |
-| `checkpoint_migrations` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:6` |
-| `checkpoints` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:10` |
-| `checkpoint_blobs` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:21` |
-| `checkpoint_writes` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:31` |
-| `argus_memory_vectors` | Personalization memory recall index | `20260807120000_add_memory_semantic_recall_index.sql:9` |
-| `financial_expectations` | Connected plan | `20260929150000_connected_plan.sql:1` |
-| `financial_plan_selections` | Connected plan | `20260929150000_connected_plan.sql:9` |
-| `financial_plan_definition_revisions` | Shared household planning | `20261002000000_shared_household_planning.sql:4` |
-| `financial_plan_responsibilities` | Shared household planning | `20261002000000_shared_household_planning.sql:66` |
-| `household_plan_receipts` | Shared household planning | `20261002000000_shared_household_planning.sql:75` |
-| `financial_goal_allocation_revisions` | Shared household planning | `20261002000000_shared_household_planning.sql:158` |
-| `household_plan_archived_claims` | Shared household planning | `20261002000000_shared_household_planning.sql:185` |
-| `household_plan_archived_allocations` | Shared household planning | `20261002000000_shared_household_planning.sql:191` |
-| `household_plan_archived_activities` | Shared household planning | `20261002020000_shared_plan_retained_revision_scope.sql:16` |
-| `household_deletion_events` | Account deletion | `20261004090000_account_deletion.sql:310` |
 | `whatsapp_outbox` | Business WhatsApp worker | `20261011020000_business_whatsapp_worker.sql:75` |
 | `whatsapp_reply_groups` | Business WhatsApp replies | `20261016065035_whatsapp_reply_grouping.sql:4` |
 | `whatsapp_reply_days` | Business WhatsApp replies | `20261016065035_whatsapp_reply_grouping.sql:19` |

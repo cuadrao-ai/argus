@@ -1,46 +1,20 @@
-"""Lane 6 FK census: what a plain auth.users delete blocks on and what it takes.
-
-Real PostgreSQL with every migration applied (``ARGUS_DISPOSABLE_DATABASE_URL``).
-Builds user A who shares plans, groups, records and households with B (and a
-departed C), then deletes A from auth.users inside a transaction that is always
-rolled back. Each blocking constraint or trigger is recorded and lifted only
-inside that transaction, so the delete can continue and show every blocker and
-every cascade. Nothing here changes the schema outside the rolled-back
-transaction, and no deletion command exists yet: this is the evidence Lane 6
-starts from. See docs/specs/lanes/account-deletion-fk-census.md.
-"""
+"""Live census of the retained rows reached by an account delete."""
 
 from __future__ import annotations
 
 import json
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
 import pytest
-from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
-from argus.domain.owner_scope import PERSONAL
-from argus.domain.recording.asset_schemas import AssetDetailsRequest
-from argus.domain.recording.assets import AssetService
-from argus.domain.recording.service import FinancialAccountService
-from psycopg_pool import ConnectionPool
 
 from tests.account_deletion_census import PROTECTED_HISTORY, sweep, user_columns
-from tests.account_deletion_fixtures import DSN, NOW, account, key
+from tests.account_deletion_fixtures import DSN
 from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.account_deletion_retained_rows import (
-    add_retained_member,
-    seed_allocation,
-    seed_contribution,
-    seed_departure,
-    seed_grant,
-    seed_invitation_history,
-    seed_plan,
-    seed_retained_group,
-)
-from tests.financial_accounts.test_assets import create as create_asset
+from tests.test_account_deletion_postgres import world  # noqa: F401
+from tests.test_retired_research_objects_dropped_postgres import RETIRING_TABLES
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
@@ -48,195 +22,8 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required"
 CENSUS_DOC = (
     Path(__file__).resolve().parents[1] / "docs/specs/lanes/account-deletion-fk-census.md"
 )
-REPORT = Path(__file__).resolve().parents[1] / "temp/account-deletion-fk-census-report.md"
 
-# Columns Priya's #782 note says the first Lane 6 census must name.
-REQUIRED_COLUMNS = {
-    ("public.financial_plan_links", "activity_owner_id"),
-    ("public.household_plan_archived_claims", "activity_owner_id"),
-    ("public.household_plan_archived_activities", "activity_owner_id"),
-    ("public.financial_goal_allocations", "account_owner_id"),
-    ("public.financial_goal_allocation_revisions", "account_owner_id"),
-    ("public.financial_activity_memberships", "record_owner_id"),
-    ("public.financial_goal_allocation_revisions", "contributor_membership_id"),
-}
-
-# Restricting keys the #782 handoff names from reading the migrations. The live
-# delete must hit each of them, or the handoff is wrong.
-HANDOFF_BLOCKERS = {
-    ("public.financial_plan_definition_revisions", ("owner_id",)),
-    ("public.financial_plan_definition_revisions", ("actor_id",)),
-    ("public.household_plan_receipts", ("actor_id",)),
-    ("public.household_plan_participants", ("membership_id", "household_id")),
-    ("public.financial_plan_responsibilities", ("membership_id",)),
-    ("public.household_plan_receipts", ("membership_id",)),
-    ("public.financial_plan_links", ("contributor_membership_id",)),
-    ("public.financial_goal_allocation_revisions", ("contributor_membership_id",)),
-}
-# Restricting in the catalog, but the live delete removes the row through the
-# deleted person's own account first, so it never fires on its own.
-CATALOG_ONLY_RESTRICT = (
-    "public.financial_goal_allocations",
-    ("contributor_membership_id",),
-)
-
-
-# --------------------------------------------------------------------------- #
-# Scenario: A shares everything with B, C contributed to A's plan and left.
-# --------------------------------------------------------------------------- #
-
-
-def _bill(account_id):
-    return dict(
-        kind="bill",
-        title="Shared bill",
-        amount="100",
-        currency="DOP",
-        account_id=account_id,
-        schedule=dict(cadence="once", start_date=NOW.date().isoformat()),
-    )
-
-
-def _goal(source, destination):
-    schedule = dict(cadence="once", start_date=NOW.date().isoformat())
-    return dict(
-        kind="goal",
-        name="Shared savings",
-        target="100",
-        currency="DOP",
-        destination_account_id=destination,
-        contribution_plan=dict(source_account_id=source, amount="100", schedule=schedule),
-    )
-
-
-def build_world(services, pool):  # noqa: ANN001
-    _, records, (a, b, c) = services
-    aa, ad, ba, bd = [account(records, owner) for owner in (a, a, b, b)]
-    loan = account(records, a, kind="other_debt")
-    with pool.connection() as db, db.transaction():
-        h1, amid = seed_retained_group(db, a, "First")
-        bmid = add_retained_member(db, h1, b, "Bob")
-        cmid = add_retained_member(db, h1, c, "Charlie")
-        h2, b2 = seed_retained_group(db, b, "Second")
-        a2 = add_retained_member(db, h2, a, "Alice")
-        for group, sender, member, receiver in ((h1,a,bmid,b),(h1,a,cmid,c),(h2,b,a2,a)):
-            seed_invitation_history(db, group, sender, member, receiver, NOW)
-
-        for aid, owner, sender, receiver in ((aa,a,amid,bmid),(ba,b,bmid,amid),(ad,a,amid,bmid),(bd,b,bmid,amid)):
-            seed_grant(db, h1, aid, owner, sender, receiver)
-        schedule = dict(cadence="once", start_date=NOW.date().isoformat())
-        owned = {}
-        for kind, fields in {
-            "budget": dict(name="Shared groceries", limit="100", currency="DOP", month=NOW.strftime("%Y-%m"), account_ids=[aa], category_ids=[], include_uncategorized=True),
-            "bill": _bill(aa),
-            "goal": _goal(aa, ad),
-            "debt": dict(name="Shared debt", debt_account_id=loan, source_account_id=aa, amount="100", schedule=schedule),
-        }.items():
-            owned[kind] = seed_plan(db, records, h1, a, amid, kind, fields, [bmid], [(amid,7000),(bmid,3000)])
-        seed_contribution(db, records, owned["bill"], a, amid, aa, "20")
-        seed_contribution(db, records, owned["budget"], b, bmid, ba, "15")
-        seed_contribution(db, records, owned["bill"], b, bmid, ba, "10")
-        seed_contribution(db, records, owned["goal"], b, bmid, ba, "25", target=ad)
-        seed_allocation(db, owned["goal"], b, bmid, bd)
-
-        b_bill = seed_plan(db, records, h1, b, bmid, "bill", _bill(ba), [amid], [(bmid,5000),(amid,5000)])
-        seed_contribution(db, records, b_bill, a, amid, aa, "30")
-        b_goal = seed_plan(db, records, h1, b, bmid, "goal", _goal(ba, bd), [amid], [(bmid,5000),(amid,5000)])
-        seed_contribution(db, records, b_goal, a, amid, aa, "40", target=bd)
-        seed_allocation(db, b_goal, a, amid, ad)
-
-    ca, bx = account(records, c), account(records, b)
-    with pool.connection() as db, db.transaction():
-        archived = seed_plan(db, records, h1, a, amid, "bill", _bill(aa), [bmid,cmid], [(amid,4000),(bmid,3000),(cmid,3000)])
-        seed_contribution(db, records, archived, c, cmid, ca, "5")
-        seed_departure(db, h1, cmid, NOW)
-        h2_bill = seed_plan(db, records, h2, b, b2, "bill", _bill(ba), [a2], [(b2,6000),(a2,4000)])
-        seed_contribution(db, records, h2_bill, a, a2, aa, "12")
-        h2_goal = seed_plan(db, records, h2, b, b2, "goal", _goal(ba, bx), [a2], [(b2,6000),(a2,4000)])
-        seed_allocation(db, h2_goal, a, a2, aa)
-        seed_departure(db, h2, a2, NOW)
-
-    # A's own private rows outside households.
-    PostgresConnectionRepository(pool).create(
-        user_id=a,
-        source="plaid",
-        external_ref="item-" + key(),
-        label="Bank",
-        now=NOW,
-        secret=b"sealed",
-        scope=PERSONAL,
-    )
-    with pool.connection() as conn:
-        conn.execute(
-            "insert into public.profiles(id,email) select id,email from auth.users where id=%s",
-            (a,),
-        )
-        conversation = conn.execute(
-            "insert into public.conversations(user_id,title) values (%s,'Census') returning id",
-            (a,),
-        ).fetchone()[0]
-        conn.execute(
-            "insert into public.messages(conversation_id,user_id,role,content) values (%s,%s,'user','hola')",
-            (conversation, a),
-        )
-        conn.execute(
-            "insert into public.feedback(user_id,type,message,context) values (%s,'account_deletion_request','Borrar',%s)",
-            (a, json.dumps({"account_email": f"erasure-{a}@example.test"})),
-        )
-
-    # Same-owner keys that RESTRICT or NO ACTION inside A's own cascade: an
-    # asset linked to one debt and then re-linked to another.
-    accounts = FinancialAccountService(records, lambda: NOW)
-    assets = AssetService(accounts)
-    house = create_asset(accounts, a)
-    debts = [create_asset(accounts, a, "other_debt", "1000000", 10000) for _ in range(2)]
-    for debt in debts:
-        version = records.get_account(
-            user_id=a, account_id=house.account.id, scope=PERSONAL
-        ).account.version
-        assets.details(
-            a,
-            house.account.id,
-            AssetDetailsRequest(
-                expected_version=version,
-                ownership_share_bps=5000,
-                related_debt_account_id=debt.account.id,
-            ),
-            key(),
-        )
-    with pool.connection() as conn:
-        b_side = {
-            str(r[0])
-            for r in conn.execute(
-                "select id from public.household_members where user_id=%s", (b,)
-            ).fetchall()
-        }
-        bindings = {
-            str(r[0])
-            for r in conn.execute(
-                "select id from public.household_plan_bindings where household_id=any(%s::uuid[])",
-                ([h1, h2],),
-            ).fetchall()
-        }
-        a_side = {
-            str(r[0])
-            for r in conn.execute(
-                "select id from public.household_members where user_id=%s", (a,)
-            ).fetchall()
-        }
-    return dict(
-        a=a,
-        b=b,
-        c=c,
-        aa=aa,
-        ba=ba,
-        amid=amid,
-        bmid=bmid,
-        households=[h1, h2],
-        own=a_side,
-        b_markers={b, h1, h2} | b_side | bindings,
-    )
-
+REQUIRED_COLUMNS = {("public.financial_activity_memberships", "record_owner_id")}
 
 # --------------------------------------------------------------------------- #
 # Probe: delete A, lifting each blocker inside a rolled-back transaction.
@@ -437,61 +224,6 @@ def outcomes(keys, before, after, markers, victim, own=frozenset()):  # noqa: AN
     return per_key, per_table
 
 
-def _report(plain_error, blockers, per_key, per_table) -> str:
-    lines = [
-        "# Account deletion FK census: live probe",
-        "",
-        f"Plain delete error: `{plain_error}`",
-        "",
-    ]
-    lines += [
-        "## Blockers, in the order Postgres raised them",
-        "",
-        "| # | Kind | Table | Columns or trigger | References | Action | Referencing rows | Survived after lift | B-visible |",
-        "|---|---|---|---|---|---|---|---|---|",
-    ]
-    for n, (kind, item) in enumerate(blockers, 1):
-        if kind == "fk":
-            o = per_key[item]
-            lines.append(
-                f"| {n} | FK | `{item.table}` | `{', '.join(item.columns)}` | `{item.referenced}` | {item.on_delete} | {o['referencing']} | {o['survived']} | {o['b_visible']} |"
-            )
-        elif kind == "trigger":
-            table, name, function, message = item
-            lines.append(
-                f"| {n} | trigger | `{table}` | `{name}` ({function}) | | {message} | | | |"
-            )
-        else:
-            table, name, detail, cause = item
-            lines.append(
-                f"| {n} | {kind} | `{table}` | `{name}` | SET NULL of `{cause}` | `{detail}` | | | |"
-            )
-    lines += [
-        "",
-        "## Every FK the fixture exercised",
-        "",
-        "| Table | Columns | References | Action | Referencing rows | Removed | Nulled | Survived | B-visible |",
-        "|---|---|---|---|---|---|---|---|---|",
-    ]
-    for k, o in per_key.items():
-        if o["referencing"]:
-            lines.append(
-                f"| `{k.table}` | `{', '.join(k.columns)}` | `{k.referenced}` | {k.on_delete} | {o['referencing']} | {o['removed']} | {o['nulled']} | {o['survived']} | {o['b_visible']} |"
-            )
-    lines += [
-        "",
-        "## Rows the delete removed or changed, by table",
-        "",
-        "| Table | Removed | Changed | B-visible removed | B-visible changed | Protected history |",
-        "|---|---|---|---|---|---|",
-    ]
-    for t, o in sorted(per_table.items()):
-        lines.append(
-            f"| `{t}` | {o['removed']} | {o['changed']} | {o['b_visible_removed']} | {o['b_visible_changed']} | {'yes' if o['protected'] else ''} |"
-        )
-    return "\n".join(lines) + "\n"
-
-
 # --------------------------------------------------------------------------- #
 # Tests
 # --------------------------------------------------------------------------- #
@@ -528,7 +260,10 @@ def test_sweep_names_every_user_reference_and_the_census_document_matches_it():
     for required in REQUIRED_COLUMNS:
         assert found[required].covered_by, f"{required} has no foreign key"
     in_db = {k.key for k in keys}
-    documented = _documented_rows()
+    documented = {
+        row for row in _documented_rows()
+        if row[0] not in RETIRING_TABLES and row[2] not in RETIRING_TABLES
+    }
     stale = documented - in_db
     new = in_db - documented
     assert not stale and not new, (
@@ -545,178 +280,40 @@ def test_sweep_names_every_user_reference_and_the_census_document_matches_it():
         ), f"{table}.{column} holds a user id with no foreign key and is not in the census"
 
 
-def test_deleting_a_sharing_user_reports_every_blocker_and_cascade(lane):  # noqa: F811
-    with ConnectionPool(DSN, min_size=1, max_size=4, open=True) as pool:
-        world = build_world(lane, pool)
-    try:
-        with psycopg.connect(DSN) as conn:
-            keys = sweep(conn)
-            plain_error, blockers, before, after = probe(conn, world["a"], keys)
-            # The transaction was rolled back: A and the schema are intact.
-            assert conn.execute(
-                "select 1 from auth.users where id=%s", (world["a"],)
-            ).fetchone()
-            assert {k.name for k in sweep(conn)} == {k.name for k in keys}
-        per_key, per_table = outcomes(
-            keys, before, after, world["b_markers"], world["a"], world["own"]
+def test_deleting_a_sharing_user_reports_every_blocker_and_cascade(lane, world):  # noqa: F811
+    with psycopg.connect(DSN) as conn:
+        keys = sweep(conn)
+        plain_error, blockers, before, after = probe(conn, world["a"], keys)
+        assert conn.execute(
+            "select 1 from auth.users where id=%s", (world["a"],)
+        ).fetchone()
+        assert {k.name for k in sweep(conn)} == {k.name for k in keys}
+    per_key, per_table = outcomes(keys, before, after, {world["b"]}, world["a"])
+    assert plain_error is not None and blockers
+    assert all(item.blocks for kind, item in blockers if kind == "fk")
+    deferred = {
+        item.name for kind, item in blockers if kind == "fk" and item.initially_deferred
+    }
+    assert "financial_activity_original_record_revision" in deferred
+    triggers = {item[1] for kind, item in blockers if kind == "trigger"}
+    assert "retain_foreign_activity" in triggers
+    assert all(per_key[item]["referencing"] for kind, item in blockers if kind == "fk")
+    assert any(per_key[item]["b_visible"] for kind, item in blockers if kind == "fk")
+    assert any(value["removed"] or value["changed"] for value in per_table.values())
+
+
+def test_deleting_an_anonymous_account_cascades_its_usage():
+    guest = str(uuid.uuid4())
+    with psycopg.connect(DSN) as conn, conn.transaction(force_rollback=True):
+        conn.execute("insert into auth.users(id,is_anonymous) values(%s,true)", (guest,))
+        conn.execute("insert into public.profiles(id) values(%s)", (guest,))
+        conn.execute(
+            "insert into public.usage_counters(user_id,resource,period,period_start,period_end,used_count,limit_count)"
+            " values(%s,'chat_messages','guest_session',now(),now()+interval '1 day',2,10)",
+            (guest,),
         )
-        digest_keys = {
-            key.columns: result
-            for key, result in per_key.items()
-            if key.table == "argus_private.invite_code_digests"
-        }
-        household_digests = digest_keys[("household_invitation_id",)]
-        assert household_digests["pinned"] == 3
-        assert household_digests["referencing"] == 0
-        assert household_digests["removed"] == 0
-        beta_digests = digest_keys[("beta_invitation_id",)]
-        assert beta_digests["pinned"] == beta_digests["referencing"] == 0
-        report = _report(plain_error, blockers, per_key, per_table)
-        REPORT.parent.mkdir(exist_ok=True)
-        REPORT.write_text(report, encoding="utf-8")
-        print(report)
-
-        # Today a plain delete fails (decision 17's "What exists today").
-        assert plain_error is not None and blockers
-        blocking_keys = {
-            (item.table, item.columns) for kind, item in blockers if kind == "fk"
-        }
-        assert all(item.blocks for kind, item in blockers if kind == "fk")
-        assert HANDOFF_BLOCKERS <= blocking_keys, HANDOFF_BLOCKERS - blocking_keys
-        assert CATALOG_ONLY_RESTRICT not in blocking_keys
-        # The record-owner key is NO ACTION and initially deferred, so it fires
-        # only because the probe runs `set constraints all immediate`. If that
-        # line goes, the rolled-back delete never reaches the commit-time check.
-        deferred = {
-            item.name
-            for kind, item in blockers
-            if kind == "fk" and item.initially_deferred
-        }
-        assert (
-            "financial_activity_original_record_revision" in deferred
-        ), "no deferred key fired: the probe must run `set constraints all immediate`"
-        kinds = {kind for kind, _ in blockers}
-        # Beyond keys: the foreign-leg trigger and the active-household admin check.
-        assert {"fk", "trigger", "check"} <= kinds
-        triggers = {item[1] for kind, item in blockers if kind == "trigger"}
-        assert "retain_foreign_activity" in triggers
-        checks = {item[1] for kind, item in blockers if kind == "check"}
-        assert "households_check" in checks
-        # Every blocker leaves rows behind that Lane 6 must handle before the
-        # auth delete, and some of them are rows B can see.
-        assert all(
-            per_key[item]["referencing"] for kind, item in blockers if kind == "fk"
-        )
-        assert any(per_key[item]["b_visible"] for kind, item in blockers if kind == "fk")
-        # Cascades reach rows B can see: B's claims in plans A owned, the
-        # allocations backing goals, and A's memberships in shared households.
-        for table in (
-            "public.financial_plan_links",
-            "public.financial_goal_allocations",
-            "public.household_members",
-        ):
-            assert per_table[table]["b_visible_removed"], table
-    finally:
-        with psycopg.connect(DSN) as conn:
-            conn.execute(
-                "delete from public.feedback where user_id=%s or context->>'account_email' like %s",
-                (world["a"], f"%{world['a']}%"),
-            )
-
-
-def _seed_expired_guest_chat(conn) -> dict[str, str]:  # noqa: ANN001
-    guest, conversation = str(uuid.uuid4()), str(uuid.uuid4())
-    created_at = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=8)
-    expires_at = created_at + timedelta(days=7)
-    conn.execute(
-        "insert into auth.users (id, email, is_anonymous) values (%s, null, true)",
-        (guest,),
-    )
-    conn.execute("insert into public.profiles (id, email) values (%s, null)", (guest,))
-    conn.execute(
-        "insert into public.conversations (id, user_id, title)"
-        " values (%s, %s, 'expired guest')",
-        (conversation, guest),
-    )
-    conn.execute(
-        "insert into public.messages (conversation_id, user_id, role, content)"
-        " values (%s, %s, 'user', 'private content'),"
-        "        (%s, %s, 'assistant', 'private reply')",
-        (conversation, guest, conversation, guest),
-    )
-    conn.execute(
-        "insert into public.guest_workspaces"
-        " (user_id, conversation_id, created_at, expires_at) values (%s, %s, %s, %s)",
-        (guest, conversation, created_at, expires_at),
-    )
-    conn.execute(
-        "insert into public.feedback (user_id, type, message)"
-        " values (%s, 'general', 'private cleanup proof')",
-        (guest,),
-    )
-    conn.execute(
-        "insert into public.usage_counters"
-        " (user_id, resource, period, period_start, period_end, used_count, limit_count)"
-        " values (%s, 'chat_messages', 'guest_session', %s, %s, 4, 10),"
-        "        (%s, 'backtest_runs', 'guest_session', %s, %s, 1, 1)",
-        (guest, created_at, expires_at, guest, created_at, expires_at),
-    )
-    conn.execute(
-        "insert into public.checkpoints"
-        " (thread_id, checkpoint_ns, checkpoint_id, checkpoint)"
-        " values (%s, '', 'cleanup-checkpoint', '{}'::jsonb)",
-        (conversation,),
-    )
-    conn.execute(
-        "insert into public.checkpoint_blobs"
-        " (thread_id, checkpoint_ns, channel, version, type, blob)"
-        " values (%s, '', 'messages', '1', 'msgpack', null)",
-        (conversation,),
-    )
-    conn.execute(
-        "insert into public.checkpoint_writes"
-        " (thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, type, blob)"
-        " values (%s, '', 'cleanup-checkpoint', 'cleanup-task', 0, 'messages',"
-        "  'msgpack', %s)",
-        (conversation, b"cleanup-checkpoint"),
-    )
-    return {"user_id": guest, "conversation_id": conversation}
-
-
-def test_deleting_a_guest_with_a_chat_graph():
-    """Guests use the same command, and nothing in their tree blocks it."""
-    with psycopg.connect(DSN, autocommit=True) as conn:
-        graph = _seed_expired_guest_chat(conn)
-    guest = graph["user_id"]
-    try:
-        with psycopg.connect(DSN) as conn:
-            keys = sweep(conn)
-            plain_error, blockers, before, after = probe(conn, guest, keys)
-        per_key, _ = outcomes(keys, before, after, set(), guest)
-        assert plain_error is None and not blockers, blockers
-        exercised = {
-            (k.table, k.columns): o for k, o in per_key.items() if o["referencing"]
-        }
-        workspace = exercised[("public.guest_workspaces", ("user_id",))]
-        assert workspace["removed"] == workspace["referencing"] == 1
-        counters = exercised[("public.usage_counters", ("user_id",))]
-        assert counters["removed"] == counters["referencing"] == 2
-        # Nothing keyed to the guest by foreign key is left, but the agent
-        # checkpoints, keyed by conversation id as text, are not reached.
-        with psycopg.connect(DSN) as conn:
-            assert (
-                conn.execute(
-                    "select count(*) from public.checkpoints where thread_id=%s",
-                    (graph["conversation_id"],),
-                ).fetchone()[0]
-                == 1
-            )
-    finally:
-        with psycopg.connect(DSN, autocommit=True) as conn:
-            for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-                conn.execute(
-                    f"delete from public.{table} where thread_id=%s",
-                    (graph["conversation_id"],),
-                )
-            conn.execute("delete from public.feedback where user_id=%s", (guest,))
-            conn.execute("delete from auth.users where id=%s", (guest,))
+        conn.execute("delete from auth.users where id=%s", (guest,))
+        assert conn.execute(
+            "select count(*) from public.usage_counters where user_id=%s", (guest,)
+        ).fetchone() == (0,)
+        assert conn.execute("select 1 from public.profiles where id=%s", (guest,)).fetchone() is None

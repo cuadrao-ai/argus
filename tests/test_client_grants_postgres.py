@@ -58,28 +58,18 @@ CLIENT_SCHEMA_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
 CLIENT_RELATION_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
     "public.business_consent_acceptances": {"authenticated": frozenset({"SELECT"})},
     "public.business_guide_dismissals": {"authenticated": frozenset({"SELECT"})},
-    "public.chat_turn_lifecycles": {"authenticated": frozenset({"SELECT"})},
-    "public.conversation_read_states": {"authenticated": frozenset({"SELECT"})},
     "public.financial_accounts": {"authenticated": frozenset({"SELECT"})},
     "public.financial_activity_groups": {"authenticated": frozenset({"SELECT"})},
     "public.financial_activity_memberships": {"authenticated": frozenset({"SELECT"})},
     "public.financial_activity_revisions": {"authenticated": frozenset({"SELECT"})},
     "public.financial_asset_changes": {"authenticated": frozenset({"SELECT"})},
     "public.financial_asset_details": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_budgets": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_debt_plans": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_expectations": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_goal_allocations": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_goals": {"authenticated": frozenset({"SELECT"})},
     "public.financial_import_account_links": {"authenticated": frozenset({"SELECT"})},
     "public.financial_import_events": {"authenticated": frozenset({"SELECT"})},
     "public.financial_import_observations": {"authenticated": frozenset({"SELECT"})},
     "public.financial_observation_coverage": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_plan_links": {"authenticated": frozenset({"SELECT"})},
-    "public.financial_plan_selections": {"authenticated": frozenset({"SELECT"})},
     "public.financial_record_revisions": {"authenticated": frozenset({"SELECT"})},
     "public.financial_records": {"authenticated": frozenset({"SELECT"})},
-    "public.guest_workspaces": {"authenticated": frozenset({"SELECT"})},
     "public.whatsapp_held_files": {"authenticated": frozenset({"SELECT"})},
     "public.whatsapp_held_read_usage": {"authenticated": frozenset({"SELECT"})},
 }
@@ -105,13 +95,6 @@ CLIENT_COLUMN_PRIVILEGES: dict[str, dict[str, dict[str, frozenset[str]]]] = {
                     "user_id",
                     "version",
                 }
-            ),
-        },
-    },
-    "public.financial_source_gmail_senders": {
-        "authenticated": {
-            "SELECT": frozenset(
-                {"backfilled_at", "connection_id", "created_at", "sender", "user_id"}
             ),
         },
     },
@@ -156,13 +139,8 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.business_workspace_assets",
         "argus_private.business_workspace_commands",
         "argus_private.document_read_turns",
-        "argus_private.invite_code_digests",
         "argus_private.personal_invitations",
         "public.apple_sign_in_credentials",
-        "public.argus_memory_vectors",
-        "public.beta_admissions",
-        "public.beta_invitations",
-        "public.beta_invite_quota_grants",
         "public.business_access_invites",
         "public.business_action_receipts",
         "public.business_ai_consents",
@@ -217,11 +195,6 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.business_turns",
         "public.business_turns_arrival_sequence_seq",
         "public.business_whatsapp_ai_consents",
-        "public.checkpoint_blobs",
-        "public.checkpoint_migrations",
-        "public.checkpoint_writes",
-        "public.checkpoints",
-        "public.conversations",
         "public.dgii_rnc",
         "public.dgii_rnc_load",
         "public.document_read_breaker",
@@ -230,37 +203,13 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "public.financial_account_idempotency",
         "public.financial_activity_receipts",
         "public.financial_document_extractions",
-        "public.financial_goal_allocation_revisions",
         "public.financial_operation_receipts",
-        "public.financial_plan_definition_revisions",
-        "public.financial_plan_receipts",
-        "public.financial_plan_responsibilities",
-        "public.financial_shortcut_device_tokens",
         "public.financial_source_connections",
-        "public.financial_source_gmail_senders",
-        "public.guest_funnel_milestones",
-        "public.guest_workspace_handoffs",
-        "public.household_account_grants",
-        "public.household_command_receipts",
-        "public.household_deletion_events",
-        "public.household_invitations",
-        "public.household_members",
-        "public.household_plan_archived_activities",
-        "public.household_plan_archived_allocations",
-        "public.household_plan_archived_claims",
-        "public.household_plan_bindings",
-        "public.household_plan_participants",
-        "public.household_plan_receipts",
-        "public.households",
-        "public.invite_referrals",
-        "public.invite_sender_refs",
-        "public.messages",
         "public.private_alpha_allowlist",
         "public.profile_photos",
         "public.profiles",
         "public.spaces",
         "public.usage_counters",
-        "public.visitor_usage_counters",
         "public.whatsapp_held_notice_reads",
         "public.whatsapp_inbound_messages",
         "public.whatsapp_inbound_messages_arrival_sequence_seq",
@@ -280,8 +229,6 @@ CLIENT_EXECUTABLE_FUNCTIONS: dict[str, frozenset[str]] = {
         {"authenticated"}
     ),
     "argus_private.business_custody_client_allowed()": frozenset({"authenticated"}),
-    "argus_private.conversation_is_personal(uuid)": frozenset({"authenticated"}),
-    "argus_private.financial_activity_is_personal(uuid)": frozenset({"authenticated"}),
 }
 
 # (schema or "*" for every schema, object type, grantee, privilege) entries the
@@ -534,14 +481,6 @@ REFUSED_CLIENT_WRITES = {
     "usage counter delete": (
         "delete from public.usage_counters where user_id = %(user_id)s"
     ),
-    "conversation insert": (
-        "insert into public.conversations (user_id, title)"
-        " values (%(user_id)s, 'client written')"
-    ),
-    "conversation rename": (
-        "update public.conversations set title = 'client renamed'"
-        " where id = %(conversation_id)s"
-    ),
 }
 
 
@@ -581,13 +520,7 @@ def owned_rows() -> Iterator[tuple]:
                     "  now() + interval '1 day', 3, 5)",
                     (user_id,),
                 )
-                cursor.execute(
-                    "insert into public.conversations (user_id, title)"
-                    " values (%s, 'owned') returning id",
-                    (user_id,),
-                )
-                (conversation_id,) = cursor.fetchone()
-            ids = {"user_id": user_id, "conversation_id": conversation_id}
+            ids = {"user_id": user_id}
             yield connection, ids
         finally:
             connection.rollback()

@@ -12,7 +12,7 @@
 ## Retired conversation endpoints (#2701)
 
 Business opens the workspace directly, including links to `/biz?conversation=<id>`.
-The following paths return 404. Existing stored conversations and messages are retained.
+The following paths return 404.
 
 | Method | Path |
 | --- | --- |
@@ -22,13 +22,9 @@ The following paths return 404. Existing stored conversations and messages are r
 | GET | `/api/v1/conversations/{conversation_id}/messages` |
 | GET | `/api/v1/history` |
 
-The production migration gate checks the exact candidate. First promote and deploy
-the route-free API in a candidate that excludes the function drop. Verify that
-all instances of the old API have drained. Then promote a later candidate with
-the reviewed drop and apply it in ledger order using the production migration
-gate. Rolling back to the old API after the drop requires restoring
-`public.read_conversation_activity_sources(uuid, uuid[])` and its original
-grants before deploying the old API. See [the production migration gate](PRIVATE_LAUNCH_RUNBOOK.md#before-tester-sessions).
+The retired storage was removed in #2815, after the application no longer read
+or wrote it. An older build that names those tables cannot be deployed after the
+drop without restoring its schema.
 
 ## Retired operations (#1996)
 
@@ -1138,9 +1134,8 @@ readable credential before inserting the run. No database lock spans Apple HTTP.
 Ordinary capture cannot commit once a deletion run exists.
 
 The command runs the Lane 6 order (`docs/specs/lanes/account-deletion-fk-census.md`
-and #787). It hands over or closes the person's households and plans, keeps their
-amounts in other people's plans under a nameless former-member placeholder (one
-per household or [standalone shared group](specs/lanes/account-deletion-fk-census.md#sharing-scopes-and-the-standalone-shared-group), shown as "Former member" or
+and #787). It keeps shared financial activity history under a nameless
+former-member placeholder (one per [standalone shared group](specs/lanes/account-deletion-fk-census.md#sharing-scopes-and-the-standalone-shared-group), shown as "Former member" or
 "Exmiembro" in the viewer's language), deletes everything else of theirs,
 revokes provider tokens, and deletes the auth user. A retry resumes the same run.
 
@@ -4451,8 +4446,7 @@ person starts their space, every route below except POST `/space` answers 404
     under it, whatever other grants the caller holds, and with no header the
     own Business is the only one in scope. Notes (`/business/captures`) and
     exports (`/business/exports`) run in the chosen Business under the
-    grantee's permissions. Stored conversations retain their original ownership
-    (`conversations_owner_space_fkey`). The retired conversation routes return
+    grantee's permissions. The retired conversation routes return
     404 for every grant. With no header and no own Business nothing is
     in scope: the Business routes answer 404 `business_space_missing`, record
     ids included. `GET /business/spaces` reports effective capabilities:

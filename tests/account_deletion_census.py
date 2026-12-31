@@ -52,17 +52,11 @@ USER_COLUMN = re.compile(
     r"|_(user|owner)_id$|(^|_)membership_id$"
 )
 
-# Plan history that is protected after the fact (decision 17's "protected plan
-# history"): append-only revisions and the departure archives that pin them.
+# Append-only financial revisions protected after the fact.
 PROTECTED_HISTORY = frozenset(
     {
         "public.financial_activity_revisions",
         "public.financial_record_revisions",
-        "public.financial_plan_definition_revisions",
-        "public.financial_goal_allocation_revisions",
-        "public.household_plan_archived_claims",
-        "public.household_plan_archived_allocations",
-        "public.household_plan_archived_activities",
     }
 )
 
@@ -124,12 +118,6 @@ class ForeignKey:
                 "Points straight at `auth.users`: a placeholder id must be a real "
                 "`auth.users` row, or this key must change." + tail
             )
-        if all(c.endswith("membership_id") for c in owners):
-            return (
-                "Keyed by membership id, not user id: re-point it to the "
-                "person's placeholder membership in its household, keyed to that "
-                "household's placeholder `auth.users` row (never nulled)."
-            )
         if len(self.columns) == 1:
             return (
                 f"Single-column key to `{self.referenced.removeprefix('public.')}`, "
@@ -148,8 +136,8 @@ class ForeignKey:
             )
         return (
             f"Composite owner key, ON UPDATE {self.on_update}, not deferrable: "
-            "neither side can change its owner id first. Moving it, to a new plan "
-            "owner or a household's placeholder, needs this key made DEFERRABLE "
+            "neither side can change its owner id first. Moving it to a new "
+            "owner needs this key made DEFERRABLE "
             "INITIALLY IMMEDIATE (not ON UPDATE CASCADE): update the parent and "
             "its children in place, keeping ids and revisions. The new id must "
             "also reach `auth.users` through the parent."

@@ -185,25 +185,14 @@ def test_unlink_with_ingestion_or_intake_off_ends_the_link_and_codes(
     assert _objects(api.person) == 1, "unlinking keeps what was saved"
 
 
-def test_retired_conversation_routes_preserve_saved_rows(api: Api) -> None:
+def test_retired_conversation_routes_return_not_found(api: Api) -> None:
     with api.running() as client:
         assert client.get("/api/v1/me", headers=api.headers).status_code == 200
     with ConnectionPool(DSN, min_size=0, max_size=2) as pool:
-        space = PostgresSpaceStore(pool).create(api.person, "Mi negocio")[0].id
-    with psycopg.connect(DSN) as connection:
-        row = connection.execute(
-            "insert into public.conversations (user_id, title, title_source, language, "
-            "owner_space_id) values (%s, 'Shop ledger', 'system_default', 'en', %s) "
-            "returning id",
-            (api.person, space),
-        ).fetchone()
-        assert row is not None
-        business = str(row[0])
-        connection.execute(
-            "insert into public.messages (conversation_id, user_id, role, content) "
-            "values (%s, %s, 'user', 'How is my shop doing?')",
-            (business, api.person),
-        )
+        PostgresSpaceStore(pool).create(api.person, "Mi negocio")
+    from uuid import uuid4
+
+    business = str(uuid4())
 
     with api.running() as client:
         assert client.get("/api/v1/business/workspace", headers=api.headers).status_code == 200
@@ -213,11 +202,3 @@ def test_retired_conversation_routes_preserve_saved_rows(api: Api) -> None:
         assert started.status_code == 404
         assert client.get(f"/api/v1/conversations/{business}/messages", headers=api.headers).status_code == 404
         assert client.delete(f"/api/v1/conversations/{business}", headers=api.headers).status_code == 404
-
-    with psycopg.connect(DSN) as connection:
-        stored = connection.execute(
-            "select count(*), count(*) filter (where deleted_at is not null) "
-            "from public.conversations where user_id = %s",
-            (api.person,),
-        ).fetchone()
-    assert stored == (1, 0)

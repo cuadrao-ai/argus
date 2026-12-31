@@ -623,8 +623,6 @@ def test_receipt_graph_survives_closed_or_transferred_custodian_deletion(
                 db.execute("select count(*) from public.financial_accounts").fetchone()[0]
                 == 0
             )
-            with pytest.raises(psycopg.errors.InsufficientPrivilege), db.transaction():
-                db.execute("select count(*) from public.messages")
     with pytest.raises(RuntimeError, match="auth_not_deleted"):
         writer.complete_identity_cleanup(
             space_id=w["space"], deletion_run_id=run, claim_id=token

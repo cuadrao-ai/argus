@@ -53,14 +53,6 @@ def test_avatar_theme_rls_blocks_cross_account_and_guest_access() -> None:
                         (user_id, email, f"avatar-theme-{label}-{user_id[:8]}", "ocean" if label == "owner" else "teal"),
                     )
 
-                # Keep the guest session valid so its denial below comes from
-                # the avatar-theme policy rather than the older session guard.
-                cursor.execute(
-                    "insert into public.guest_workspaces (user_id, expires_at)"
-                    " values (%s, now() + interval '7 days')",
-                    (guest_id,),
-                )
-
                 _set_authenticated_claims(cursor, user_id=owner_id, is_anonymous=False)
                 cursor.execute(
                     "select avatar_theme from public.profiles where id = %s",

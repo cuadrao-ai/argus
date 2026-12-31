@@ -1,18 +1,10 @@
-"""deletion_place_unit after 20261008140000 (Business spaces, M9).
-
-Every unit of the Lane 6 world is placed twice, inside rolled-back
-transactions and after the person's Household and plan rows are removed:
-once with the previous function body read from 20261004090000, once with
-the current one. The results and rows match; a unit holding a Business
-account raises ``business_account_in_copy``.
-"""
+"""Retained shared financial rows move safely, never Business accounts."""
 
 from __future__ import annotations
 
 import json
 import re
 import uuid
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -27,9 +19,7 @@ from tests.test_account_deletion_postgres import (
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
-MIGRATIONS = Path(__file__).resolve().parents[1] / "supabase/migrations_archive"
-
-# Every table either body writes for a group unit.
+# Retained tables written for a group unit.
 PLACED_TABLES = (
     "financial_accounts",
     "financial_activity_receipts",
@@ -40,19 +30,8 @@ PLACED_TABLES = (
     "financial_records",
     "financial_record_revisions",
     "financial_activity_memberships",
-    "financial_plan_links",
-    "household_plan_archived_claims",
-    "household_plan_archived_activities",
 )
 UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-
-
-def _place_unit_before_business_spaces() -> str:
-    """The deletion_place_unit body 20261004090000 created, as a replacement."""
-    text = (MIGRATIONS / "20261004090000_account_deletion.sql").read_text()
-    start = text.index("create function argus_private.deletion_place_unit(")
-    end = text.index("revoke all on function argus_private.deletion_place_unit")
-    return "create or replace " + text[start + len("create ") : end]
 
 
 def _placeholders_for_units(world) -> dict[tuple[str, str], str]:  # noqa: ANN001, F811
@@ -73,7 +52,7 @@ def _placeholders_for_units(world) -> dict[tuple[str, str], str]:  # noqa: ANN00
     return {(kind, unit): scopes[(sk, scope)] for kind, unit, sk, scope in units}
 
 
-def _place_every_unit(world, units, *, body=None, business_account=None):  # noqa: ANN001, ANN202, F811
+def _place_every_unit(world, units, *, business_account=None):  # noqa: ANN001, ANN202, F811
     """Run deletion_place_unit over A's units, the way the service orders them,
     in a transaction that is rolled back. Returns each unit's result and every
     row of the written tables that names A, B, C or a placeholder, with copied
@@ -82,8 +61,6 @@ def _place_every_unit(world, units, *, body=None, business_account=None):  # noq
     people = [world["a"], world["b"], world["c"], *units.values()]
     with psycopg.connect(DSN) as c:
         try:
-            if body:
-                c.execute(body)
             if business_account:
                 space = c.execute(
                     "insert into public.spaces (kind, name, created_by)"
@@ -96,9 +73,6 @@ def _place_every_unit(world, units, *, body=None, business_account=None):  # noq
                 )
             c.execute(
                 "select set_config('argus.locked_history_writer', 'deletion', true)"
-            )
-            c.execute(
-                "select argus_private.deletion_remove_households_and_plans(%s)", (a,)
             )
             known = set(UUID_TEXT.findall(json.dumps(_rows_naming(c, people))))
             results = {
@@ -141,15 +115,12 @@ def _rows_naming(c, people) -> list[str]:  # noqa: ANN001
     return rows
 
 
-def test_place_unit_is_unchanged_for_personal_accounts(lane, world):  # noqa: F811
+def test_place_unit_preserves_shared_personal_accounts(lane, world):  # noqa: F811
     units = _placeholders_for_units(world)
-    before = _place_every_unit(world, units, body=_place_unit_before_business_spaces())
-    after = _place_every_unit(world, units)
-    results, rows, copies = after
-    assert copies, "no unit copied an account; the comparison would be empty"
+    results, rows, copies = _place_every_unit(world, units)
+    assert copies, "no unit copied an account; the proof would be empty"
     assert any(results.values())
     assert any("copy-of-" in row for row in rows)
-    assert after == before
 
 
 def test_place_unit_refuses_to_copy_a_business_account(lane, world):  # noqa: F811

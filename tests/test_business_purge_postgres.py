@@ -220,26 +220,6 @@ def test_existing_sweep_purges_complete_expired_graph_and_originals(
     assert deletion.command(w).resume_pending(idle_seconds=0)["resumed"] == 0
 
 
-def test_close_delete_and_purge_do_not_read_the_retired_chat_table(custody, monkeypatch):
-    w = custody
-    remover(w, monkeypatch)
-    with w["pool"].connection() as db:
-        db.execute("alter table public.conversations rename to retired_chat_unavailable")
-    try:
-        deletion.close(w)
-        assert deletion.command(w).delete_account(user_id=w["old"]).status == "done"
-        expiry(w)
-        assert deletion.command(w).resume_pending(idle_seconds=0)["done"] == 1
-        with w["pool"].connection() as db:
-            assert not db.execute(
-                "select 1 from public.spaces where id=%s", (w["space"],)
-            ).fetchone()
-        assert not w["objects"].rows
-    finally:
-        with w["pool"].connection() as db:
-            db.execute("alter table public.retired_chat_unavailable rename to conversations")
-
-
 def test_failed_object_delete_retains_retry_plan_and_sweep_finishes(custody, monkeypatch):
     w = custody
     remove = remover(w, monkeypatch)
