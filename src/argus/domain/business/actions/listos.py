@@ -366,6 +366,7 @@ def linked_standings(
     drafts: Mapping[str, list[dict[str, Any]]],
     events: Mapping[str, ImportEvent] | None = None,
     unread: Iterable[ListedDocument] = (),
+    *, complete: bool = True,
 ) -> dict[str, DraftStanding]:
     """The standings of the open drafts these receipt rows link. Each carries
     its sender, which the join check reads. ``events`` as ``events_among``
@@ -392,7 +393,7 @@ def linked_standings(
             for linked in drafts.values() for row in linked
         },
         # A draft linked after ``events`` were read is a document too.
-        every=None if events is None else sorted(
+        every=None if events is None or not complete else sorted(
             {
                 **{document.id: document for document in unread},
                 **{event.id: event.document for event in (*events.values(), *found)},

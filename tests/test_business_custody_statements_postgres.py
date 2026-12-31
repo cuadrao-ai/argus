@@ -6,7 +6,6 @@ from contextlib import contextmanager
 
 import pytest
 from argus.domain.business.custody_graph import (
-    CASCADED,
     FAMILIES,
     ROWS_PER_STATEMENT,
     CustodyGraphError,
@@ -153,7 +152,7 @@ def test_a_statement_that_fails_undoes_the_move_and_its_proofs(custody):
 
 
 @pytest.mark.owner_acts
-def test_the_move_leaves_a_cascade_to_the_database(custody):
+def test_the_retained_graph_has_no_cascaded_update(custody):
     w = custody
     with w["pool"].connection() as db:
         cascades = db.execute(
@@ -162,21 +161,7 @@ def test_the_move_leaves_a_cascade_to_the_database(custody):
             " and c.relnamespace='public'::regnamespace",
             (list(FAMILIES),),
         ).fetchall()
-    assert CASCADED == {table for (table,) in cascades}
-
-    def readers(db):
-        return db.execute(
-            "select distinct r.user_id::text from public.conversation_read_states r"
-            " join public.conversations c on c.id=r.conversation_id where c.owner_space_id=%s",
-            (w["space"],),
-        ).fetchall()
-
-    args = graph._closed_args(w)
-    with w["pool"].connection() as db:
-        assert readers(db) == [(w["old"],)]
-    assert PostgresBusinessCustodyGraph(w["pool"]).detach(**args).moved
-    with w["pool"].connection() as db:
-        assert readers(db) == [(args["reservation"].custodian_id,)]
+    assert not cascades
 
 
 @pytest.mark.owner_acts

@@ -18,11 +18,9 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    Business custody moves first through verified object copies and the claimed
    graph writer. Provider credentials are captured before its secrets are cleared.
    Departing members lose transport and access while scoped aliases preserve history.
-3. One database transaction: the person's Household and personal-plan rows
-   removed (a household nobody else joined goes whole), sources captured for
-   revocation and removed (2), invite ids forgotten (4), each shared group
-   moved to its placeholder, feedback stripped (6), then a check that nothing
-   still holds the id.
+3. One database transaction: sources captured for revocation and removed (2),
+   each shared group moved to its placeholder, feedback stripped (6), then a
+   check that nothing still holds the id.
 4. Every third-party step runs before the account delete, inside the run:
    Sign in with Apple (#793), then the captured Gmail (Google) refresh tokens,
    then PostHog person deletion (8). Revoked counts as
@@ -894,19 +892,12 @@ class AccountDeletionService:
         subject: str,
         units: dict[tuple[str, str], str],
     ) -> dict[str, int]:
-        # First, so no plan claim still names an activity a group moves below.
-        connection.execute(
-            "select argus_private.deletion_remove_households_and_plans(%s)",
-            (user_id,),
-        )
         # 2: capture every provider credential, then remove the sources.
         captured = self._capture_provider_credentials(connection, user_id, subject)
         connection.execute(
             "delete from public.financial_source_connections where user_id = %s",
             (user_id,),
         )
-        # 4: erase personal identifiers on invitation records.
-        connection.execute("select argus_private.forget_invite_party(%s)", (user_id,))
         used: set[str] = set()
         for (kind, unit), pid in sorted(units.items()):
             if connection.execute(
@@ -1109,9 +1100,9 @@ class AccountDeletionService:
 
     def _settle_late_writes(self, user_id: str, subject: str) -> None:
         """Every RESTRICT key to auth.users, read from the catalog. A write
-        that committed after the data step (a plan edit already in flight) is
-        scrubbed once more by deletion_finish; anything still holding the
-        person keeps the run pending instead of failing the Admin API delete."""
+        that committed after the data step is scrubbed once more by
+        deletion_finish; anything still holding the person keeps the run
+        pending instead of failing the Admin API delete."""
 
         query = "select argus_private.deletion_auth_blockers(%s)"
         try:

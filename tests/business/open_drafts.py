@@ -15,12 +15,23 @@ def sent(events: Iterable[ImportEvent]) -> list[dict[str, Any]]:
         {
             "id": event.id,
             "version": event.version,
-            PRINTED_PARTIES: event.resolution.get(PRINTED_PARTIES),
+            PRINTED_PARTIES: {
+                side: {key: value for key, value in party.items() if key != "name"}
+                for side, party in printed.items()
+            } if (printed := event.resolution.get(PRINTED_PARTIES)) is not None else None,
             **{
                 name: draft.get(name)
                 for name in ("document_type", "document_type_detected", "dgii_qr")
             },
-            "fiscal": draft["facts"].get("fiscal"),
+            "fiscal": (
+                {"rnc": fiscal["rnc"]}
+                if (fiscal := draft["facts"].get("fiscal")) and fiscal.get("rnc") is not None
+                else None
+            ),
+            **{
+                key: (((fiscal or {}).get(key)) or {}).get("value")
+                for key in ("ncf", "ecf")
+            },
         }
         for event in events
         if (draft := event.resolution.get("business")) is not None

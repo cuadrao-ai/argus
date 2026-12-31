@@ -112,7 +112,7 @@ domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed existing.owne
 domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed any((_member_outcome(row, prior.owner_id, arrival) == 'reading' for row in facts[prior.group_id]))
 domain/ingestion/whatsapp/reply_groups_postgres.py:_enroll_claimed _member_outcome(row, prior.owner_id, arrival) == 'reading'
 domain/business/purge.py:_delete_graph SQL where s.created_by, where s.current_owner_id with (space,)
-domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholder,) * 4
+domain/business/purge.py:_erase_objects SQL where created_by=%s with (placeholder,) * 3
 """.strip().splitlines()
     # W4 stores the person who granted phone consent in this row's owner_id.
     # Recheck that person's identified grant, independent of the Business creator.

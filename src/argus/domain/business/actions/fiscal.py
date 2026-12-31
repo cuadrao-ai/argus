@@ -259,9 +259,9 @@ def _holding(tx, numbers: list[str]) -> Iterable[_Document]:
     holding = [f"%{number}%" for number in numbers]
     rows = tx.rows(
         "select id,state,resolution->'deleted' as deleted,"
-        "resolution->'business'->'facts' as facts"
-        " from public.financial_import_events where owner_space_id=%s"
-        f" and {listed_event()}"
+        f"{COMPROBANTE_FACTS_SQL} as facts"
+        " from public.financial_import_events e where owner_space_id=%s"
+        f" and {listed_event('e')}"
         " and case when business_fiscal_number is not null"
         " then business_fiscal_number=any(%s)"
         " else resolution->'business'->'facts'->'fiscal' is not null"

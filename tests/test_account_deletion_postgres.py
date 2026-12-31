@@ -1,11 +1,4 @@
-"""Lane 6: the account deletion command end to end on real PostgreSQL.
-
-Reuses the census world (A shares plans, groups, records and households with
-B; C contributed to A's plan and left) and adds a departed binding A owns, a
-plan nobody else is in, a household only A joined, a note on a shared record,
-and Plaid and Gmail credentials. The Admin API is a fake that runs SQL on
-auth.users, here only.
-"""
+"""Account deletion end to end on real PostgreSQL and synthetic shared records."""
 
 from __future__ import annotations
 
@@ -28,26 +21,17 @@ from argus.domain.ingestion.connections_postgres import PostgresConnectionReposi
 from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 from argus.observability.product_events import actor_hash_for_user
-from psycopg_pool import ConnectionPool
 
-from tests.account_deletion_census import sweep
-from tests.account_deletion_fixtures import DSN, NOW, account, database_now, key
+from tests.account_deletion_fixtures import (
+    DSN,
+    NOW,
+    account,
+    database_now,
+    key,
+    seed_transfer,
+)
 from tests.account_deletion_fixtures import clear_retained_rows as cleanup
 from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
-from tests.account_deletion_retained_rows import (
-    add_retained_member,
-    seed_contribution,
-    seed_departure,
-    seed_invitation_history,
-    seed_plan,
-    seed_retained_group,
-)
-from tests.test_account_deletion_fk_census_postgres import (
-    HANDOFF_BLOCKERS,
-    _bill,
-    build_world,
-    probe,
-)
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
@@ -232,41 +216,6 @@ def _run(run_id: str) -> tuple:
         ).fetchone()
 
 
-def _extras(lane, world):  # noqa: ANN001, F811
-    """Seed a departed archive, a plan and a household only A is in, and
-    provider data."""
-    connections, records, _ = lane
-    a, b, c = world["a"], world["b"], world["c"]
-    h1, amid, bmid = world["households"][0], world["amid"], world["bmid"]
-    aa, ba, ca = world["aa"], world["ba"], account(records, c)
-    with connections.connection() as db, db.transaction():
-        solo = seed_plan(db, records, h1, a, amid, "bill", _bill(aa), [], [(amid, 10000)])
-        cmid = add_retained_member(db, h1, c)
-        seed_invitation_history(db, h1, a, cmid, c, NOW)
-        pair = seed_plan(db, records, h1, b, bmid, "bill", _bill(ba), [amid, cmid], [(bmid,4000),(amid,3000),(cmid,3000)])
-        seed_contribution(db, records, pair, a, amid, aa, "3")
-        seed_contribution(db, records, pair, c, cmid, ca, "4")
-
-        h3, a3 = seed_retained_group(db, a, "Third")
-        b3 = add_retained_member(db, h3, b)
-        seed_invitation_history(db, h3, a, b3, b, NOW)
-        departed = seed_plan(db, records, h3, a, a3, "bill", _bill(aa), [b3], [(a3,5000),(b3,5000)])
-        seed_contribution(db, records, departed, a, a3, aa, "7", note="regalo secreto")
-        db.execute("update public.households set admin_user_id=%s where id=%s", (b,h3))
-        seed_departure(db, h3, a3, NOW, binding=departed["binding"])
-
-        h4, a4 = seed_retained_group(db, a, "Fourth")
-        alone = seed_plan(db, records, h4, a, a4, "bill", _bill(aa), [], [(a4, 10000)])
-
-    gmail = PostgresConnectionRepository(connections.pool).create(
-        user_id=a, source="gmail", external_ref="mbx-" + key(), label="Gmail",
-        now=NOW, secret=b"g", scope=PERSONAL,
-    )
-    return dict(
-        solo=solo, pair=pair, departed=departed, h3=h3, h4=h4, alone=alone, gmail=gmail.id
-    )
-
-
 def _rows_holding(conn, *needles):  # noqa: ANN001
     """Every table in public or argus_private with a row whose text holds a needle."""
     found = []
@@ -300,10 +249,6 @@ def _ids(conn, sql, person):  # noqa: ANN001
     return sorted(str(row[0]) for row in conn.execute(sql, (person,)).fetchall())
 
 
-MEMBERSHIPS = "select id from public.household_members where user_id=%s"
-BINDINGS = "select id from public.household_plan_bindings where owner_user_id=%s"
-
-
 def _side_effect_free(placeholder, email):  # noqa: ANN001
     """Marcus: a placeholder create sends no email, records no signup or
     analytics event, and makes no profile and no beta admission."""
@@ -315,31 +260,10 @@ def _side_effect_free(placeholder, email):  # noqa: ANN001
         assert _rows_holding(c, email) == []
 
 
-def _cleanup(world, placeholders, hids):  # noqa: ANN001
+def _cleanup(world, placeholders):  # noqa: ANN001
     ids = [world["a"], world["b"], world["c"], *placeholders]
     with psycopg.connect(DSN) as c, c.transaction():
-        c.execute(
-            "delete from public.household_deletion_events where household_id=any(%s::uuid[])",
-            (hids,),
-        )
-        cleanup(c, ids, hids)
-        c.execute(
-            "delete from public.household_account_grants where household_id=any(%s::uuid[])",
-            (hids,),
-        )
-        c.execute(
-            "delete from public.household_invitations where household_id=any(%s::uuid[])",
-            (hids,),
-        )
-        c.execute(
-            "delete from public.household_command_receipts where household_id=any(%s::uuid[])",
-            (hids,),
-        )
-        c.execute(
-            "delete from public.household_members where household_id=any(%s::uuid[])",
-            (hids,),
-        )
-        c.execute("delete from public.households where id=any(%s::uuid[])", (hids,))
+        cleanup(c, ids)
         c.execute(
             "delete from public.feedback where user_id=any(%s::uuid[]) or context->>'account_email' like %s",
             (ids, f"%{world['a']}%"),
@@ -358,36 +282,64 @@ def _cleanup(world, placeholders, hids):  # noqa: ANN001
 
 @pytest.fixture
 def world(lane):  # noqa: F811
-    with ConnectionPool(DSN, min_size=1, max_size=4, open=True) as pool:
-        built = build_world(lane, pool)
-    built.update(_extras(lane, built))
-    built["placeholders"] = []
+    connections, repository, (a, b, c) = lane
+    aa, ba, ca = (account(repository, owner) for owner in (a, b, c))
+    with connections.connection() as db, db.transaction():
+        seed_transfer(db, repository, a, b, aa, ba, "40", note="regalo secreto")
+        seed_transfer(db, repository, b, a, ba, aa, "25")
+        seed_transfer(db, repository, c, b, ca, ba, "5")
+        db.execute(
+            "insert into public.profiles(id,email) select id,email from auth.users where id=%s",
+            (a,),
+        )
+        db.execute(
+            "insert into public.feedback(user_id,type,message,context) values (%s,'account_deletion_request','Borrar',%s)",
+            (a, json.dumps({"account_email": f"erasure-{a}@example.test"})),
+        )
+    for source, ref, secret in (("plaid", "item-", b"sealed"), ("gmail", "mbx-", b"g")):
+        PostgresConnectionRepository(connections.pool).create(
+            user_id=a, source=source, external_ref=ref + key(), label=source,
+            now=NOW, secret=secret, scope=PERSONAL,
+        )
+    # Keep the debt relinking and locked asset history of the shared-data fixture.
+    from argus.domain.recording.asset_schemas import AssetDetailsRequest
+    from argus.domain.recording.assets import AssetService
+    from argus.domain.recording.service import FinancialAccountService
+
+    from tests.financial_accounts.test_assets import create as create_asset
+
+    accounts = FinancialAccountService(repository, lambda: NOW)
+    assets = AssetService(accounts)
+    house = create_asset(accounts, a)
+    debts = [create_asset(accounts, a, "other_debt", "1000000", 10000) for _ in range(2)]
+    for debt in debts:
+        version = repository.get_account(
+            user_id=a, account_id=house.account.id, scope=PERSONAL
+        ).account.version
+        assets.details(
+            a,
+            house.account.id,
+            AssetDetailsRequest(
+                expected_version=version,
+                ownership_share_bps=5000,
+                related_debt_account_id=debt.account.id,
+            ),
+            key(),
+        )
+    built = dict(a=a, b=b, c=c, placeholders=[])
     try:
         yield built
     finally:
-        _cleanup(
-            built, built["placeholders"], built["households"] + [built["h3"], built["h4"]]
-        )
+        _cleanup(built, built["placeholders"])
 
 
-def test_deleting_a_sharing_person_removes_their_household_rows(lane, world):  # noqa: F811
-    a, b, c = world["a"], world["b"], world["c"]
-    h1, h2 = world["households"]
+def test_deleting_a_sharing_person_preserves_their_shared_records(lane, world):  # noqa: F811
+    a, c = world["a"], world["c"]
     with psycopg.connect(DSN) as conn:
-        plain_error, blockers, _, _ = probe(conn, a, sweep(conn))
-    assert plain_error is not None
-    assert HANDOFF_BLOCKERS <= {(i.table, i.columns) for k, i in blockers if k == "fk"}
-    with psycopg.connect(DSN) as conn:
-        email = conn.execute("select email from auth.users where id=%s", (a,)).fetchone()[
-            0
-        ]
-        memberships, bindings = _ids(conn, MEMBERSHIPS, a), _ids(conn, BINDINGS, a)
-        kept = _ids(conn, BINDINGS, b)
-        groups = _ids(
-            conn, "select unit_id from argus_private.deletion_placeholder_units(%s)", a
-        )
+        email = conn.execute("select email from auth.users where id=%s", (a,)).fetchone()[0]
+        groups = _ids(conn, "select unit_id from argus_private.deletion_placeholder_units(%s)", a)
         legs = _group_legs(conn, groups)
-    assert memberships and bindings and kept and groups and legs
+    assert groups and legs
 
     admin = SqlAuthAdmin(after_create=_side_effect_free)
     revoker = FakeRevoker()
@@ -410,30 +362,14 @@ def test_deleting_a_sharing_person_removes_their_household_rows(lane, world):  #
     ]
 
     with psycopg.connect(DSN) as conn:
-        # Nothing anywhere still holds A's id, email, memberships or plans.
-        assert _rows_holding(conn, a, email, *memberships, *bindings) == []
+        # Nothing anywhere still holds A's id or email.
+        assert _rows_holding(conn, a, email) == []
         assert _rows_holding(conn, "regalo secreto") == []
         assert not conn.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
         assert not conn.execute(
             "select 1 from public.financial_record_revisions where user_id=any(%s::uuid[]) and details ? 'note'",
             (admin.created,),
         ).fetchone()
-        # B's own plans stay. A household A ran closes with no admin, since
-        # nobody takes A's place; one only A joined is gone.
-        assert _ids(conn, BINDINGS, b) == kept
-        households = {
-            str(row[0]): tuple(None if v is None else str(v) for v in row[1:])
-            for row in conn.execute(
-                "select id, status, admin_user_id, created_by from public.households"
-                " where id = any(%s::uuid[])",
-                ([h1, h2, world["h3"], world["h4"]],),
-            ).fetchall()
-        }
-        assert households == {
-            h1: ("closed", None, None),
-            h2: ("active", b, b),
-            world["h3"]: ("active", b, None),
-        }
         # Each shared group keeps every leg and its history, under one
         # placeholder of its own.
         assert _group_legs(conn, groups) == legs
@@ -464,7 +400,7 @@ def test_deleting_a_sharing_person_removes_their_household_rows(lane, world):  #
             "select 1 from argus_private.account_deletion_revocations where subject_hash=%s",
             (subject_hash(a),),
         ).fetchone()
-    # C, who left A's household, is erased the same way afterwards.
+    # C, who shares a separate transfer with B, is erased the same way afterward.
     c_admin = SqlAuthAdmin(after_create=_side_effect_free)
     c_outcome = _service(lane, c_admin).delete_account(user_id=c)
     world["placeholders"] += c_admin.created
@@ -675,39 +611,6 @@ def test_render_deletion_plans_leave_the_pending_run_unchanged(lane, world, monk
             healthy.delete_account(user_id=a)
 
 
-def test_sender_refs_rotate_to_a_distinct_value_per_row(lane, world):  # noqa: F811
-    a = world["a"]
-    with psycopg.connect(DSN) as conn:
-        before = {
-            str(i): (str(ref), origin)
-            for i, ref, origin in conn.execute(
-                "select id, sender_ref, inviter_origin_id from public.invite_referrals"
-                " where sender_user_id=%s",
-                (a,),
-            ).fetchall()
-        }
-    assert len(before) >= 2
-    admin = SqlAuthAdmin()
-    _service(lane, admin).delete_account(user_id=a)
-    world["placeholders"] += admin.created
-    with psycopg.connect(DSN) as conn:
-        after = {
-            str(i): (str(ref), origin, sender)
-            for i, ref, origin, sender in conn.execute(
-                "select id, sender_ref, inviter_origin_id, sender_user_id"
-                " from public.invite_referrals where id = any(%s::uuid[])",
-                (list(before),),
-            ).fetchall()
-        }
-    assert set(after) == set(before)
-    refs = [ref for ref, _, _ in after.values()]
-    assert len(set(refs)) == len(refs)
-    old = {ref for ref, _ in before.values()}
-    for row, (ref, origin, sender) in after.items():
-        assert ref not in old and sender is None
-        assert origin == before[row][1]
-
-
 def test_definers_need_the_deletion_writer(lane, world):  # noqa: F811
     with psycopg.connect(DSN) as conn:
         for sql in (
@@ -731,10 +634,6 @@ def test_a_guest_is_deleted_by_the_same_command(lane):  # noqa: F811
     with psycopg.connect(DSN, autocommit=True) as c:
         c.execute("insert into auth.users(id,is_anonymous) values (%s,true)", (guest,))
         c.execute("insert into public.profiles(id) values (%s)", (guest,))
-        c.execute(
-            "insert into public.conversations(user_id,title) values (%s,'Guest')",
-            (guest,),
-        )
     admin = SqlAuthAdmin()
     try:
         outcome = _service(lane, admin).delete_account(user_id=guest)

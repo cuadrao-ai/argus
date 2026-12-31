@@ -66,7 +66,7 @@ def _receipt_reading(context: BusinessContext) -> bool | None:
 
 def _first_document(context: BusinessContext) -> bool:
     # A received document is a saved source on this Business, however it arrived.
-    return bool(context.service.uploads(context.scope))
+    return context.service.has_uploads(context.scope)
 
 
 def _team(context: BusinessContext) -> bool | None:

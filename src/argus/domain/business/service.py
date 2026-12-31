@@ -88,12 +88,13 @@ class ReceiptRows:
     """The stored rows every receipt of a Business was composed from."""
 
     #: Every listed import event of the Business, by id.
-    events: Mapping[str, ImportEvent]
+    events: dict[str, ImportEvent]
     #: Each upload's stored draft by upload id. A read with no draft yet has none.
     drafts: Mapping[str, DocumentDraft]
     #: What was read of every upload when only the open receipts were read
     #: whole. ``events`` and ``drafts`` hold no row of its closed receipts.
     heads: ReceiptHeads | None = None
+    complete: bool = True
 
 
 class BusinessService:
@@ -123,16 +124,15 @@ class BusinessService:
     def accounts_for_expenses(self, scope: BusinessScope) -> list[dict[str, Any]]:
         return [
             {
-                "id": stored.account.id,
-                "nickname": stored.account.nickname,
-                "type": stored.account.type,
-                "currency": stored.account.currency,
+                "id": account.id,
+                "nickname": account.nickname,
+                "type": account.type,
+                "currency": account.currency,
             }
-            for stored in self.accounts.list_accounts(
+            for account in self.accounts.list_account_facts(
                 user_id=scope.person_id, scope=scope.owner
             )
-            if stored.account.type in EXPENSE_ACCOUNT_TYPES
-            and not stored.account.archived
+            if account.type in EXPENSE_ACCOUNT_TYPES and not account.archived
         ]
 
     def create_account(
@@ -189,6 +189,12 @@ class BusinessService:
             and connection.id not in supporting
         ]
 
+    def has_uploads(self, scope: BusinessScope) -> bool:
+        return self.documents.hub.connections.has_live_source(
+            user_id=scope.person_id, scope=scope.owner, source="statement",
+            exclude_ids=sorted(self._supporting()),
+        )
+
     def _supporting(self, only: Sequence[str] | None = None) -> frozenset[str]:
         """The uploads that are supporting files and nothing else: all of the
         Business's, or those of ``only``."""
@@ -219,25 +225,32 @@ class BusinessService:
 
         return self._read(scope, ids)[0]
 
-    def stored_receipts(self, scope: BusinessScope) -> tuple[list[Receipt], ReceiptRows]:
+    def stored_receipts(
+        self, scope: BusinessScope, ids: Sequence[str] | None = None
+    ) -> tuple[list[Receipt], ReceiptRows]:
         """Every receipt of the Business beside the stored rows it was
         composed from."""
 
-        return self._read(scope, None)
+        return self._read(scope, ids)
 
-    def open_receipts(self, scope: BusinessScope) -> tuple[list[Receipt], ReceiptRows]:
+    def open_receipts(
+        self, scope: BusinessScope, *, arrivals: bool = False, dates: bool = False
+    ) -> tuple[list[Receipt], ReceiptRows]:
         """``stored_receipts`` with a receipt its one linked draft closed
         left as its head (``ReceiptRows.heads``), not read. The in-memory app
         reads every receipt."""
 
-        return self._read(scope, None, heads=True)
+        return self._read(scope, None, heads=True, arrivals=arrivals or dates, dates=dates)
 
-    def _heads(self, tx: ActionTransaction, scope: BusinessScope) -> ReceiptHeads:
+    def _heads(
+        self, tx: ActionTransaction, scope: BusinessScope, *, arrivals: bool, dates: bool
+    ) -> ReceiptHeads:
         from argus.domain.business.actions.fiscal import COMPROBANTE_FACTS_SQL
         from argus.domain.business.annotations import (
             SUPPORTING_SOURCE_SQL,
             UPLOAD_HELD_SQL,
         )
+        from argus.domain.ingestion.documents.store_postgres import reading_sql
         from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
         owner, space = scope.person_id, scope.owner.space_id
@@ -248,7 +261,12 @@ class BusinessService:
                 "with linked as materialized ("
                 "select b.connection_id,l.receipt_part,e.id::text as draft_id,e.state,"
                 f"e.created_at,e.resolution->'deleted' as deleted,{COMPROBANTE_FACTS_SQL} as facts,"
-                f"{listed_event('e')} as listed,"
+                + (
+                    "e.resolution#>>'{business,facts,occurred_on,value}' as draft_day,"
+                    "e.resolution#>>'{business,facts,currency,value}' as draft_currency,"
+                    if dates else ""
+                )
+                + f"{listed_event('e')} as listed,"
                 "exists(select 1 from public.financial_import_observations o"
                 " where o.event_id=e.id) as observed,"
                 "e.id in (select unnest(n.possible_duplicates)"
@@ -261,7 +279,12 @@ class BusinessService:
                 " where b.space_id=%s and e.user_id=%s)"
                 " select c.id::text as upload_id,c.source,c.status,"
                 "jsonb_typeof(d.draft)='object' as saved,r.completion_cursor,"
-                "exists(select 1 from public.business_sources s"
+                + ("(d.draft->>'created_at')::timestamptz as saved_at," if arrivals else "")
+                + (
+                    f"x.draft_day,x.draft_currency,({reading_sql()})#>>'{{receipt,occurred_on}}' as read_day,"
+                    if dates else ""
+                )
+                + "exists(select 1 from public.business_sources s"
                 " where s.space_id=c.owner_space_id and s.connection_id=c.id"
                 f" and {SUPPORTING_SOURCE_SQL} and not {UPLOAD_HELD_SQL}) as supporting,"
                 "x.receipt_part,x.draft_id,x.state,x.created_at,x.deleted,x.facts,x.listed,"
@@ -274,15 +297,17 @@ class BusinessService:
                 " left join linked x on x.connection_id=c.id"
                 " where c.user_id=%s and c.owner_space_id=%s",
                 (owner, space, space, owner, scope.acting_person_id, owner, space),
-            )
+            ),
+            dates=dates,
         )
 
     def _read(
-        self, scope: BusinessScope, ids: Sequence[str] | None, *, heads: bool = False
+        self, scope: BusinessScope, ids: Sequence[str] | None, *, heads: bool = False, arrivals: bool = False, dates: bool = False
     ) -> tuple[list[Receipt], ReceiptRows]:
         from argus.domain.business.transactions import one_read
 
         person = scope.person_id
+        complete = ids is None
         with one_read(self.imports.store) as tx:
             # Every row of the receipts comes from the one snapshot.
             documents = (
@@ -290,7 +315,7 @@ class BusinessService:
                 if tx is None
                 else self.documents.on_connection(tx.connection, recovers=False)
             )
-            found = self._heads(tx, scope) if heads and tx is not None else None
+            found = self._heads(tx, scope, arrivals=arrivals, dates=dates) if heads and tx is not None else None
             views, events = self.imports.receipt_events(
                 user_id=person,
                 states=RECEIPT_EVENT_STATES,
@@ -320,6 +345,7 @@ class BusinessService:
             {event.id: event for event in events},
             {receipt_id: read.draft for receipt_id, read in reads.items() if read.stored},
             found,
+            complete,
         )
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
