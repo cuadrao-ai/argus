@@ -38,12 +38,13 @@ from argus.domain.ingestion.receipt_review import RECEIPT_EVENT_STATES
 from argus.domain.ingestion.reconcile.model import ListedDocument
 from psycopg.types.json import Jsonb
 
+from tests import business_production_switches as switches
 from tests import test_business_actions_postgres as acting
 from tests import test_business_listos_postgres as listos
 from tests import test_financial_accounts_postgres as shared
 from tests.business.test_business_api import RECEIPT
 from tests.business_list_mix import KINDS, MONTH, MixStub, _dossier, seed
-from tests.business_list_old_path import each_reads_its_own, old_path
+from tests.business_list_old_path import each_reads_its_own, old_path, previous_size_path
 from tests.test_business_scope_switch_routes_postgres import API, _as
 from tests.test_business_spaces_migration_postgres import space
 
@@ -52,6 +53,8 @@ people = listos.people
 listos_rig = listos.rig
 users = acting.users
 actions = acting.actions
+production_env = switches.production_env
+production_rig = switches.production_rig
 #: The one instant both paths export at: the preview names its files to the
 #: minute of the transaction it reads in, and each path reads in its own.
 EXPORTED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -184,8 +187,12 @@ def _hand_lacks(draft_id: str) -> Iterator[None]:
     when it was linked after they were read."""
 
     def lacking(loaded):  # noqa: ANN001, ANN202
-        def read(self, scope):  # noqa: ANN001, ANN202
-            receipts, rows = loaded(self, scope)
+        def read(self, scope, **kwargs):  # noqa: ANN001, ANN202
+            receipts, rows = loaded(self, scope, **kwargs)
+            if rows.heads is not None and draft_id in rows.heads.unread:
+                # The date reader deliberately has no full event for this head.
+                assert draft_id not in rows.events
+                return receipts, rows
             events = {key: event for key, event in rows.events.items() if key != draft_id}
             assert len(events) < len(rows.events), draft_id
             return receipts, replace(rows, events=events)
@@ -294,6 +301,79 @@ def test_each_read_sends_the_same_statements_for_more_receipts(
     with old_path():
         more_before = _statements(rig, monkeypatch)
     assert all(more_before[read] > fewer_before[read] for read in fewer_before)
+
+
+@pytest.mark.parametrize("mixed,accepted", [(20, 0), (100, 0), (20, 30)])
+def test_the_seven_size_calls_answer_as_the_previous_path(production_rig, monkeypatch, mixed, accepted):
+    rig = production_rig
+    from tests.business_accept_support import accepting
+    from tests.business_list_mix import _read
+    from tests.business_statement_scaling import PURCHASES
+    from tests.tax_id_support import business_rnc
+    from tests.test_business_read_size_postgres import PRINTED, printed
+    from tests.test_business_request_statements_postgres import written
+
+    owner = rig.alice.headers
+    # Setup's first-document answer is false before any upload.
+    empty = _answer(rig, "GET", "/business/setup", {}, owner)
+    with previous_size_path():
+        assert _answer(rig, "GET", "/business/setup", {}, owner) == empty
+
+    seed(rig, rig.alice, mixed, workers=3, kinds=PRINTED)
+    seed(rig, rig.alice, accepted, first=mixed+1, workers=3, kinds=PRINTED[1:2])
+    added = rig.client.post(
+        f"{API}/business/accounts", headers=written(rig),
+        json={"nickname": "Caja de prueba", "type": "cash", "currency": "DOP"},
+    )
+    assert added.status_code in (200, 201), added.text
+    read_export_source = reporting_file.read_export_source
+    monkeypatch.setattr(
+        reporting_file, "read_export_source",
+        lambda *args, **kwargs: replace(read_export_source(*args, **kwargs), observed_at=EXPORTED_AT),
+    )
+    reads = (
+        ("GET", "/business/workspace", {}),
+        ("GET", "/business/setup", {}),
+        ("GET", "/business/overview", MONTH),
+        ("GET", "/business/search", {"q": "FERRETERIA"}),
+        ("GET", "/business/search", {"q": "no match"}),
+        ("POST", "/business/reports/export/preview", {"report": PURCHASES}),
+    )
+
+    head = [_answer(rig, *read, owner) for read in reads]
+    with previous_size_path():
+        assert [_answer(rig, *read, owner) for read in reads] == head
+
+    # An identical idempotency key returns the same approval and the same
+    # post-write counts from the two paths against the very same stored receipt.
+    fresh = _read(rig, rig.alice, 321, lambda i, d: {"items": printed(i)})
+    draft = _dossier(rig, rig.alice, fresh)
+    approval = f"{API}/business/drafts/{draft['draft_id']}/approve"
+    headers = written(rig)
+    body = accepting(draft, draft["approval_action"])
+    result = rig.client.post(approval, json=body, headers=headers)
+    assert result.status_code == 200, result.text
+    with previous_size_path():
+        old = rig.client.post(approval, json=body, headers=headers)
+    assert old.status_code == 200, old.text
+    assert result.json() == old.json()
+
+    # Recheck a synthetic first RNC that matches no issuer. Clear it between
+    # runs so both execute the first-registration path, not its replay.
+    profile = rig.client.get(f"{API}/business/fiscal-profile", headers=owner).json()
+    assert profile["tax_id"] is None
+    rnc = {"type": "rnc", "value": business_rnc()}
+    changed = {"name": profile["name"], "previous_name": profile["name"], "tax_id": rnc, "previous_tax_id": None}
+    path = f"{API}/business/fiscal-profile"
+    after = rig.client.patch(path, json=changed, headers=written(rig))
+    assert after.status_code == 200, after.text
+    assert after.json()["retyped_drafts"] == 0
+    cleared = rig.client.patch(path, json={**changed, "tax_id": None, "previous_tax_id": rnc}, headers=written(rig))
+    assert cleared.status_code == 200, cleared.text
+    with previous_size_path():
+        before = rig.client.patch(path, json=changed, headers=written(rig))
+    assert before.status_code == 200, before.text
+    assert after.json() == before.json()
 
 
 def test_handed_documents_are_the_comprobantes_the_database_finds(actions, faker) -> None:

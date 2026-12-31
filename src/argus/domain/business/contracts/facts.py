@@ -461,9 +461,14 @@ def fiscal_value(facts: BusinessFacts) -> FiscalValue | None:
 
     if facts.fiscal is None:
         return None
-    if isinstance(facts.fiscal.ecf, Known):
+    return fiscal_number_field(ncf=facts.fiscal.ncf.value, ecf=facts.fiscal.ecf.value)
+
+
+def fiscal_number_field(*, ncf: str | None, ecf: str | None) -> FiscalValue | None:
+    """The stored number's field, from its values. Only Known facts have a value."""
+    if ecf is not None:
         return "ecf"
-    if isinstance(facts.fiscal.ncf, Known):
+    if ncf is not None:
         return "ncf"
     return None
 
@@ -487,11 +492,13 @@ def is_personal(facts: BusinessFacts) -> bool:
     model's reading, a match, a default) is not a mark and excludes nothing."""
 
     share = facts.business_share
-    return (
-        isinstance(share, Known)
-        and share.value.kind == "none"
-        and share.origin in ("owner_stated", "member_set")
+    return personal_share(
+        share.value.kind if isinstance(share, Known) else None, share.origin
     )
+
+
+def personal_share(kind: str | None, origin: str | None) -> bool:
+    return kind == "none" and origin in ("owner_stated", "member_set")
 
 
 #: Receipt states that say the record has no comprobante fiscal.
@@ -520,21 +527,28 @@ def fiscal_question_applies(facts: BusinessFacts) -> bool:
     a sale never gets the question. The answer and the dossier's
     ``fiscal_inclusion_available`` both start here."""
 
-    kind = facts.kind
-    return (
-        is_personal(facts)
-        and fiscal_value(facts) is not None
-        and not (isinstance(kind, Known) and kind.value == "income")
-    )
+    return fiscal_question_for(is_personal(facts), fiscal_value(facts), facts.kind.value)
+
+
+def fiscal_question_for(
+    personal: bool, fiscal: FiscalValue | None, kind: str | None
+) -> bool:
+    return personal and fiscal is not None and kind != "income"
 
 
 def fiscal_inclusion(facts: BusinessFacts) -> bool | None:
     """The accountant's 606 answer when one applies, else None."""
 
-    if not fiscal_question_applies(facts) or facts.fiscal is None:
-        return None
-    answer = facts.fiscal.include_606
-    return answer.value if isinstance(answer, Known) else None
+    return include_606_for(
+        is_personal(facts), fiscal_value(facts), facts.kind.value,
+        facts.fiscal.include_606.value if facts.fiscal is not None else None,
+    )
+
+
+def include_606_for(
+    personal: bool, fiscal: FiscalValue | None, kind: str | None, answer: bool | None
+) -> bool | None:
+    return answer if fiscal_question_for(personal, fiscal, kind) else None
 
 
 def personal_mark_admits(

@@ -57,6 +57,7 @@ def project(
     cursor: str | None = None,
     intake: UploadIntake | None = None,
     rows: ReceiptRows | None = None,
+    counts_only: bool = False,
 ) -> list[dict]:
     """Each view with its activity, Bandeja place and seen mark. ``rows``:
     the stored rows of every receipt of the Business when the caller already
@@ -103,8 +104,8 @@ def project(
             from argus.api.business_drafts import overlaid
 
             originals = {row["id"]: row for row in views}
-            views, drafts = overlaid(tx, views, intake, events)
-            part_origins = _part_origins(originals, drafts)
+            views, drafts = overlaid(tx, views, intake, events, names=not counts_only)
+            part_origins = None if counts_only else _part_origins(originals, drafts)
             # The overlay exposes children only when receipt documents are
             # enabled. Their cursors are separate from the original's seen mark.
             children = {
@@ -131,6 +132,7 @@ def project(
                 drafts,
                 events,
                 [head.draft for head in rows.heads.closed] if rows and rows.heads else (),
+                complete=rows.complete if rows else True,
             )
             result = _project(
                 views,
@@ -143,7 +145,7 @@ def project(
                     tx,
                     {key: standing.facts for key, standing in standings.items()},
                     {key: standing.sender for key, standing in standings.items()},
-                ),
+                ) if not counts_only else None,
             )
             if acknowledge_id:
                 chosen = next((view for view in result if view["id"] == acknowledge_id), None)
@@ -378,7 +380,8 @@ def receipts_now(context, *, whole: bool = True) -> tuple[list[dict], dict]:  # 
 
 
 def receipts_and(
-    context, also: Callable[[], Also], *, whole: bool = True  # noqa: ANN001
+    context, also: Callable[[], Also], *, whole: bool = True,  # noqa: ANN001
+    closed_arrivals: bool = False, counts_only: bool = False,
 ) -> tuple[list[dict], dict, Also]:
     """``receipts_now`` and what ``also`` reads of the same Business, in the
     one read transaction the receipts are read in. Unless ``whole``, the
@@ -388,13 +391,14 @@ def receipts_and(
     from argus.api.business_drafts import summaries_and
 
     views, closed, (notes, more) = summaries_and(
-        context, lambda: (note_counts(context), also()), whole=whole
+        context, lambda: (note_counts(context), also()), whole=whole,
+        closed_arrivals=closed_arrivals, counts_only=counts_only,
     )
-    return views, counts(context, [*views, *closed], notes), more
+    return ([*views, *closed] if closed_arrivals else views), counts(context, [*views, *closed], notes), more
 
 
 def counts_now(context) -> dict:  # noqa: ANN001
     """The counts of the Business as it stands now: what the counts read
     and an action that has moved a row answer with."""
 
-    return receipts_now(context, whole=False)[1]
+    return receipts_and(context, lambda: None, whole=False, counts_only=True)[1]

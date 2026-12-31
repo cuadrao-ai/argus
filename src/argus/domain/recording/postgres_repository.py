@@ -119,19 +119,29 @@ class PostgresFinancialAccountRepository:
             connection.execute("set transaction isolation level repeatable read")
             return self._list_accounts(connection, user_id, scope)
 
-    def _list_accounts(
+    def list_account_facts(self, *, user_id: str, scope: OwnerScope) -> list[AccountFacts]:
+        with self._pool.connection() as connection:
+            return self._account_facts(connection, user_id, scope)
+
+    def _account_facts(
         self, connection: Connection, user_id: str, scope: OwnerScope
-    ) -> list[StoredAccount]:
+    ) -> list[AccountFacts]:
         in_scope, params = sql_predicate(scope, "owner_space_id")
         rows = connection.execute(
             f"select {_ACCOUNT_COLUMNS} from public.financial_accounts"
             f" where user_id = %s and {in_scope} order by created_at asc, id asc",
             (user_id, *params),
         ).fetchall()
-        openings = self._openings(connection, user_id, [str(row[0]) for row in rows])
+        return [_facts(row) for row in rows]
+
+    def _list_accounts(
+        self, connection: Connection, user_id: str, scope: OwnerScope
+    ) -> list[StoredAccount]:
+        accounts = self._account_facts(connection, user_id, scope)
+        openings = self._openings(connection, user_id, [account.id for account in accounts])
         records = [
-            hydrate(connection, StoredAccount(_facts(row), openings.get(str(row[0]))))
-            for row in rows
+            hydrate(connection, StoredAccount(account, openings.get(account.id)))
+            for account in accounts
         ]
         from .canonical_groups import VisibleAccounts, load
 
