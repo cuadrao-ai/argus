@@ -126,14 +126,29 @@ def test_a_head_has_no_field_for_what_was_not_read() -> None:
         "upload_id",
         "draft",
         "receipt_part",
+        "saved_at",
     ]
-    [view] = _closed_views(ReceiptHeads.of([_row()]).closed, UploadIntake(frozenset(), {}))
+    heads = ReceiptHeads.of([_row(draft_id=str(uuid4()))]).closed
+    assert heads[0].saved_at is None
+    intake = UploadIntake(frozenset(), {})
+    [view] = _closed_views(heads, intake)
     assert view.keys() == {"id", "email_original", "status", "deleted", "activity", "bandeja_group"}
     # A reader that needs a whole receipt fails on a head. It never reads an empty value.
     with pytest.raises(KeyError):
         view["received_at"]
     with pytest.raises(AttributeError):
-        ReceiptHeads.of([_row()]).closed[0].draft.resolution  # noqa: B018
+        heads[0].draft.resolution  # noqa: B018
+    with pytest.raises(AssertionError):
+        _closed_views(heads, intake, {})
+
+
+def test_an_arrival_read_carries_the_saved_upload_time() -> None:
+    heads = ReceiptHeads.of([_row(draft_id=str(uuid4()), saved_at=MADE)]).closed
+    intake = UploadIntake(frozenset(), {})
+    [plain] = _closed_views(heads, intake)
+    assert "received_at" not in plain
+    [view] = _closed_views(heads, intake, {})
+    assert view["received_at"] == MADE
 
 
 @pytest.mark.parametrize("state", ["accepted", "dismissed"])
@@ -194,7 +209,12 @@ def test_the_counts_read_a_head_as_they_read_its_receipt() -> None:
     }
 
 
-def test_the_heads_read_no_table_the_whole_read_does_not() -> None:
+@pytest.mark.parametrize(
+    ("arrivals", "dates"),
+    [(False, False), (True, False), (True, True)],
+    ids=["plain", "arrivals", "dates"],
+)
+def test_the_heads_read_no_table_the_whole_read_does_not(arrivals: bool, dates: bool) -> None:
     sent: list[str] = []
     scope = SimpleNamespace(
         person_id=str(uuid4()),
@@ -202,9 +222,13 @@ def test_the_heads_read_no_table_the_whole_read_does_not() -> None:
         owner=SimpleNamespace(space_id=str(uuid4())),
     )
     tx = SimpleNamespace(rows=lambda statement, params: sent.append(statement) or [])
-    BusinessService._heads(None, tx, scope)
-    [statement] = sent
-    tables = set(re.findall(r"\b(?:from|join)\s+\(?(public\.\w+)", statement))
+    BusinessService._heads(None, tx, scope, arrivals=arrivals, dates=dates)
+    assert sent
+    tables = {
+        table
+        for statement in sent
+        for table in re.findall(r"\b(?:from|join)\s+\(?(public\.\w+)", statement)
+    }
     assert "public.financial_import_events" in tables
     # A link or an observation is not in the list version. The whole read's
     # own statements read them, so the heads read no table it does not.

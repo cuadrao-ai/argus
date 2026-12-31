@@ -5265,6 +5265,14 @@ accept path recorded.
   in America/Santo_Domingo), and `/overview` and `/expenses` accept an omitted
   `to`, which means that day; the web sends no `to` for this month, last 30
   days and all. A `from` after `to` answers 422 `period_reversed`.
+  Registros keeps this read for its legacy saved-records source. In
+  `TransaccionesPanel.tsx`, live mode with Igualar off uses the reports panel,
+  not `useTransacciones.ts`. The legacy panel constructs a saved-records source.
+  With Igualar on, `transacciones-adapter.ts` falls back to that source when
+  the bank routes are off or the Business has no imported statement. In live
+  mode the saved-records load then requests `/overview` together with expenses,
+  ventas and workspace; fixture mode loads its selected fixture source instead.
+  The route and its totals are unchanged.
 - Web receipt upload failures stay in the selected file's row. A failed
   save keeps that file, its idempotency key and its AI choice for a manual
   retry. Unsupported files offer another file instead of retrying. The format

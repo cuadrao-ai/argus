@@ -13,7 +13,11 @@ from loguru import logger
 from argus.domain.business.actions import dossier, mutations
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import ExistingDraft
-from argus.domain.business.contracts.facts import BusinessResolution, Known
+from argus.domain.business.contracts.facts import (
+    BusinessResolution,
+    Known,
+    fiscal_number_field,
+)
 from argus.domain.business.document_type import (
     PRINTED_PARTIES,
     Party,
@@ -32,15 +36,29 @@ from argus.domain.ingestion.documents.models import ExtractionBatch
 from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 #: What the recheck reads of a Business draft, beside its fiscal facts.
-_READ = ("document_type", "document_type_detected", "dgii_qr")
+_READ = {"document_type": "text", "document_type_detected": "boolean", "dgii_qr": "jsonb"}
 _OPEN_DRAFTS = (
-    f"select id::text as id,version,resolution->'{PRINTED_PARTIES}' as {PRINTED_PARTIES},"
-    + "".join(f"resolution#>'{{business,{name}}}' as {name}," for name in _READ)
-    + "resolution#>'{business,facts,fiscal}' as fiscal"
-    " from public.financial_import_events"
-    " where user_id=%s and owner_space_id=%s and state='open'"
-    f" and resolution ? 'business' and {listed_event()}"
-    " order by created_at,id"
+    "select e.id::text as id,e.version,"
+    f"case when jsonb_typeof(r.{PRINTED_PARTIES})='object' then "
+    "jsonb_build_object('issuer',"
+    f"(r.{PRINTED_PARTIES}->'issuer')-'name','buyer',"
+    f"(r.{PRINTED_PARTIES}->'buyer')-'name') end as {PRINTED_PARTIES},"
+    + "".join(f"b.{name}," for name in _READ)
+    + "case when f.rnc is not null then jsonb_build_object('rnc',f.rnc) end as fiscal,"
+    "f.ncf->>'value' as ncf,f.ecf->>'value' as ecf"
+    " from public.financial_import_events e"
+    # The resolution is large and often toasted. Split each object once
+    # rather than decompressing the whole resolution for each field.
+    f" cross join lateral jsonb_to_record(e.resolution) as r({PRINTED_PARTIES} jsonb,business jsonb)"
+    " cross join lateral jsonb_to_record(r.business) as b("
+    + ",".join(f"{name} {column_type}" for name, column_type in _READ.items())
+    + ",facts jsonb)"
+    " cross join lateral jsonb_to_record("
+    "case when jsonb_typeof(b.facts->'fiscal')='object' then b.facts->'fiscal' end"
+    ") as f(rnc jsonb,ncf jsonb,ecf jsonb)"
+    " where e.user_id=%s and e.owner_space_id=%s and e.state='open'"
+    f" and e.resolution ? 'business' and {listed_event('e')}"
+    " order by e.created_at,id"
 )
 
 
@@ -70,7 +88,8 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         fiscal = resolution.facts.fiscal
         rnc = fiscal.rnc if fiscal is not None and isinstance(fiscal.rnc, Known) else None
         read_rnc = rnc.value if rnc is not None else None
-        number = mutations.saved_number(resolution.facts)
+        number_field = fiscal_number_field(ncf=draft["ncf"], ecf=draft["ecf"])
+        number = draft[number_field] if number_field is not None else None
         document_type = resolution.document_type
         if resolution.document_type_detected:
             issuer, buyer = (

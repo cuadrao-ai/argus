@@ -170,6 +170,18 @@ class PostgresConnectionRepository:
             )
         ]
 
+    def has_live_source(
+        self, *, user_id: str, scope: OwnerScope, source: SourceKind, exclude_ids: Sequence[str]
+    ) -> bool:
+        in_scope, params = sql_predicate(scope, "owner_space_id")
+        row = self._one(
+            f"select exists(select 1 from public.financial_source_connections"
+            f" where user_id=%s and {in_scope} and source=%s and {_LIVE}"
+            " and not id=any(%s::uuid[])) as found",
+            (user_id, *params, source, list(exclude_ids)),
+        )
+        return bool(row and row["found"])
+
     def find_live(
         self, *, source: SourceKind, external_ref: str
     ) -> list[SourceConnection]:

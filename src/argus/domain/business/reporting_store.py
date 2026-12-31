@@ -682,24 +682,23 @@ def read_606(
         ]
         if not activities:
             return {}
+        drafts = _PostgresTx(connection, live.context.owner_id, live.context.scope)
+        events = _business(drafts.events_of(
+            _RECORDED_DRAFT_STATES, [], [activity["activity_id"] for activity in activities],
+        ))
+        resolutions = _resolutions(events)
         with connection.cursor(row_factory=dict_row) as cursor:
             approved, _, _ = fiscal_snapshot(
-                cursor, live.context, activities, only_these=True
+                cursor, live.context, activities, only_these=True, drafts=resolutions,
             )
-        drafts = _PostgresTx(connection, live.context.owner_id, live.context.scope)
-        events = drafts.events_of(
-            _RECORDED_DRAFT_STATES,
-            [record.draft_id for record in approved if record.draft_id],
-            [record.activity_id for record in approved],
-        )
-        speaking = _speaking_drafts(approved, _business(events))
+        speaking = _speaking_drafts(approved, events)
         answers: dict[str, Purchase606 | None] = {}
         for record in approved:
             event = speaking.get(record.activity_id)
             if event and event.state == "accepting":
                 continue
             draft = (
-                BusinessResolution.model_validate(event.resolution["business"]).facts
+                resolutions[event.id].facts
                 if event
                 else None
             )

@@ -117,7 +117,7 @@ def test_parent_receipt_only_offers_its_own_actions(monkeypatch, converted):
     )
     monkeypatch.setattr(
         business_drafts, "linked_drafts",
-        lambda *_: {str(upload): [parent_row, child_row] if converted else [parent_row]},
+        lambda *_, **kwargs: {str(upload): [parent_row, child_row] if converted else [parent_row]},
     )
 
     def projected(context, views, **_):

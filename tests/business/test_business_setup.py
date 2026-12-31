@@ -3,12 +3,20 @@ whether each is done; a step whose feature is off is not sent."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 from argus.api.routers import business_setup
+from argus.domain.business.scope import BusinessScope
 from argus.domain.business.service import BusinessService
 from argus.domain.business.setup import SetupFacts, setup_steps
+from argus.domain.ingestion.connections import (
+    ConnectionStatus,
+    InMemoryConnectionRepository,
+)
+from argus.domain.ingestion.contract import SourceKind
+from argus.domain.owner_scope import BusinessSpace
 from faker import Faker
 
 fake = Faker()
@@ -55,16 +63,27 @@ def test_each_step_carries_its_own_fact(fact: str, done: bool):
     assert step["done"] is done
 
 
-def _context(*, reading: dict | None, sources: tuple = ()):  # noqa: ANN202
-    space_id, person_id = fake.uuid4(), fake.uuid4()
+def _context(
+    *, reading: dict | None, sources: tuple[tuple[SourceKind, ConnectionStatus], ...] = ()
+):  # noqa: ANN202
+    scope = BusinessScope(person_id=fake.uuid4(), owner=BusinessSpace(fake.uuid4()))
     consent = None if reading is None else SimpleNamespace(status=lambda *_: reading)
-    hub = SimpleNamespace(connections=SimpleNamespace(list=lambda **_: list(sources)))
+    connections = InMemoryConnectionRepository()
+    now = datetime(2026, 11, 3, tzinfo=timezone.utc)
+    for source, status in sources:
+        row = connections.create(
+            user_id=scope.person_id, source=source, external_ref=fake.uuid4(),
+            label=None, now=now, scope=scope.owner,
+        )
+        if status == "disconnected":
+            connections.disconnect(user_id=scope.person_id, connection_id=row.id, now=now)
+        elif status != "active":
+            connections.record_failure(
+                connection_id=row.id, code="fixture_failure", status=status, now=now,
+            )
+    hub = SimpleNamespace(connections=connections)
     return SimpleNamespace(
-        scope=SimpleNamespace(
-            owner=SimpleNamespace(space_id=space_id),
-            person_id=person_id,
-            acting_person_id=person_id,
-        ),
+        scope=scope,
         service=BusinessService(SimpleNamespace(business_receipt_consent=consent, hub=hub), SimpleNamespace(store=None, money=SimpleNamespace(accounts=None))),
     )
 
@@ -96,8 +115,7 @@ def test_every_feature_on_reads_each_fact_from_its_owner(monkeypatch):
     owner = SimpleNamespace(owner=True)
     accountant = SimpleNamespace(owner=False)
     _wire(monkeypatch, email=True, invitations=True, whatsapp_linked=True, grants=(owner, accountant), tax_id={"type": "rnc", "value": "131245678"})
-    received = SimpleNamespace(id=fake.uuid4(), source="statement", status="ready")
-    steps = _read(_context(reading={"available": True, "enabled": False}, sources=(received,)))
+    steps = _read(_context(reading={"available": True, "enabled": False}, sources=(("statement", "active"),)))
     assert {key: step["done"] for key, step in steps.items()} == {
         "created": True,
         "fiscal_identity": True,
@@ -129,9 +147,16 @@ def test_a_default_name_is_not_a_legal_name(monkeypatch):
 
 @pytest.mark.parametrize(
     ("source", "status", "done"),
-    [("statement", "ready", True), ("statement", "disconnected", False), ("bank", "ready", False)],
+    [
+        ("statement", "active", True),
+        ("statement", "needs_reauth", True),
+        ("statement", "error", True),
+        ("statement", "disconnected", False),
+        ("bank", "active", False),
+    ],
 )
-def test_only_a_received_document_completes_the_first_document(monkeypatch, source: str, status: str, done: bool):
+def test_only_a_received_document_completes_the_first_document(
+    monkeypatch, source: SourceKind, status: ConnectionStatus, done: bool
+):
     _wire(monkeypatch, email=None, invitations=False, whatsapp_linked=None, grants=(), tax_id=None)
-    connection = SimpleNamespace(id=fake.uuid4(), source=source, status=status)
-    assert _read(_context(reading=None, sources=(connection,)))["first_document"]["done"] is done
+    assert _read(_context(reading=None, sources=((source, status),)))["first_document"]["done"] is done
