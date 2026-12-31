@@ -94,6 +94,27 @@ def account(records, owner, amount=1000, currency="DOP", share=10000, kind="chec
     ).stored.account.id
 
 
+def seed_transfer(db, repository, actor, recipient, source, target, amount, *, note=None):
+    from argus.domain.recording import canonical_groups
+    from argus.domain.recording.money_plan import plan
+    from argus.domain.recording.money_postgres import persist
+    from argus.domain.recording.money_schemas import MoneyRequest
+
+    req = MoneyRequest(
+        kind="transfer",
+        amount=amount,
+        occurred_at=NOW,
+        time_zone="UTC",
+        note=note,
+        source_account_id=source,
+        destination_account_id=target,
+    )
+    canonical = canonical_groups.load(repository, db, {actor, recipient}, scope=PERSONAL)
+    result = plan(canonical.records, req, None, NOW, actor_id=actor)
+    owners = {record.account.id: record.account.user_id for record in canonical.records}
+    persist(db, actor, result, owners)
+
+
 def clear_retained_rows(c, users, hids=()):
     ids = list(users)
     bindings = [

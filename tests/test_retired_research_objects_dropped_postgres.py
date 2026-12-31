@@ -8,6 +8,7 @@ production data.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
@@ -148,6 +149,55 @@ KEPT_FUNCTIONS = (
     "public.argus_search_symbol_casefold",
     "public.bind_new_guest_conversation",
     "public.protect_guest_workspace_policy_fields",
+)
+
+
+# Retired stores stay present until the separate drop migration ships.
+RETIRING_TABLES = (
+    "argus_private.invite_code_digests",
+    "public.argus_memory_vectors",
+    "public.beta_admissions",
+    "public.beta_invitations",
+    "public.beta_invite_quota_grants",
+    "public.chat_turn_lifecycles",
+    "public.checkpoint_blobs",
+    "public.checkpoint_migrations",
+    "public.checkpoint_writes",
+    "public.checkpoints",
+    "public.conversation_read_states",
+    "public.conversations",
+    "public.financial_budgets",
+    "public.financial_debt_plans",
+    "public.financial_expectations",
+    "public.financial_goal_allocation_revisions",
+    "public.financial_goal_allocations",
+    "public.financial_goals",
+    "public.financial_plan_definition_revisions",
+    "public.financial_plan_links",
+    "public.financial_plan_receipts",
+    "public.financial_plan_responsibilities",
+    "public.financial_plan_selections",
+    "public.financial_shortcut_device_tokens",
+    "public.financial_source_gmail_senders",
+    "public.guest_funnel_milestones",
+    "public.guest_workspace_handoffs",
+    "public.guest_workspaces",
+    "public.household_account_grants",
+    "public.household_command_receipts",
+    "public.household_deletion_events",
+    "public.household_invitations",
+    "public.household_members",
+    "public.household_plan_archived_activities",
+    "public.household_plan_archived_allocations",
+    "public.household_plan_archived_claims",
+    "public.household_plan_bindings",
+    "public.household_plan_participants",
+    "public.household_plan_receipts",
+    "public.households",
+    "public.invite_referrals",
+    "public.invite_sender_refs",
+    "public.messages",
+    "public.visitor_usage_counters",
 )
 
 
@@ -298,3 +348,22 @@ def test_kept_chat_and_guest_rows_still_write_and_delete() -> None:
             ).fetchone() == (0,)
         finally:
             connection.rollback()
+
+
+def test_retired_tables_have_no_incoming_foreign_key_from_a_retained_table(cursor: Any) -> None:
+    cursor.execute(
+        "select conrelid::regclass::text, conname, confrelid::regclass::text"
+        " from pg_constraint where contype='f' and confrelid=any(%s::regclass[])"
+        " and not conrelid=any(%s::regclass[])",
+        (list(RETIRING_TABLES), list(RETIRING_TABLES)),
+    )
+    assert cursor.fetchall() == []
+
+
+def test_deletion_finish_does_not_name_retired_tables(cursor: Any) -> None:
+    cursor.execute("select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)")
+    definition = cursor.fetchone()[0]
+    for table in RETIRING_TABLES:
+        assert not re.search(r"\b" + re.escape(table.split(".")[-1]) + r"\b", definition), table
+    assert "deletion_remove_households_and_plans" not in definition
+    assert "forget_invite_party" not in definition

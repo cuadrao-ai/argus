@@ -309,8 +309,8 @@ class PostgresBusinessPurge:
             with self.connections.connection() as db:
                 self._live(db, run, claim)
                 if db.execute(
-                    "select 1 from public.spaces where created_by=%s union all select 1 from public.financial_accounts where user_id=%s union all select 1 from public.financial_source_connections where user_id=%s union all select 1 from public.conversations where user_id=%s limit 1",
-                    (placeholder,) * 4,
+                    "select 1 from public.spaces where created_by=%s union all select 1 from public.financial_accounts where user_id=%s union all select 1 from public.financial_source_connections where user_id=%s limit 1",
+                    (placeholder,) * 3,
                 ).fetchone():
                     raise BusinessPurgePending("business_purge_placeholder_in_use")
             try:

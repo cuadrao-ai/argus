@@ -894,19 +894,12 @@ class AccountDeletionService:
         subject: str,
         units: dict[tuple[str, str], str],
     ) -> dict[str, int]:
-        # First, so no plan claim still names an activity a group moves below.
-        connection.execute(
-            "select argus_private.deletion_remove_households_and_plans(%s)",
-            (user_id,),
-        )
         # 2: capture every provider credential, then remove the sources.
         captured = self._capture_provider_credentials(connection, user_id, subject)
         connection.execute(
             "delete from public.financial_source_connections where user_id = %s",
             (user_id,),
         )
-        # 4: erase personal identifiers on invitation records.
-        connection.execute("select argus_private.forget_invite_party(%s)", (user_id,))
         used: set[str] = set()
         for (kind, unit), pid in sorted(units.items()):
             if connection.execute(
