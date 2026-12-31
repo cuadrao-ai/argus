@@ -533,6 +533,26 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   `personal_invite_sender_limit`; other limits or mail refusal/ambiguity use
   `personal_invite_send_failed` (429, 502 or 503). Both new routes answer 404
   when off, before identity or data access.
+- `POST /api/v1/business/reports/export` answers with the `X-Invite-Card` header,
+  exposed to the web origin, only when the invite card is due after that file.
+  Its value is the form exported, `606` or `607`. No header means no card. The
+  file is a DGII file with lines that held no record back
+  (`RecordsFile.pending_count` is zero); the table export never carries it. The
+  server keeps the Santo Domingo month of the person's first such file and
+  decides in one statement: that month is before the current one, the card was
+  shown fewer than 3 times, the last showing is at least 3 calendar months old,
+  the person never closed it, and they have no accepted invitation. The limits
+  are per person, across Businesses and devices. The decision never fails or
+  delays the export: with invitations off it does no work and writes nothing, it
+  waits at most 1 second for a connection, and a failure is logged and answered
+  as no header.
+- `POST /api/v1/personal-invitations/card/shown` and `POST
+  /api/v1/personal-invitations/card/closed` are signed-in only, take no body and
+  answer 204 no-store. The web sends `shown` when the card is drawn, not when it
+  is offered. The server counts a showing only while the card is still due, so a
+  second tab or a replay adds none. `closed` ends the card for that person. Both
+  answer 404 when invitations are off, before identity or data access, and 403
+  from an untrusted browser origin.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the

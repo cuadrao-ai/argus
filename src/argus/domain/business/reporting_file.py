@@ -195,6 +195,10 @@ class RecordsFile:
     media_type: str
     content: bytes
     row_count: int = 0
+    #: The DGII form this file is; ``None`` for the table as the person sees it.
+    form: Literal["606", "607"] | None = None
+    #: Records the form held back, the count the preview states.
+    pending_count: int = 0
 
 
 Cell = str | Decimal | date | None
@@ -271,6 +275,10 @@ class _DgiiSelection:
     pending_fiscal: tuple[ReportRecord, ...]
     pending_rate: tuple[ReportRecord, ...]
     rnc_suppliers: tuple[RncSupplier, ...]
+
+    @property
+    def pending_count(self) -> int:
+        return len(self.pending_fiscal) + len(self.pending_rate)
 
 
 def _dgii_selection(
@@ -416,7 +424,7 @@ def summarize_export(
         dgii=DgiiExport(
             form=form,
             record_count=len(dgii.lines),
-            pending_count=len(dgii.pending_fiscal) + len(dgii.pending_rate),
+            pending_count=dgii.pending_count,
             pending_fiscal_count=len(dgii.pending_fiscal),
             pending_rate_count=len(dgii.pending_rate),
             pending_rate_currencies=_currencies(dgii.pending_rate),
@@ -677,7 +685,9 @@ def build_file(
             for name, label in columns
             for part in (("AAAAMM", "DD") if name in split_dates else (None,))
         )
-        records = _dgii_records(source, _dgii_selection(source, request))
+        selection = _dgii_selection(source, request)
+        pending_count = selection.pending_count
+        records = _dgii_records(source, selection)
         rows = [
             [
                 cell
@@ -693,6 +703,7 @@ def build_file(
         dates = [record.occurred_on for record in records]
         sheet = form
     else:
+        form, pending_count = None, 0
         selected = _with_currencies(request, choice.currencies)
         if selected is None:
             raise ActionError("invalid_input", "business_export_currency_required")
@@ -722,9 +733,12 @@ def build_file(
     filename = _filename(
         source, request, choice.mode, dates, choice.format, business_name, locale
     )
-    if choice.format == "csv":
-        return RecordsFile(filename, CSV, _csv(headers, rows), len(rows))
-    return RecordsFile(filename, XLSX, _xlsx(sheet, headers, rows), len(rows))
+    media_type, content = (
+        (CSV, _csv(headers, rows))
+        if choice.format == "csv"
+        else (XLSX, _xlsx(sheet, headers, rows))
+    )
+    return RecordsFile(filename, media_type, content, len(rows), form, pending_count)
 
 
 def preview_export(

@@ -700,6 +700,7 @@ SETTLED_BY_AUTH = {
     "argus_private.business_saved_report_views.actor_id",
     "argus_private.business_workspace_commands.actor_id",
     "argus_private.document_read_turns.person_id",
+    "argus_private.personal_invitation_cards.person_id",
     "argus_private.personal_invitations.sender_id",
     "public.business_bank_imports.imported_by",
     "public.business_bank_line_outcomes.created_by",
@@ -758,6 +759,7 @@ def _person_columns(db):
         or table in {
             "argus_private.access_request_mail",
             "argus_private.document_read_turns",
+            "argus_private.personal_invitation_cards",
             "argus_private.personal_invitations",
         }
     }

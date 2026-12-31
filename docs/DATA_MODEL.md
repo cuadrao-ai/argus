@@ -82,6 +82,7 @@ Alpha MVP requires these primary entities:
 private_alpha_allowlist
 argus_private.access_request_mail
 argus_private.access_request_notice_days
+argus_private.personal_invitation_cards
 argus_private.personal_invitations
 profiles
 feedback
@@ -3234,6 +3235,18 @@ access request and Auth identity records. The table has RLS and no client or
 service API table grants. Sender deletion cascades the person's invitations;
 account erasure deletes invitations to the current or originally requested
 address. It leaves approved access belonging to others untouched.
+
+`argus_private.personal_invitation_cards` (migration
+`20261231225000_personal_invitation_cards.sql`) holds one row per person for the
+invite card that follows a clean 606 or 607 export: `first_clean_month` (the
+first day of the Santo Domingo month of their first such file, never changed),
+`shown_count`, `last_shown_at` and `closed_at`. It never grows per export. The
+export inserts the row or reads it in one statement; a showing is counted only
+while the card is still due, by the same rule that offers it
+(`argus.domain.personal_invitation_card`, which also holds the limits). Whether
+the person sent an invitation is read from `argus_private.personal_invitations`
+and is not copied here. The table has RLS and no client or service API table
+grants. Auth deletion cascades the person's row.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and

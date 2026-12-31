@@ -155,6 +155,7 @@ Every uuid column whose name marks a person or a membership, or that has a forei
 |---|---|---|
 | `argus_private.account_deletion_runs.user_id` | yes | **none** |
 | `argus_private.document_read_turns.person_id` | no | `auth.users` CASCADE |
+| `argus_private.personal_invitation_cards.person_id` | no | `auth.users` CASCADE |
 | `apple_sign_in_credentials.user_id` | no | `auth.users` RESTRICT |
 | `beta_admissions.user_id` | no | `auth.users` CASCADE |
 | `beta_invitations.created_by` | yes | `auth.users` SET NULL |
@@ -606,6 +607,7 @@ at its original day-30 deadline. Private retry plans outlive graph deletion.
 | `argus_private.business_workspace_commands` | `actor_id` | `auth.users` | CASCADE | NO ACTION | no | Private replay metadata, not membership or document authority. | Synthetic workspace replay and client privilege tests. | Remove replay metadata with its actor; preserve Business assets and original custody. |
 | `argus_private.business_workspace_commands` | `space_id` | `spaces` | CASCADE | NO ACTION | no | Private replay metadata scoped to one Business. | Synthetic workspace replay and client privilege tests. | Remove with the Business at its existing purge boundary. |
 | `argus_private.document_read_turns` | `person_id` | `auth.users` | CASCADE | NO ACTION | no | Private last-granted turn only. | Synthetic fair-turn erasure tests. | Auth deletion removes the person's turn. |
+| `argus_private.personal_invitation_cards` | `person_id` | `auth.users` | CASCADE | NO ACTION | no | Own invite card month and showings only. | Synthetic invite card erasure test. | Auth deletion removes the person's row. |
 | `argus_private.personal_invitations` | `reservation_id` | `argus_private.business_invite_sends` | NO ACTION | NO ACTION | no | Refers to the reservation that may settle this email. | Synthetic delivery fencing and erasure tests. | The invitation goes with the sender or requested recipient; the anonymous reservation can remain. |
 | `argus_private.personal_invitations` | `sender_id` | `auth.users` | CASCADE | NO ACTION | no | Own personal link and email invitations. | Synthetic personal invitation erasure tests. | Delete when the sender is erased; no Business access is touched. |
 | `argus_private.business_departure_aliases` | `space_id` | `spaces` | CASCADE | NO ACTION | no | Scoped Business writer only. | Synthetic local PostgreSQL custody and purge tests. | Preserve until verified identity cleanup or day-30 purge; never use an Auth cascade as the retention decision. |
