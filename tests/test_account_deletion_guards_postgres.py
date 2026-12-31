@@ -4,7 +4,6 @@ same world as test_account_deletion_postgres.py."""
 
 from __future__ import annotations
 
-import json
 import uuid
 
 import psycopg
@@ -19,7 +18,6 @@ from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 from tests.account_deletion_fixtures import DSN
 from tests.account_deletion_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_postgres import (
-    FailingAnalytics,
     FakeRevoker,
     SqlAuthAdmin,
     _age,
@@ -134,9 +132,6 @@ def test_locked_owner_columns_move_only_inside_the_deletion_writer(lane, world):
     a, b = world["a"], world["b"]
     tables = {
         "financial_record_revisions": "user_id",
-        "household_plan_archived_claims": "activity_owner_id",
-        "household_plan_archived_activities": "activity_owner_id",
-        "financial_goal_allocation_revisions": "account_owner_id",
     }
     roles = ("service_role", "authenticated")
     forced = [
@@ -246,31 +241,6 @@ def test_two_sweeps_at_once_resume_a_run_once(lane, world):  # noqa: F811
     assert [c[0] for c in revoker.calls] == ["gmail"]
     # PostHog was done on the first pass; neither sweep repeats it.
     assert analytics.calls == []
-
-
-def test_a_plan_edit_after_the_data_step_still_finishes(lane, world):  # noqa: F811
-    """Priya 4: a write already in flight commits after the data step and
-    holds the person through a RESTRICT key. The run scrubs it right before
-    the Admin API delete instead of failing there."""
-    a = world["a"]
-    admin = SqlAuthAdmin()
-    with pytest.raises(AccountDeletionIncomplete):
-        _service(lane, admin, analytics=FailingAnalytics()).delete_account(user_id=a)
-    world["placeholders"] += admin.created
-    with psycopg.connect(DSN, autocommit=True) as c:
-        c.execute(
-            "insert into public.financial_budgets(id,user_id,body) values (%s,%s,%s)",
-            (str(uuid.uuid4()), a, json.dumps({"version": 1})),
-        )
-        assert c.execute(
-            "select argus_private.deletion_auth_blockers(%s)", (a,)
-        ).fetchall() == [("public.financial_plan_definition_revisions.owner_id",)]
-    run_id = _run_id(a)
-    outcome = _service(lane, SqlAuthAdmin()).delete_account(user_id=a)
-    assert outcome.status == "done"
-    assert _run(run_id)[0] == "done"
-    with psycopg.connect(DSN) as c:
-        assert not c.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
 
 
 def _take_claim(user_id: str, *, release: bool = False) -> None:

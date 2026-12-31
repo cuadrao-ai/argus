@@ -393,7 +393,6 @@ def test_deleting_the_person_hands_the_business_to_custody(users) -> None:  # no
         rows = {
             "financial_accounts": account(db, owner, business),
             "financial_source_connections": connection(db, owner, business),
-            "conversations": conversation(db, owner, business),
             "financial_import_events": event(db, owner, business),
         }
         link = sender_link(db, owner, os.urandom(32))

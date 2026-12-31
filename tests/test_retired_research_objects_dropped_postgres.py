@@ -8,12 +8,15 @@ production data.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
+MIGRATIONS = Path(__file__).resolve().parents[1] / "supabase/migrations"
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
 
 pytestmark = pytest.mark.skipif(
@@ -148,6 +151,55 @@ KEPT_FUNCTIONS = (
     "public.argus_search_symbol_casefold",
     "public.bind_new_guest_conversation",
     "public.protect_guest_workspace_policy_fields",
+)
+
+
+# Retired stores stay present until the separate drop migration ships.
+RETIRING_TABLES = (
+    "argus_private.invite_code_digests",
+    "public.argus_memory_vectors",
+    "public.beta_admissions",
+    "public.beta_invitations",
+    "public.beta_invite_quota_grants",
+    "public.chat_turn_lifecycles",
+    "public.checkpoint_blobs",
+    "public.checkpoint_migrations",
+    "public.checkpoint_writes",
+    "public.checkpoints",
+    "public.conversation_read_states",
+    "public.conversations",
+    "public.financial_budgets",
+    "public.financial_debt_plans",
+    "public.financial_expectations",
+    "public.financial_goal_allocation_revisions",
+    "public.financial_goal_allocations",
+    "public.financial_goals",
+    "public.financial_plan_definition_revisions",
+    "public.financial_plan_links",
+    "public.financial_plan_receipts",
+    "public.financial_plan_responsibilities",
+    "public.financial_plan_selections",
+    "public.financial_shortcut_device_tokens",
+    "public.financial_source_gmail_senders",
+    "public.guest_funnel_milestones",
+    "public.guest_workspace_handoffs",
+    "public.guest_workspaces",
+    "public.household_account_grants",
+    "public.household_command_receipts",
+    "public.household_deletion_events",
+    "public.household_invitations",
+    "public.household_members",
+    "public.household_plan_archived_activities",
+    "public.household_plan_archived_allocations",
+    "public.household_plan_archived_claims",
+    "public.household_plan_bindings",
+    "public.household_plan_participants",
+    "public.household_plan_receipts",
+    "public.households",
+    "public.invite_referrals",
+    "public.invite_sender_refs",
+    "public.messages",
+    "public.visitor_usage_counters",
 )
 
 
@@ -298,3 +350,153 @@ def test_kept_chat_and_guest_rows_still_write_and_delete() -> None:
             ).fetchone() == (0,)
         finally:
             connection.rollback()
+
+
+def test_retired_tables_have_no_incoming_foreign_key_from_a_retained_table(cursor: Any) -> None:
+    cursor.execute(
+        "select conrelid::regclass::text, conname, confrelid::regclass::text"
+        " from pg_constraint where contype='f' and confrelid=any(%s::regclass[])"
+        " and not conrelid=any(%s::regclass[])",
+        (list(RETIRING_TABLES), list(RETIRING_TABLES)),
+    )
+    assert cursor.fetchall() == []
+
+
+def test_deletion_finish_does_not_name_retired_tables(cursor: Any) -> None:
+    cursor.execute("select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)")
+    definition = cursor.fetchone()[0]
+    for table in RETIRING_TABLES:
+        assert not re.search(r"\b" + re.escape(table.split(".")[-1]) + r"\b", definition), table
+    assert "deletion_remove_households_and_plans" not in definition
+    assert "forget_invite_party" not in definition
+
+
+def _erasure_migration() -> str:
+    return (MIGRATIONS / "20261231144200_erasure_without_retired_tables.sql").read_text()
+
+
+def test_erasure_guard_lists_every_retiring_table() -> None:
+    migration = _erasure_migration()
+    inventory = re.search(
+        r"v_tables constant regclass\[\] := array\[(.*?)\];", migration, re.S
+    )
+    assert inventory is not None
+    names = re.findall(r"'([\w.]+)'::regclass", inventory.group(1))
+    assert len(names) == len(RETIRING_TABLES) == 44
+    assert set(names) == set(RETIRING_TABLES)
+    assert re.findall(r"if v_table = '([\w.]+)'::regclass then", migration) == [
+        "public.checkpoint_migrations"
+    ]
+
+
+def _previous_deletion_finish() -> str:
+    text = (MIGRATIONS / "20261224111500_personal_invitations.sql").read_text()
+    prefix = "create or replace function argus_private.deletion_finish("
+    start = text.index(prefix)
+    return text[start:text.index("\n$$;", start) + len("\n$$;")]
+
+
+def _deletion_finish_definition(db: Any) -> str:
+    return db.execute(
+        "select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)"
+    ).fetchone()[0]
+
+
+def _erasure_migration_body() -> str:
+    migration = _erasure_migration()
+    assert migration.startswith("begin;\n") and migration.rstrip().endswith("commit;")
+    return migration.removeprefix("begin;\n").rstrip().removesuffix("commit;")
+
+
+def test_erasure_migration_refuses_legacy_plan_history_and_keeps_erasure() -> None:
+    """A rejected migration must leave the previous deletion function usable."""
+    from datetime import date
+
+    from tests.account_deletion_retained_rows import seed_plan, seed_retained_group
+
+    body = _erasure_migration_body()
+    person = str(uuid4())
+    with psycopg.connect(DSN) as db, db.transaction(force_rollback=True):
+        db.execute(_previous_deletion_finish())
+        previous = _deletion_finish_definition(db)
+        db.execute(
+            "insert into auth.users(id,email,is_anonymous) values(%s,%s,false)",
+            (person, f"migration-guard-{person}@example.test"),
+        )
+        group, member = seed_retained_group(db, person)
+        seed_plan(
+            db, None, group, person, member, "bill",
+            {
+                "kind": "bill", "title": "Synthetic plan", "currency": "DOP",
+                "amount": "100", "account_id": None,
+                "schedule": {"cadence": "once", "start_date": date.today().isoformat()},
+            },
+        )
+        assert db.execute(
+            "select count(*) from public.financial_plan_definition_revisions where owner_id=%s",
+            (person,),
+        ).fetchone()[0] > 0
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState) as raised:
+            with db.transaction():
+                db.execute(body)
+        message = raised.value.diag.message_primary
+        assert "retired tables are not empty" in message
+        assert "financial_plan_definition_revisions" in message
+        assert "financial_expectations" in message
+        assert "household_plan_bindings" in message
+        assert _deletion_finish_definition(db) == previous
+        assert db.execute(
+            "select exists(select 1 from public.financial_plan_definition_revisions where owner_id=%s)",
+            (person,),
+        ).fetchone() == (True,)
+
+        db.execute("select set_config('argus.locked_history_writer', 'deletion', true)")
+        db.execute("select argus_private.deletion_finish(%s, null)", (person,))
+        db.execute("delete from auth.users where id=%s", (person,))
+        assert db.execute(
+            "select 1 from auth.users where id=%s", (person,)
+        ).fetchone() is None
+        assert db.execute(
+            "select 1 from public.financial_plan_definition_revisions where owner_id=%s",
+            (person,),
+        ).fetchone() is None
+
+
+
+def test_erasure_migration_accepts_empty_retired_tables_with_checkpoint_versions() -> None:
+    from psycopg import sql
+
+    relations = [sql.Identifier(*table.split(".")) for table in RETIRING_TABLES]
+    def row_counts(db: Any) -> tuple[int, ...]:
+        return tuple(
+            db.execute(sql.SQL("select count(*) from {}").format(table)).fetchone()[0]
+            for table in relations
+        )
+
+    with psycopg.connect(DSN, autocommit=True) as db:
+        before = row_counts(db)
+        current = _deletion_finish_definition(db)
+        with db.transaction(force_rollback=True):
+            # Other synthetic fixtures can leave old invite history. Build the
+            # empty case privately inside this rolled-back transaction; no kept
+            # table or prior fixture row is removed outside it.
+            db.execute(sql.SQL("truncate table {}").format(sql.SQL(", ").join(
+                table for name, table in zip(RETIRING_TABLES, relations, strict=True)
+                if name != "public.checkpoint_migrations"
+            )))
+            db.execute(_previous_deletion_finish())
+            previous = _deletion_finish_definition(db)
+            db.execute(
+                "insert into public.checkpoint_migrations(v) values (1) on conflict do nothing"
+            )
+            checkpoint_count = db.execute(
+                "select count(*) from public.checkpoint_migrations"
+            ).fetchone()[0]
+            db.execute(_erasure_migration_body())
+            assert _deletion_finish_definition(db) != previous
+            assert "deletion_remove_households_and_plans" not in _deletion_finish_definition(db)
+            assert db.execute(
+                "select count(*) from public.checkpoint_migrations"
+            ).fetchone() == (checkpoint_count,)
+        assert row_counts(db) == before
+        assert _deletion_finish_definition(db) == current

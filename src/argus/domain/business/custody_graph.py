@@ -53,10 +53,6 @@ FAMILIES = {
     "financial_import_account_links": "connection_id=any(%(connections)s::uuid[]) or account_id=any(%(accounts)s::uuid[])",
     "financial_document_extractions": "connection_id=any(%(connections)s::uuid[])",
     "financial_import_observations": "event_id=any(%(events)s::uuid[]) or connection_id=any(%(connections)s::uuid[])",
-    "conversations": "owner_space_id=%(s)s",
-    "messages": "conversation_id=any(%(conversations)s::uuid[])",
-    "chat_turn_lifecycles": "conversation_id=any(%(conversations)s::uuid[])",
-    "conversation_read_states": "conversation_id=any(%(conversations)s::uuid[])",
     "business_invoice_issues": "space_id=%(s)s",
     "business_sources": "space_id=%(s)s",
     "business_draft_revisions": "space_id=%(s)s",
@@ -110,9 +106,6 @@ PERSON_KEYS = {
 #: A move has a time limit per statement, so none grows with the Business.
 ROWS_PER_STATEMENT = 500
 
-#: Rows that a foreign key rewrites together with the row they belong to.
-CASCADED = frozenset({"conversation_read_states"})
-
 #: The kinds of source whose key names its author, as ``<kind>:<person>:<key>``.
 AUTHORED_SOURCES = ("web", "capture")
 
@@ -135,7 +128,6 @@ class PersonColumns:
 
 _PERSON_TEXT = "%(person)s::uuid::text"
 _ACCOUNT = "join public.financial_accounts p on p.id=t.account_id"
-_CONVERSATION = "join public.conversations p on p.id=t.conversation_id"
 _RECORD = (
     "join public.financial_records r on r.id=t.record_id"
     " left join public.financial_accounts p on p.id=r.account_id"
@@ -232,12 +224,6 @@ PERSON_COLUMNS = {
         {"user_id": Heir.CUSTODIAN},
         "p.owner_space_id",
         "join public.financial_import_events p on p.activity_id=t.id",
-    ),
-    "messages": PersonColumns(
-        {"user_id": Heir.CUSTODIAN}, "p.owner_space_id", _CONVERSATION
-    ),
-    "chat_turn_lifecycles": PersonColumns(
-        {"user_id": Heir.CUSTODIAN}, "p.owner_space_id", _CONVERSATION
     ),
 }
 
@@ -471,7 +457,7 @@ class PostgresBusinessCustodyGraph:
                     sql.SQL(",").join(sql.Identifier(k[0]) for k in keys)
                 )
             )
-            # A minimal nameless profile is required by existing Business chat keys.
+            # The custodian keeps a minimal nameless profile.
             db.execute(
                 "insert into public.profiles(id,email,username) select id,email,%s from auth.users where id=%s on conflict(id) do nothing",
                 ("exmiembro-" + reservation.custodian_id[:8], reservation.custodian_id),
@@ -485,8 +471,6 @@ class PostgresBusinessCustodyGraph:
                 Heir.NOBODY: None,
             }
             for table, rows in graph.items():
-                if table in CASCADED:
-                    continue
                 self._write(
                     db,
                     space_id,
@@ -557,7 +541,6 @@ class PostgresBusinessCustodyGraph:
             ("financial_accounts", "accounts"),
             ("financial_source_connections", "connections"),
             ("financial_import_events", "events"),
-            ("conversations", "conversations"),
         ):
             scope[name] = ids(table, "owner_space_id=%s", (space,))
         scope["records"] = ids(
@@ -572,20 +555,6 @@ class PostgresBusinessCustodyGraph:
                 (scope["records"], scope["events"], scope["records"], scope["records"]),
             )
         ]
-        if not lock:
-            return scope
-        for table, column, values in (
-            ("financial_goal_allocations", "account_id", scope["accounts"]),
-            ("financial_goal_allocation_revisions", "account_id", scope["accounts"]),
-            ("financial_plan_links", "activity_id", scope["activities"]),
-        ):
-            if db.execute(
-                sql.SQL(
-                    "select exists(select 1 from public.{} where {}=any(%s::uuid[]))"
-                ).format(sql.Identifier(table), sql.Identifier(column)),
-                (values,),
-            ).fetchone()[0]:
-                raise CustodyGraphError("business_custody_cross_scope_link")
         return scope
 
     @staticmethod
@@ -759,13 +728,6 @@ class PostgresBusinessCustodyGraph:
             " (select id from public.business_ownership_transfers where space_id=%s)",
             (scope["s"],),
         )
-        for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-            db.execute(
-                sql.SQL("delete from public.{} where thread_id=any(%s)").format(
-                    sql.Identifier(table)
-                ),
-                (scope["conversations"],),
-            )
         # Canonical sources/documents were locked first. Transport is not retained authority.
         db.execute(
             "delete from public.business_email_deliveries where space_id=%s",
@@ -779,16 +741,6 @@ class PostgresBusinessCustodyGraph:
             " and transport_envelope is not null",
             (scope["s"],),
         )
-        for table in (
-            "financial_source_gmail_senders",
-            "financial_shortcut_device_tokens",
-        ):
-            db.execute(
-                sql.SQL(
-                    "delete from public.{} where connection_id=any(%s::uuid[])"
-                ).format(sql.Identifier(table)),
-                (scope["connections"],),
-            )
         clear_receipt_read_states(db, scope["s"], user)
         db.execute(
             "delete from public.business_sender_leases where space_id=%s", (scope["s"],)
