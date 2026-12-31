@@ -142,6 +142,11 @@ $$;
 delete from argus_private.business_custody_deferred_keys
 where constraint_name = 'conversations_owner_space_fkey';
 
+-- These two retired policies and their foreign-key targets point at each
+-- other. All three relations are locked and dropped in this transaction.
+drop policy conversations_guest_session_active on public.conversations;
+drop policy messages_guest_session_active on public.messages;
+
 -- Children first. A dependency not named here stops the transaction.
 drop table argus_private.invite_code_digests;
 drop table public.argus_memory_vectors;
