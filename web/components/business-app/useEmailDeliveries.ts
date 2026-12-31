@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { classifyFailure } from "@/lib/failure-screen";
 import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/business-email";
 import type { BusinessDataSource } from "./business-data";
 import { loadFailure, type LoadFailure } from "./bandeja-sources";
@@ -57,7 +58,13 @@ export function useEmailDeliveries({ source, enabled, receiving, revision, busin
         else setStalled(true);
       } catch (error) {
         if (!current) return;
-        setLoaded((value) => ({ key: businessKey, items: value.key === businessKey ? value.items : null, failure: loadFailure(error) }));
+        const failure = loadFailure(error);
+        const kind = classifyFailure(error);
+        const refused = failure.refused || kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed";
+        setLoaded((value) => ({
+          key: businessKey, items: refused ? NO_EMAILS : value.key === businessKey ? value.items : null,
+          failure: refused ? { ...failure, refused: true } : failure,
+        }));
         onAnswered?.(revision, false);
       } finally {
         if (current) setRefreshing(false);

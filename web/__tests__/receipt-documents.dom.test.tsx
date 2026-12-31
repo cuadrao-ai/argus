@@ -114,6 +114,12 @@ test("a scan before creation uses the frame, selects all, leaves missing date an
   assert.deepEqual(ui.requested, ["original"]);
 });
 
+test("a multi-document record opened after reading starts on its first listed page", async () => {
+  const ui = await mount({ document_list: { ...parent, documents: parent.documents.slice(1) } });
+  assert.match(ui.text(), /Dos/);
+  assert.equal(pages.at(-1), 2);
+});
+
 test("none, one and several selected; only intended row indexes are sent and the opening list keeps its neighbours", async () => {
   const ui = await mount({ document_list: parent }, ["ahead", "scan", "behind"], "inbox");
   await ui.click(ui.checkboxes()[0]);

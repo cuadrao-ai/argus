@@ -62,6 +62,15 @@ export function isOpenRecord(panel: BusinessPanelState, target: BusinessPanelSta
   return false;
 }
 
+/** Giving an already open record its way back is not a new visit to it. */
+export function settledRecordList(previous: BusinessPanelState | null | undefined, next: BusinessPanelState | null | undefined): boolean {
+  if (!previous || !next) return false;
+  if ((previous.kind !== "receipt" && previous.kind !== "draft") || (next.kind !== "receipt" && next.kind !== "draft")) return false;
+  return isOpenRecord(previous, next) && previous.list === undefined && next.list !== undefined
+    && previous.detailsCard === next.detailsCard && previous.reviewList === next.reviewList
+    && previous.confirmDelete === next.confirmDelete && previous.dossierTab === next.dossierTab;
+}
+
 export type RecordTrayValue = Readonly<{
   /** The drawer's pinned footer; the record's actions are portalled here. */
   footer: HTMLElement | null;

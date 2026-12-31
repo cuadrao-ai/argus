@@ -176,8 +176,13 @@ function ReceptionWorkspace() {
   }, []);
   const pending = search.pending || !arrivals || records.notes === null || records.emails === null || (view === "eliminados" && deletedNotes.items === null);
   const failed = !!searchFailure || !!arrivals?.failure || records.error || !!records.notesFailure || !!records.emailsFailure || (view === "eliminados" && !!deletedNotes.failure);
+  const heldSourcesFailure = (!!records.notesFailure || !!records.emailsFailure)
+    && (!records.notesFailure || records.notes !== null && !records.notesFailure.refused)
+    && (!records.emailsFailure || records.emails !== null && !records.emailsFailure.refused)
+    && !searchFailure && !arrivals?.failure && !records.error && !deletedNotes.failure;
+  const hidesRows = failed && !heldSourcesFailure;
   // The first page's wait: the screen is its own layout, with placeholder rows shown after the shared delay.
-  const waiting = pending && !failed;
+  const waiting = pending && !hidesRows;
   const placeholdersShown = useDelayedPending(waiting);
   const reference = searchFailure?.reference ?? deletedNotes.failure?.reference ?? arrivals?.failure?.reference ?? records.notesFailure?.reference ?? records.emailsFailure?.reference ?? null;
   const retryableSources = (["notes", "emails"] as const).filter(key => {
@@ -197,7 +202,7 @@ function ReceptionWorkspace() {
   const rowsToAdmit = useEffectEvent(() => latestRows);
   // Ordinary arrivals go on top. Creating a document family fills the original's slot instead.
   useEffect(() => {
-    if (pending || failed) return;
+    if (pending || hidesRows) return;
     const latest = admissionKey ? admissionKey.split("|") : [];
     if (admittedIds === null) { setAdmittedIds(latest); return; }
     const restored = new Set((deletedNotes.items ?? []).map(note => `note:${note.draft_id}`));
@@ -207,7 +212,7 @@ function ReceptionWorkspace() {
     arrived(landed);
     const listed = rowsToAdmit();
     setAdmittedIds(current => current === null ? current : admitReceptionRows(current, landed, listed));
-  }, [pending, failed, admittedIds, admissionKey, deletedNotes.items, hold, arrived]);
+  }, [pending, hidesRows, admittedIds, admissionKey, deletedNotes.items, hold, arrived]);
   const byId = new Map(latestRows.map(row => [`${row.kind}:${row.id}`, row]));
   const rows = (admittedIds ?? latestIds).map(id => byId.get(id)).filter((row): row is ReceptionRow => !!row);
   const senders = [...new Map(rows.flatMap((row): [string, SenderOption][] => { const sender = receptionSentBy(row); return sender ? [[sender.id, { id: sender.id, name: sentByName(t, sender) }]] : []; })).values()].sort((a, b) => a.name.localeCompare(b.name, locale));
@@ -315,7 +320,7 @@ function ReceptionWorkspace() {
         />
       ) : null}
       <div className={styles.topline} data-surface-block="tabs">
-        <BusinessListTabs label={word("views")} idPrefix="reception-tab" controls="reception-list" value={view} onChange={chooseTab} items={VIEWS.map(value => ({ value, label: <>{word(VIEW_WORD[value])}{value !== "all" ? <span className={styles.count} data-testid={`reception-count-${value}`}>{pending || failed ? "-" : counts[value] ?? "-"}</span> : null}</> }))} />
+        <BusinessListTabs label={word("views")} idPrefix="reception-tab" controls="reception-list" value={view} onChange={chooseTab} items={VIEWS.map(value => ({ value, label: <>{word(VIEW_WORD[value])}{value !== "all" ? <span className={styles.count} data-testid={`reception-count-${value}`}>{pending || hidesRows ? "-" : counts[value] ?? "-"}</span> : null}</> }))} />
       </div>
       <ListFilterToolbar controlsClassName={styles.toolbar} selecting={selectionCount > 0} chips={searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}>
         {searchInBar ? null : <ReceptionSearch value={query} onChange={searchQuery} />}
@@ -341,7 +346,7 @@ function ReceptionWorkspace() {
         </ul>}
         {!pending && !failed && !shown.length ? empty.kind === "filtered" ? <EmptyState {...empty} testId="reception-empty" /> : <ReceptionEmptyState {...empty} /> : null}
       </div>
-      {!failed ? <RecordsPaginationControls loading={waiting} shown={placeholdersShown} count={matched.length} page={currentPage} pages={pages} pageSize={pageSize} rangeLabel={t("business.reception_preview.document_range", { from: matched.length ? (currentPage - 1) * pageSize + 1 : 0, to: Math.min(currentPage * pageSize, matched.length), count: matched.length })} label={word("pagination")} pageSizeLabel={word("page_size")} onPageChange={next => { setSelectedIds([]); setPage(next); }} onPageSizeChange={size => { setSelectedIds([]); setPageSize(size); setPage(1); }} /> : null}
+      {!hidesRows ? <RecordsPaginationControls loading={waiting} shown={placeholdersShown} count={matched.length} page={currentPage} pages={pages} pageSize={pageSize} rangeLabel={t("business.reception_preview.document_range", { from: matched.length ? (currentPage - 1) * pageSize + 1 : 0, to: Math.min(currentPage * pageSize, matched.length), count: matched.length })} label={word("pagination")} pageSizeLabel={word("page_size")} onPageChange={next => { setSelectedIds([]); setPage(next); }} onPageSizeChange={size => { setSelectedIds([]); setPageSize(size); setPage(1); }} /> : null}
       {(view !== "eliminados" && records.notesTruncated) ? <p className={styles.historyNote}>{t("business.inbox.notes_latest")}</p> : null}
       {deletion.dialog}
       <ConfirmDialog isOpen={approval.asking !== null} tone="primary" isBusy={approval.busy} title={t("business.reception_preview.placeholder.approve_confirm", { count: approval.asking?.length ?? 0 })} description={t("business.reception_preview.placeholder.approve_confirm_help", { count: approval.asking?.length ?? 0 })} confirmLabel={t("business.dossier.approve_action")} cancelLabel={t("common.cancel")} onCancel={approval.cancel} onConfirm={approval.confirm} />

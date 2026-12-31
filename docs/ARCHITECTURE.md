@@ -478,6 +478,14 @@ What the person sees lives in
 The server decides the group and the label of every Bandeja row. The web
 renders them and decides neither.
 
+A passing failure of a workspace, directory, setup, notes or email reread does not
+withdraw the last answer for the chosen Business. The workspace's held answer
+names its grant and revision; a failed read with no answer still shows its
+existing failure screen. Failed background reads ask again with the next
+answered receipt-list check. A refusal withdraws the affected data at once.
+The open invitation form follows the last directory permission; its menu
+entry still waits for a ready directory.
+
 `record_origins` in `src/argus/domain/business/record_origin.py` supplies the channel, sender, arrival, file name and size on receipt and dossier responses, including after a note save. A stored capture identifies a WhatsApp file even when the file was saved earlier.
 The first file or message sets the arrival shown in Bandeja, the dossier and Inicio.
 `record_title` in `src/argus/domain/business/receipts.py` names receipts, dossiers and saved records. Search uses the full reviewed name.
@@ -863,6 +871,14 @@ The dossier is the one view of a record, opened from the Bandeja or from
 Registros. What the person sees lives in
 [the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#receipt-detail).
 Request and response shapes are in `docs/API_CONTRACT.md`.
+
+The open record has one mounted body, even when its frame changes between
+the tray and the full page. Unsaved values remain in their own editors;
+resize does not create a new record. A reading receipt and its prepared
+dossier share the record controller, original viewer, jump list and
+deletion confirmation. A multiple-document result keeps the PDF page and
+zoom the person was using while reading. Leaving the record still respects its unsaved-edit
+guard.
 
 **Floating layers.** `web/components/ui/useFloatingLayer.ts` positions the
 dossier's anchored surfaces in the native top layer without changing their
