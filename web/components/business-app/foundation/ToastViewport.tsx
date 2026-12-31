@@ -5,8 +5,9 @@ import { createPortal } from "react-dom";
 import { CircleAlert, CircleCheck, Info, X, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import { FOCUS_RING, TOAST_CARD, TOAST_TONES } from "./presentation";
-import { dismissToast, mountToastViewport, runToastAction, setToastDeckPaused, springEasing, TOAST_EXIT_MS, toastDuration, toastTimeLeft, useToastExits, useToasts, type Toast, type ToastExit, type ToastKind } from "./toasts";
+import { compactSecondaryButtonClass } from "../business-ui";
+import { FOCUS_RING, TOAST_CARD, TOAST_INK, TOAST_TONES } from "./presentation";
+import { answerToastQuestion, closeToastQuestion, dismissToast, mountToastViewport, runToastAction, setToastDeckPaused, springEasing, TOAST_EXIT_MS, toastDuration, toastTimeLeft, useToastExits, useToasts, withdrawToastQuestions, type Toast, type ToastExit, type ToastKind, type ToastQuestion } from "./toasts";
 
 const SPRING = springEasing(180, 20);
 const GAP = 8;
@@ -18,6 +19,10 @@ const PHONE_BOTTOM = { "--toast-phone-bottom": "calc(64px + env(safe-area-inset-
 const SWIPE_DISTANCE = 45;
 const SWIPE_FLICK = 0.5;
 const ICON: Record<ToastKind, LucideIcon> = { info: Info, success: CircleCheck, error: CircleAlert };
+const CLOSE_BUTTON = `relative flex size-11 shrink-0 items-center justify-center rounded-full ${TOAST_TONES.info.ink} hover:bg-black/5 ${FOCUS_RING} dark:hover:bg-white/10`;
+const QUESTION_GROW = "top 260ms cubic-bezier(.22,1,.36,1)";
+const QUESTION_OLD_FADE = "opacity 120ms ease-out";
+const QUESTION_NEW_FADE = "opacity 190ms ease-out 70ms, transform 190ms ease-out 70ms";
 
 export const ReportToastDrawer = createContext<(drawer: HTMLElement | null) => void>(() => {});
 
@@ -130,6 +135,17 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   }, [focus, host, hover, items, opened, surface]);
   useLayoutEffect(() => mountToastViewport(), []);
 
+  // A press anywhere else on the page is the person moving on.
+  const asking = items.some(toast => toast.turnsInto || toast.question);
+  useEffect(() => {
+    if (!asking) return;
+    const onPress = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !viewport.current?.contains(event.target)) withdrawToastQuestions();
+    };
+    document.addEventListener("pointerdown", onPress, true);
+    return () => document.removeEventListener("pointerdown", onPress, true);
+  }, [asking]);
+
   useEffect(() => {
     if (!items.some(toast => toast.action)) return;
     const undo = new Set([t("business.transactions.undo"), t("business.dossier.supporting.undo")]);
@@ -138,7 +154,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
         || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
       const active = event.target instanceof Element ? event.target : document.activeElement;
       if (active instanceof Element && active.closest("input,textarea,[contenteditable]:not([contenteditable='false']),[role='textbox']")) return;
-      const front = items.find(toast => toast.action && undo.has(toast.action.label));
+      const front = items.find(toast => toast.action && !toast.question && undo.has(toast.action.label));
       if (!front) return;
       event.preventDefault();
       runToastAction(front.id);
@@ -148,7 +164,7 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
   }, [items, t]);
 
   useLayoutEffect(() => {
-    if (!frontToast?.action || opened) return;
+    if (!frontToast?.action || frontToast.question || opened) return;
     let frame = 0;
     const ring = viewport.current?.querySelector<SVGCircleElement>(`[data-toast-ring="${frontToast.id}"]`);
     if (!ring) return;
@@ -210,30 +226,29 @@ export function ToastViewport({ drawer = null, workspace = null, pageFooter = nu
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocus(false);
       }}
     >
-      {cards.map(card => <ToastCard key={card.toast.id} {...card} onHeight={measure} surface={surface} />)}
+      {cards.map(card => <ToastCard key={card.toast.id} {...card} height={height(card.toast.id)} onHeight={measure} surface={surface} />)}
     </div>
   </div>;
   return host ? createPortal(deck, host) : deck;
 }
 
 function ToastCard({
-  toast, index, y, folded, exit, onHeight, surface,
+  toast, index, y, folded, exit, height, onHeight, surface,
 }: {
   toast: Toast;
   index: number;
   y: number;
   folded: boolean;
   exit?: ToastExit["reason"];
+  height: number;
   onHeight: (id: number, height: number | null) => void;
   surface: HTMLElement | null;
 }) {
-  const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number; at: number; pointerId: number; axis?: "x" | "y" } | null>(null);
   const [entered, setEntered] = useState(false);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const tone = TOAST_TONES[toast.kind];
-  const Icon = ICON[toast.kind];
 
   useLayoutEffect(() => {
     const node = ref.current;
@@ -308,6 +323,7 @@ function ToastCard({
     aria-hidden={hidden || undefined}
     data-testid={exit ? undefined : "toast"}
     data-toast-exit={exit}
+    data-toast-question={toast.question ? "" : undefined}
     data-kind={toast.kind}
     onPointerDown={hidden ? undefined : onPointerDown}
     onPointerMove={hidden ? undefined : onPointerMove}
@@ -319,22 +335,82 @@ function ToastCard({
       opacity: !entered || exit ? 0 : Math.max(0.25, 1 - (Math.abs(drag.x) + Math.max(0, drag.y)) / 240),
       transition, zIndex: exit ? 0 : 4 - index,
     } as CSSProperties}
-    className={`group absolute inset-x-0 bottom-0 origin-top touch-none rounded-surface border motion-reduce:!transition-[opacity] motion-reduce:![--toast-slide:0px] ${TOAST_CARD} ${tone.border} ${exit ? "pointer-events-none" : ""}`}
+    className={`group absolute inset-x-0 bottom-0 origin-top touch-none rounded-surface border motion-reduce:!transition-[opacity] motion-reduce:![--toast-slide:0px] ${toast.question ? `border-transparent ${TOAST_INK}` : `${TOAST_CARD} ${tone.border}`} ${exit ? "pointer-events-none" : ""}`}
   >
-    <span className="pointer-events-none absolute inset-0 hidden rounded-surface bg-black/5 group-data-[toast-folded=true]:block dark:bg-black/15" />
-    <div inert={hidden || undefined} className="flex min-h-[58px] items-center gap-2 py-1.5 pl-3 pr-1 group-data-[toast-folded=true]:invisible">
-      <Icon className={`size-5 shrink-0 ${tone.ink}`} aria-hidden="true" data-toast-icon="" />
-      <p className="min-w-0 flex-1 break-words py-2 text-[14px] leading-5" data-toast-message="">{toast.text}</p>
-      {toast.action && <button type="button" onClick={() => runToastAction(toast.id)}
-        className={`min-h-11 max-w-[40%] shrink-0 break-words rounded-full px-2 text-sm font-medium underline-offset-4 hover:underline ${FOCUS_RING}`}>{toast.action.label}</button>}
-      <button type="button" aria-label={t("common.close", "Close")} onClick={() => dismissToast(toast.id)}
-        className={`relative flex size-11 shrink-0 items-center justify-center rounded-full ${TOAST_TONES.info.ink} hover:bg-black/5 ${FOCUS_RING} dark:hover:bg-white/10`}>
-        {toast.action && <svg viewBox="0 0 28 28" className={`pointer-events-none absolute size-7 ${tone.ink}`} fill="none" aria-hidden="true">
-          <circle cx="14" cy="14" r="13" stroke="currentColor" strokeWidth="2" pathLength="1" strokeDasharray="1" transform="rotate(-90 14 14)"
-            data-toast-ring={toast.id} style={{ strokeDashoffset: 1 - toastTimeLeft(toast.id) / toastDuration(toast) }} />
-        </svg>}
+    {toast.question
+      ? <QuestionCard toast={toast} question={toast.question} from={height} hidden={hidden} />
+      : <>
+        <span className="pointer-events-none absolute inset-0 hidden rounded-surface bg-black/5 group-data-[toast-folded=true]:block dark:bg-black/15" />
+        <NoticeRow toast={toast} hidden={hidden} />
+      </>}
+  </div>;
+}
+
+/** The words and buttons of a notice. A question keeps them, unreachable, while they fade under it. */
+function NoticeRow({ toast, hidden, fading }: { toast: Toast; hidden: boolean; fading?: CSSProperties }) {
+  const { t } = useTranslation();
+  const tone = TOAST_TONES[toast.kind];
+  const Icon = ICON[toast.kind];
+  return <div inert={hidden || undefined} aria-hidden={fading ? true : undefined} data-toast-fading={fading ? "" : undefined} style={fading}
+    className={`flex min-h-[58px] items-center gap-2 py-1.5 pl-3 pr-1 ${fading ? "pointer-events-none absolute inset-x-0 bottom-0 motion-reduce:!transition-none" : "group-data-[toast-folded=true]:invisible"}`}>
+    <Icon className={`size-5 shrink-0 ${tone.ink}`} aria-hidden="true" data-toast-icon={fading ? undefined : ""} />
+    <p className="min-w-0 flex-1 break-words py-2 text-[14px] leading-5" data-toast-message={fading ? undefined : ""}>{toast.text}</p>
+    {toast.action && <button type="button" onClick={() => runToastAction(toast.id)}
+      className={`min-h-11 max-w-[40%] shrink-0 break-words rounded-full px-2 text-sm font-medium underline-offset-4 hover:underline ${FOCUS_RING}`}>{toast.action.label}</button>}
+    <button type="button" aria-label={t("common.close", "Close")} onClick={() => dismissToast(toast.id)} className={CLOSE_BUTTON}>
+      {toast.action && !fading && <svg viewBox="0 0 28 28" className={`pointer-events-none absolute size-7 ${tone.ink}`} fill="none" aria-hidden="true">
+        <circle cx="14" cy="14" r="13" stroke="currentColor" strokeWidth="2" pathLength="1" strokeDasharray="1" transform="rotate(-90 14 14)"
+          data-toast-ring={toast.id} style={{ strokeDashoffset: 1 - toastTimeLeft(toast.id) / toastDuration(toast) }} />
+      </svg>}
+      <span className="grid size-7 place-items-center" aria-hidden="true"><X className="size-4" /></span>
+    </button>
+  </div>;
+}
+
+/**
+ * A notice grown into its question. The box keeps its bottom edge and width: the
+ * surface rises from the notice's height while the old words fade where they stood.
+ */
+function QuestionCard({ toast, question, from, hidden }: { toast: Toast; question: ToastQuestion; from: number; hidden: boolean }) {
+  const { t } = useTranslation();
+  const tone = TOAST_TONES[toast.kind];
+  const [start] = useState(from);
+  const [grown, setGrown] = useState(false);
+  const shown = useRef(false);
+  const cameFrom = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => setGrown(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    if (shown.current) return;
+    shown.current = true;
+    question.onShown?.();
+  }, [question]);
+
+  const answer = (button: HTMLButtonElement) => {
+    const active = document.activeElement;
+    const before = active instanceof HTMLElement && active !== document.body && !button.parentElement?.contains(active) ? active : cameFrom.current;
+    answerToastQuestion(toast.id, before?.isConnected ? before : button);
+  };
+
+  return <>
+    <span aria-hidden="true" data-toast-surface="" style={{ top: grown ? -1 : `calc(100% + 1px - ${start}px)`, transition: QUESTION_GROW }}
+      className={`pointer-events-none absolute -inset-x-px -bottom-px rounded-surface border motion-reduce:!transition-none ${TOAST_CARD} ${tone.border}`} />
+    {!hidden && <NoticeRow toast={toast} hidden fading={{ opacity: grown ? 0 : 1, transition: QUESTION_OLD_FADE }} />}
+    <div inert={hidden || undefined} data-toast-question-body=""
+      onFocus={event => {
+        if (event.relatedTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget;
+      }}
+      style={{ opacity: grown ? 1 : 0, transform: grown ? undefined : "translateY(6px)", transition: QUESTION_NEW_FADE }}
+      className="relative grid grid-cols-[24px_minmax(0,1fr)_44px] items-start gap-x-3 py-4 pl-4 pr-1 motion-reduce:!transform-none motion-reduce:!transition-[opacity] motion-reduce:!delay-0 motion-reduce:!duration-[160ms]">
+      <question.icon className={`size-6 ${tone.ink}`} strokeWidth={1.75} aria-hidden="true" data-toast-icon="" />
+      <p className="text-pretty break-words text-[15px] font-medium leading-[22px]" data-toast-message="">{question.text}</p>
+      <button type="button" onClick={event => answer(event.currentTarget)} className={`${compactSecondaryButtonClass} col-start-2 mt-3 justify-self-start`}>{question.action.label}</button>
+      <button type="button" aria-label={t("common.close", "Close")} onClick={() => closeToastQuestion(toast.id)} className={`${CLOSE_BUTTON} col-start-3 row-start-1 -mt-3`}>
         <span className="grid size-7 place-items-center" aria-hidden="true"><X className="size-4" /></span>
       </button>
     </div>
-  </div>;
+  </>;
 }
