@@ -1556,10 +1556,6 @@ Canonical state store.
 - Profiles
 - Preferences
 - Legacy onboarding state (inert compatibility JSON on old profile rows)
-- Stored rows of the retired chat product (conversations, messages, chat-turn
-  lifecycles). No route or worker reads or writes them; they wait for their
-  drop migration. The backtest, research and memory tables are dropped
-  ([data model](DATA_MODEL.md)).
 - Archived / deleted records
 - Feedback records
 
@@ -1954,9 +1950,8 @@ Business invitations or grants admit registered accounts, not the retired guest
 switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
 admission behavior.
 
-No job expires stored guest data. The guest retention pass was removed in #2815,
-and the [data model](DATA_MODEL.md#51-guest_workspaces) describes the tables that
-remain until the separate database retirement.
+The guest retention pass and retired guest tables were removed in #2815.
+Anonymous sessions are denied access to profiles by restrictive row security.
 
 # 19. Failure Handling Standards
 

@@ -16,7 +16,6 @@ import pytest
 from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.transfer import PostgresBusinessTransfer
 from faker import Faker
-from psycopg.types.json import Jsonb
 
 from tests import test_business_lifecycle_postgres as lifecycle
 from tests import test_financial_accounts_postgres as shared
@@ -28,31 +27,20 @@ pytestmark = pytest.mark.skipif(not shared.DSN, reason="Disposable database requ
 fake = Faker("es_MX")
 
 KEY_COLUMN = {
-    "chat_turn_lifecycles": "turn_id",
-    "conversation_read_states": "conversation_id",
     "financial_accounts": "id",
     "financial_activity_groups": "id",
     "financial_activity_memberships": "activity_id",
     "financial_activity_revisions": "activity_id",
     "financial_asset_changes": "account_id",
     "financial_asset_details": "account_id",
-    "financial_debt_plans": "id",
-    "financial_goal_allocations": "id",
     "financial_import_account_links": "connection_id",
     "financial_observation_coverage": "account_id",
-    "financial_plan_links": "claim_id",
     "financial_record_revisions": "record_id",
     "financial_records": "id",
     "financial_source_connections": "id",
-    "financial_source_gmail_senders": "connection_id",
 }
 
 CANNOT_HOLD_A_BUSINESS_ROW = {
-    "financial_budgets",
-    "financial_expectations",
-    "financial_goals",
-    "financial_plan_selections",
-    "guest_workspaces",
     "profiles",
     "whatsapp_held_files",
     "whatsapp_held_read_usage",
@@ -129,80 +117,23 @@ def _seed(db, person: str, space: str | None) -> dict[str, set[str]]:  # noqa: A
         (connection, person, space, fake.uuid4(), fake.word()),
     )
     db.execute(
-        "insert into public.financial_source_gmail_senders(connection_id,user_id,sender)"
-        " values(%s,%s,%s)",
-        (connection, person, fake.email().lower()),
-    )
-    db.execute(
         "insert into public.financial_import_account_links(user_id,connection_id,account_key,"
         "account_id,created_at) values(%s,%s,'cash',%s,now())",
         (person, connection, account),
     )
 
-    goal, allocation, debt_plan, claim = (str(uuid4()) for _ in range(4))
-    db.execute(
-        "insert into public.financial_goals(id,user_id,body) values(%s,%s,%s)",
-        (goal, person, Jsonb({"id": goal, "version": 1, "target_minor": 100_000})),
-    )
-    db.execute(
-        "insert into public.financial_goal_allocations(id,goal_id,goal_owner_id,account_id,"
-        "account_owner_id,unlinked_minor,ordinal) values(%s,%s,%s,%s,%s,100,0)",
-        (allocation, goal, person, account, person),
-    )
-    db.execute(
-        "insert into public.financial_debt_plans(id,user_id,debt_account_id,body)"
-        " values(%s,%s,%s,%s)",
-        (
-            debt_plan,
-            person,
-            debt,
-            Jsonb({"id": debt_plan, "version": 1, "debt_account_id": debt}),
-        ),
-    )
-    db.execute(
-        "insert into public.financial_plan_links(claim_id,user_id,activity_id,activity_revision,"
-        "activity_owner_id,snapshot,goal_id,attribution) values(%s,%s,%s,1,%s,'{}',%s,%s)",
-        (claim, person, activity, person, goal, Jsonb({"counting": True})),
-    )
-
-    conversation, turn = (str(uuid4()) for _ in range(2))
-    db.execute(
-        "insert into public.conversations(id,user_id,owner_space_id,title) values(%s,%s,%s,%s)",
-        (conversation, person, space, fake.sentence()),
-    )
-    db.execute(
-        "insert into public.messages(id,conversation_id,user_id,role,content)"
-        " values(%s,%s,%s,'user',%s)",
-        (turn, conversation, person, fake.sentence()),
-    )
-    db.execute(
-        "insert into public.chat_turn_lifecycles(turn_id,user_id,conversation_id,request_id)"
-        " values(%s,%s,%s,%s)",
-        (turn, person, conversation, fake.uuid4()),
-    )
-    db.execute(
-        "insert into public.conversation_read_states(conversation_id,user_id) values(%s,%s)",
-        (conversation, person),
-    )
-
     rows = {
-        "chat_turn_lifecycles": {turn},
-        "conversation_read_states": {conversation},
         "financial_accounts": {account, asset, debt},
         "financial_activity_groups": {activity},
         "financial_activity_memberships": {activity},
         "financial_activity_revisions": {activity},
         "financial_asset_changes": {asset},
         "financial_asset_details": {asset},
-        "financial_debt_plans": {debt_plan},
-        "financial_goal_allocations": {allocation},
         "financial_import_account_links": {connection},
         "financial_observation_coverage": {account},
-        "financial_plan_links": {claim},
         "financial_record_revisions": {record, observation},
         "financial_records": {record, observation},
         "financial_source_connections": {connection},
-        "financial_source_gmail_senders": {connection},
     }
     if space is not None:
         accountless = str(uuid4())

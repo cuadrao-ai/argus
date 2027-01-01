@@ -51,9 +51,7 @@ def test_auth_user_trigger_conditions_need_no_private_schema() -> None:
             " where t.tgrelid = 'auth.users'::regclass and not t.tgisinternal"
         ).fetchall()
     assert {name for name, _, _ in rows} == {
-        "bind_guest_signup_handoff",
         "bind_personal_invitation_request",
-        "finalize_linked_guest_identity",
         "refuse_placeholder_email",
         *delete_triggers,
     }
@@ -73,8 +71,7 @@ def test_auth_user_trigger_conditions_need_no_private_schema() -> None:
 
 def test_the_placeholder_domain_is_refused_to_everyone_else() -> None:
     """B2: a public sign-up (or an email change) at the placeholder domain is
-    refused; a registered placeholder created GoTrue's way is not, and the
-    guest handoff trigger never runs for it."""
+    refused; a registered placeholder created through the Admin API sequence is not."""
     stranger = str(uuid.uuid4())
     with psycopg.connect(DSN) as c:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -100,12 +97,12 @@ def test_the_placeholder_domain_is_refused_to_everyone_else() -> None:
             (stranger,),
         )
     try:
-        assert (
-            gotrue_admin_create(
-                placeholder, f"exmiembro+{uuid.uuid4()}@{PLACEHOLDER_DOMAIN}"
-            )
-            == 0
-        )
+        gotrue_admin_create(placeholder, f"exmiembro+{uuid.uuid4()}@{PLACEHOLDER_DOMAIN}")
+        with psycopg.connect(DSN) as c:
+            assert c.execute(
+                "select email_confirmed_at is not null, banned_until>now(), raw_app_meta_data->>'placeholder'"
+                " from auth.users where id=%s", (placeholder,),
+            ).fetchone() == (True, True, "true")
         with psycopg.connect(DSN) as c:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(

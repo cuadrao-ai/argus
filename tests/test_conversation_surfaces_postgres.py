@@ -1,22 +1,13 @@
-"""Personal and Business chat histories on the real API, Auth and Postgres.
-
-Production already holds Personal conversations written before the Business
-migration, every one with ``owner_space_id`` null. They are seeded here the way
-the pre-S4 code wrote them. A Business conversation is inserted directly by SQL,
-which is the D1 reproduction: before S4 such a row appeared in Personal reads in
-any flag state. Needs the local Supabase proof variables and
-``ARGUS_DISPOSABLE_DATABASE_URL``.
-"""
+"""Retired routes stay unmatched with real local Auth and Postgres."""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Iterator
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from unittest.mock import patch
 
-import psycopg
 import pytest
 from argus.api import state as api_state
 from argus.api.business_spaces import (
@@ -39,15 +30,12 @@ pytestmark = pytest.mark.skipif(
     not (DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),
     reason="local Supabase proof variables are not configured",
 )
-PERSONAL_TITLES = ("Rent ledger", "Groceries ledger", "Savings ledger")
 
 
 @dataclass
 class Person:
     id: str
     headers: dict[str, str]
-    personal: list[str] = field(default_factory=list)
-    business: list[str] = field(default_factory=list)
     space_id: str | None = None
 
 
@@ -56,42 +44,6 @@ class Rig:
     client: TestClient
     alice: Person
     bob: Person
-
-
-def _insert_conversation(person: str, title: str, space_id: str | None) -> str:
-    """One chat and its question, written as SQL with or without a space."""
-    with psycopg.connect(DSN) as connection:
-        row = connection.execute(
-            "insert into public.conversations (user_id, title, title_source, language, "
-            "owner_space_id) values (%s, %s, 'system_default', 'en', %s) returning id",
-            (person, title, space_id),
-        ).fetchone()
-        assert row is not None
-        conversation_id = str(row[0])
-        connection.execute(
-            "insert into public.messages (conversation_id, user_id, role, content) "
-            "values (%s, %s, 'user', %s)",
-            (conversation_id, person, f"How is my {title.lower()} doing?"),
-        )
-    return conversation_id
-
-
-def _insert_pre_s4_conversation(person: str, title: str) -> str:
-    """The pre-S4 insert names no space column at all."""
-    with psycopg.connect(DSN) as connection:
-        row = connection.execute(
-            "insert into public.conversations (user_id, title, title_source, language) "
-            "values (%s, %s, 'system_default', 'en') returning id",
-            (person, title),
-        ).fetchone()
-        assert row is not None
-        conversation_id = str(row[0])
-        connection.execute(
-            "insert into public.messages (conversation_id, user_id, role, content) "
-            "values (%s, %s, 'user', %s)",
-            (conversation_id, person, f"How is my {title.lower()} doing?"),
-        )
-    return conversation_id
 
 
 @pytest.fixture
@@ -121,16 +73,9 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
                 bob = Person(created[1], bob_headers)
                 for headers in (alice_headers, bob_headers):
                     assert client.get("/api/v1/me", headers=headers).status_code == 200
-                alice.personal = [
-                    _insert_pre_s4_conversation(alice.id, title)
-                    for title in PERSONAL_TITLES
-                ]
                 spaces = business_spaces()
                 assert spaces is not None
                 alice.space_id = spaces.create(alice.id, "Mi negocio")[0].id
-                alice.business.append(
-                    _insert_conversation(alice.id, "Shop ledger", alice.space_id)
-                )
                 bob.space_id = spaces.create(bob.id, "Mi negocio")[0].id
                 yield Rig(client, alice, bob)
         finally:
@@ -141,23 +86,9 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
                     gateway.delete_auth_user(user_id)
 
 
-def _deleted(conversation_ids: list[str]) -> list[bool]:
-    with psycopg.connect(DSN) as connection:
-        rows = dict(
-            connection.execute(
-                "select id::text, deleted_at is not null from public.conversations "
-                "where id = any(%s::uuid[])",
-                (conversation_ids,),
-            ).fetchall()
-        )
-    return [rows[value] for value in conversation_ids]
-
-
-def test_retired_routes_preserve_personal_and_business_rows(rig: Rig) -> None:
+def test_retired_routes_return_not_found(rig: Rig) -> None:
     for person in (rig.alice, rig.bob):
         for surface in ("business", "personal"):
             for method, path in (("GET", "/history"), ("GET", "/conversations"), ("DELETE", "/conversations")):
                 response = rig.client.request(method, "/api/v1" + path, params={"surface": surface}, headers=person.headers)
                 assert response.status_code == 404, response.text
-    records = rig.alice.business + rig.alice.personal
-    assert _deleted(records) == [False] * len(records)

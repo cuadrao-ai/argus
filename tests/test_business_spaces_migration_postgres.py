@@ -86,17 +86,6 @@ def connection(db, user: str, owner_space: str | None = None) -> str:  # noqa: A
     )
 
 
-def conversation(db, user: str, owner_space: str | None = None) -> str:  # noqa: ANN001
-    return str(
-        _one(
-            db,
-            "insert into public.conversations (user_id, owner_space_id, title)"
-            " values (%s, %s, 'spaces test') returning id",
-            (user, owner_space),
-        )
-    )
-
-
 def event(db, user: str, owner_space: str | None = None) -> str:  # noqa: ANN001
     return str(
         _one(
@@ -161,7 +150,7 @@ def test_a_forged_space_fails_every_composite_key(db, users) -> None:  # noqa: A
     owner, other = users["owner"], users["other"]
     space(db, owner)
     others = space(db, other)
-    for write in (account, connection, conversation, event):
+    for write in (account, connection, event):
         with _raises(
             db,
             psycopg.errors.ForeignKeyViolation,
@@ -252,47 +241,6 @@ def test_document_capture_requires_the_persons_verified_link(db, users) -> None:
             )
         )
         == original
-    )
-
-
-def test_a_business_account_is_never_granted_to_a_household(db, users) -> None:  # noqa: ANN001
-    owner, other = users["owner"], users["other"]
-    household = _one(
-        db,
-        "insert into public.households (name, created_by, admin_user_id)"
-        " values ('Casa', %s, %s) returning id",
-        (owner, owner),
-    )
-    members = {
-        user: _one(
-            db,
-            "insert into public.household_members (household_id, user_id)"
-            " values (%s, %s) returning id",
-            (household, user),
-        )
-        for user in (owner, other)
-    }
-
-    def grant(account_id: str) -> None:
-        db.execute(
-            "insert into public.household_account_grants"
-            " (household_id, account_id, owner_user_id, owner_membership_id,"
-            "  recipient_membership_id)"
-            " values (%s, %s, %s, %s, %s)",
-            (household, account_id, owner, members[owner], members[other]),
-        )
-
-    with _raises(db, psycopg.errors.RaiseException, "business_account_not_shareable"):
-        grant(account(db, owner, space(db, owner)))
-    personal = account(db, owner)
-    grant(personal)
-    assert (
-        _one(
-            db,
-            "select count(*) from public.household_account_grants where household_id = %s",
-            (household,),
-        )
-        == 1
     )
 
 

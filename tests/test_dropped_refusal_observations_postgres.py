@@ -24,12 +24,8 @@ psycopg = pytest.importorskip("psycopg")
 
 DROPPED = ("public.refusal_observations", "public.refusal_log")
 KEPT = (
-    "public.argus_memory_vectors",
     "public.profiles",
     "public.spaces",
-    "public.conversations",
-    "public.messages",
-    "public.chat_turn_lifecycles",
     "public.business_customers",
     "public.business_invoices",
     "public.financial_accounts",

@@ -1,4 +1,4 @@
-"""Real-Postgres proof that the retired research, backtest and memory objects are gone.
+"""Real-Postgres proof that retired product objects are gone.
 
 Set ``ARGUS_DISPOSABLE_DATABASE_URL`` only to an isolated Supabase Postgres
 database with every checked-in migration applied; never point it at shared or
@@ -7,6 +7,7 @@ production data.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Iterator
@@ -55,6 +56,22 @@ DROPPED_TABLES = (
 )
 
 DROPPED_FUNCTIONS = (
+    "argus_private.bind_guest_signup_handoff",
+    "argus_private.conversation_is_personal",
+    "argus_private.deletion_remove_households_and_plans",
+    "argus_private.finalize_linked_guest_identity",
+    "argus_private.financial_activity_is_personal",
+    "argus_private.forget_invite_party",
+    "argus_private.refuse_business_account_grant",
+    "argus_private.reset_plan_participant_seniority",
+    "argus_private.stamp_archived_claim_created_at",
+    "argus_private.valid_guest_pending_action",
+    "public.bind_new_guest_conversation",
+    "public.default_plan_activity_owner",
+    "public.is_active_household_member",
+    "public.protect_guest_workspace_policy_fields",
+    "public.record_goal_allocation_revision",
+    "public.record_plan_definition_revision",
     "argus_private.backtest_job_result_hydrateable",
     "argus_private.claim_guest_workspace_handoff",
     "argus_private.claim_guest_workspace_handoff_by_email",
@@ -115,6 +132,8 @@ DROPPED_FUNCTIONS = (
 )
 
 DROPPED_TRIGGERS = (
+    ("bind_guest_signup_handoff", "auth.users"),
+    ("finalize_linked_guest_identity", "auth.users"),
     ("revoke_public_excerpts_on_conversation_purge", "public.conversations"),
     ("revoke_public_excerpts_on_conversation_soft_delete", "public.conversations"),
     ("revoke_public_excerpts_on_message_delete", "public.messages"),
@@ -122,39 +141,29 @@ DROPPED_TRIGGERS = (
     ("require_private_alpha_access_welcome_delivery", "public.private_alpha_allowlist"),
 )
 
-# Account deletion, Business custody or a live trigger still reads these.
+# Retained objects that the drop must leave in place.
 KEPT_TABLES = (
-    "argus_memory_vectors",
-    "chat_turn_lifecycles",
-    "checkpoint_blobs",
-    "checkpoint_migrations",
-    "checkpoint_writes",
-    "checkpoints",
-    "conversation_read_states",
-    "conversations",
-    "guest_funnel_milestones",
-    "guest_workspace_handoffs",
-    "guest_workspaces",
-    "messages",
-    "visitor_usage_counters",
-    "private_alpha_allowlist",
-    "profiles",
-    "usage_counters",
+    "argus_private.access_request_mail",
+    "argus_private.access_request_notice_days",
+    "argus_private.personal_invitations",
+    "public.apple_sign_in_credentials",
+    "public.business_fiscal_observations",
+    "public.business_fiscal_operations",
+    "public.financial_asset_changes",
+    "public.financial_asset_details",
+    "public.financial_observation_coverage",
+    "public.private_alpha_allowlist",
+    "public.profiles",
+    "public.usage_counters",
 )
 
 KEPT_FUNCTIONS = (
-    "argus_private.bind_guest_signup_handoff",
-    "argus_private.conversation_is_personal",
     "argus_private.deletion_finish",
-    "argus_private.finalize_linked_guest_identity",
-    "argus_private.valid_guest_pending_action",
     "public.argus_search_symbol_casefold",
-    "public.bind_new_guest_conversation",
-    "public.protect_guest_workspace_policy_fields",
 )
 
 
-# Retired stores stay present until the separate drop migration ships.
+# Tables retired in the second drop migration.
 RETIRING_TABLES = (
     "argus_private.invite_code_digests",
     "public.argus_memory_vectors",
@@ -203,6 +212,34 @@ RETIRING_TABLES = (
 )
 
 
+def test_erasure_guard_lists_every_retiring_table() -> None:
+    migration = (MIGRATIONS / "20261231144200_erasure_without_retired_tables.sql").read_text()
+    inventory = re.search(
+        r"v_tables constant regclass\[\] := array\[(.*?)\];", migration, re.S
+    )
+    assert inventory is not None
+    names = re.findall(r"'([\w.]+)'::regclass", inventory.group(1))
+    assert len(names) == len(RETIRING_TABLES) == 44
+    assert set(names) == set(RETIRING_TABLES)
+    assert re.findall(r"if v_table = '([\w.]+)'::regclass then", migration) == [
+        "public.checkpoint_migrations"
+    ]
+
+
+def test_drop_guard_locks_and_checks_every_retiring_table() -> None:
+    migration = (MIGRATIONS / "20261231155300_drop_retired_product_tables.sql").read_text()
+    lock = re.search(r"lock table\s+(.*?)\s+in access exclusive mode;", migration, re.S)
+    guard = re.search(r"foreach v_table in array array\[(.*?)\] loop", migration, re.S)
+    assert lock is not None and guard is not None
+    locked = [name.strip() for name in lock.group(1).split(",")]
+    checked = re.findall(r"'([\w.]+)'::regclass", guard.group(1))
+    dropped = re.findall(r"^drop table ([\w.]+);", migration, re.M)
+    assert len(locked) == len(dropped) == len(RETIRING_TABLES)
+    assert set(locked) == set(dropped) == set(RETIRING_TABLES)
+    assert len(checked) == len(RETIRING_TABLES) - 1
+    assert set(checked) == set(RETIRING_TABLES) - {"public.checkpoint_migrations"}
+
+
 @pytest.fixture(scope="module")
 def cursor() -> Iterator[Any]:
     with psycopg.connect(DSN, autocommit=True) as connection:
@@ -221,9 +258,9 @@ def _function_count(cursor: Any, name: str) -> int:
     return cursor.fetchone()[0]
 
 
-@pytest.mark.parametrize("name", DROPPED_TABLES)
+@pytest.mark.parametrize("name", tuple(f"public.{name}" for name in DROPPED_TABLES) + RETIRING_TABLES)
 def test_dropped_table_is_gone(cursor: Any, name: str) -> None:
-    cursor.execute("select to_regclass(%s) is null", (f"public.{name}",))
+    cursor.execute("select to_regclass(%s) is null", (name,))
     assert cursor.fetchone()[0]
 
 
@@ -236,7 +273,7 @@ def test_dropped_function_is_gone(cursor: Any, name: str) -> None:
 def test_dropped_trigger_is_gone(cursor: Any, trigger: str, table: str) -> None:
     cursor.execute(
         "select count(*) from pg_trigger"
-        " where tgname = %s and tgrelid = %s::regclass and not tgisinternal",
+        " where tgname = %s and tgrelid = to_regclass(%s) and not tgisinternal",
         (trigger, table),
     )
     assert cursor.fetchone()[0] == 0
@@ -244,7 +281,7 @@ def test_dropped_trigger_is_gone(cursor: Any, trigger: str, table: str) -> None:
 
 @pytest.mark.parametrize("name", KEPT_TABLES)
 def test_kept_table_still_exists(cursor: Any, name: str) -> None:
-    cursor.execute("select to_regclass(%s) is not null", (f"public.{name}",))
+    cursor.execute("select to_regclass(%s) is not null", (name,))
     assert cursor.fetchone()[0]
 
 
@@ -265,6 +302,15 @@ def test_no_routine_body_names_a_dropped_table(cursor: Any) -> None:
         ("|".join(DROPPED_TABLES),),
     )
     assert cursor.fetchall() == []
+
+
+def test_deletion_finish_does_not_name_retired_tables(cursor: Any) -> None:
+    cursor.execute("select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)")
+    definition = cursor.fetchone()[0]
+    for table in RETIRING_TABLES:
+        assert not re.search(r"\b" + re.escape(table.split(".")[-1]) + r"\b", definition), table
+    assert "deletion_remove_households_and_plans" not in definition
+    assert "forget_invite_party" not in definition
 
 
 def test_no_routine_body_calls_a_dropped_function(cursor: Any) -> None:
@@ -303,200 +349,125 @@ def test_every_trigger_function_and_foreign_key_target_is_live(cursor: Any) -> N
     assert cursor.fetchall() == []
 
 
-def test_kept_chat_and_guest_rows_still_write_and_delete() -> None:
-    """The dropped triggers fired on these writes, so prove the writes survive them."""
-    person, conversation = str(uuid4()), str(uuid4())
-    with psycopg.connect(DSN) as connection:
-        try:
-            connection.execute(
-                "insert into auth.users (id, email, is_anonymous) values (%s, null, true)",
-                (person,),
-            )
-            connection.execute(
-                "insert into public.profiles (id, email) values (%s, null)", (person,)
-            )
-            connection.execute(
-                "insert into public.conversations (id, user_id, title)"
-                " values (%s, %s, 'kept chat row')",
-                (conversation, person),
-            )
-            message = connection.execute(
-                "insert into public.messages (conversation_id, user_id, role, content)"
-                " values (%s, %s, 'user', 'kept message') returning id",
-                (conversation, person),
-            ).fetchone()[0]
-            connection.execute(
-                "insert into public.guest_workspaces"
-                " (user_id, conversation_id, created_at, expires_at)"
-                " values (%s, %s, now(), now() + interval '7 days')",
-                (person, conversation),
-            )
-            connection.execute(
-                "update public.guest_workspaces set status = 'expired'"
-                " where user_id = %s",
-                (person,),
-            )
-            connection.execute(
-                "update public.conversations set deleted_at = now() where id = %s",
-                (conversation,),
-            )
-            connection.execute("delete from public.messages where id = %s", (message,))
-            connection.execute(
-                "delete from public.conversations where id = %s", (conversation,)
-            )
-            assert connection.execute(
-                "select count(*) from public.conversations where id = %s",
-                (conversation,),
-            ).fetchone() == (0,)
-        finally:
-            connection.rollback()
-
-
-def test_retired_tables_have_no_incoming_foreign_key_from_a_retained_table(cursor: Any) -> None:
+def test_no_live_definition_names_a_retired_relation(cursor: Any) -> None:
+    # Function, row-security policy, trigger, view, and foreign-key definitions.
     cursor.execute(
-        "select conrelid::regclass::text, conname, confrelid::regclass::text"
-        " from pg_constraint where contype='f' and confrelid=any(%s::regclass[])"
-        " and not conrelid=any(%s::regclass[])",
-        (list(RETIRING_TABLES), list(RETIRING_TABLES)),
+        """
+        select p.oid::regprocedure::text, pg_get_functiondef(p.oid)
+        from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+        where n.nspname in ('public','argus_private') and p.prokind='f'
+        union all
+        select 'policy '||p.polname, coalesce(pg_get_expr(p.polqual,p.polrelid),'')
+            || ' ' || coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')
+        from pg_policy p join pg_class c on c.oid=p.polrelid
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in ('public','argus_private')
+        union all
+        select 'trigger '||t.tgname, pg_get_triggerdef(t.oid)
+        from pg_trigger t join pg_class c on c.oid=t.tgrelid
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in ('public','argus_private','auth') and not t.tgisinternal
+        union all
+        select 'view '||c.relname, pg_get_viewdef(c.oid)
+        from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in ('public','argus_private') and c.relkind in ('v','m')
+        union all
+        select 'foreign key '||k.conname, pg_get_constraintdef(k.oid)
+        from pg_constraint k join pg_class c on c.oid=k.conrelid
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in ('public','argus_private') and k.contype='f'
+        """
     )
-    assert cursor.fetchall() == []
-
-
-def test_deletion_finish_does_not_name_retired_tables(cursor: Any) -> None:
-    cursor.execute("select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)")
-    definition = cursor.fetchone()[0]
-    for table in RETIRING_TABLES:
-        assert not re.search(r"\b" + re.escape(table.split(".")[-1]) + r"\b", definition), table
-    assert "deletion_remove_households_and_plans" not in definition
-    assert "forget_invite_party" not in definition
-
-
-def _erasure_migration() -> str:
-    return (MIGRATIONS / "20261231144200_erasure_without_retired_tables.sql").read_text()
-
-
-def test_erasure_guard_lists_every_retiring_table() -> None:
-    migration = _erasure_migration()
-    inventory = re.search(
-        r"v_tables constant regclass\[\] := array\[(.*?)\];", migration, re.S
+    live = cursor.fetchall()
+    names = "|".join(
+        re.escape(table.split(".")[-1])
+        for table in RETIRING_TABLES if table != "public.messages"
     )
-    assert inventory is not None
-    names = re.findall(r"'([\w.]+)'::regclass", inventory.group(1))
-    assert len(names) == len(RETIRING_TABLES) == 44
-    assert set(names) == set(RETIRING_TABLES)
-    assert re.findall(r"if v_table = '([\w.]+)'::regclass then", migration) == [
-        "public.checkpoint_migrations"
+    # Other schemas may have a messages table, and email usage has a messages
+    # count. Only the retired public relation is forbidden.
+    references = re.compile(
+        r"\b(?:" + names + r")\b"
+        r'|\bpublic\s*\.\s*"?messages"?\b'
+        r'|\b(?:from|join|update|into|table|references)\s+"?messages"?\b(?!\s*\.)',
+        re.IGNORECASE,
+    )
+    assert not [
+        (name, match.group()) for name, body in live if (match := references.search(body))
     ]
 
 
-def _previous_deletion_finish() -> str:
-    text = (MIGRATIONS / "20261224111500_personal_invitations.sql").read_text()
-    prefix = "create or replace function argus_private.deletion_finish("
-    start = text.index(prefix)
-    return text[start:text.index("\n$$;", start) + len("\n$$;")]
+def test_deletion_constraint_names_are_live(cursor: Any) -> None:
+    cursor.execute(
+        "select p.oid::regprocedure::text,p.prosrc from pg_proc p"
+        " join pg_namespace n on n.oid=p.pronamespace"
+        " where n.nspname in ('public','argus_private')"
+    )
+    body_rows = cursor.fetchall()
+    keys = set()
+    for _, body in body_rows:
+        for names in re.findall(r"\bset\s+constraints\s+([^;]+?)\s+(?:deferred|immediate)\s*;", body, re.I):
+            if names.lower().strip() != "all":
+                keys |= {name.strip().replace('"', '') for name in names.split(",")}
+        keys |= {
+            name.replace('"', '')
+            for name in re.findall(r'\bon\s+conflict\s+on\s+constraint\s+([\w."]+)', body, re.I)
+        }
+    cursor.execute("select constraint_name from argus_private.business_custody_deferred_keys")
+    keys |= {name for (name,) in cursor.fetchall()}
+    assert keys
+    cursor.execute(
+        "select n.nspname||'.'||c.conname, c.conname from pg_constraint c "
+        "join pg_namespace n on n.oid=c.connamespace"
+    )
+    found = {name for pair in cursor.fetchall() for name in pair}
+    assert not keys - found
 
 
-def _deletion_finish_definition(db: Any) -> str:
-    return db.execute(
-        "select pg_get_functiondef('argus_private.deletion_finish(uuid,text)'::regprocedure)"
-    ).fetchone()[0]
-
-
-def _erasure_migration_body() -> str:
-    migration = _erasure_migration()
-    assert migration.startswith("begin;\n") and migration.rstrip().endswith("commit;")
-    return migration.removeprefix("begin;\n").rstrip().removesuffix("commit;")
-
-
-def test_erasure_migration_refuses_legacy_plan_history_and_keeps_erasure() -> None:
-    """A rejected migration must leave the previous deletion function usable."""
-    from datetime import date
-
-    from tests.account_deletion_retained_rows import seed_plan, seed_retained_group
-
-    body = _erasure_migration_body()
-    person = str(uuid4())
-    with psycopg.connect(DSN) as db, db.transaction(force_rollback=True):
-        db.execute(_previous_deletion_finish())
-        previous = _deletion_finish_definition(db)
-        db.execute(
-            "insert into auth.users(id,email,is_anonymous) values(%s,%s,false)",
-            (person, f"migration-guard-{person}@example.test"),
+def test_registered_auth_insert_and_confirmation_keep_working() -> None:
+    person, guest = str(uuid4()), str(uuid4())
+    with psycopg.connect(DSN) as connection, connection.transaction(force_rollback=True):
+        connection.execute(
+            "insert into auth.users (id,email,is_anonymous) values(%s,%s,false)",
+            (person, f"auth-{person}@example.test"),
         )
-        group, member = seed_retained_group(db, person)
-        seed_plan(
-            db, None, group, person, member, "bill",
-            {
-                "kind": "bill", "title": "Synthetic plan", "currency": "DOP",
-                "amount": "100", "account_id": None,
-                "schedule": {"cadence": "once", "start_date": date.today().isoformat()},
-            },
+        connection.execute(
+            "update auth.users set email=%s,email_confirmed_at=now(),is_anonymous=false where id=%s",
+            (f"confirmed-{person}@example.test", person),
         )
-        assert db.execute(
-            "select count(*) from public.financial_plan_definition_revisions where owner_id=%s",
+        assert connection.execute(
+            "select email_confirmed_at is not null,is_anonymous from auth.users where id=%s",
             (person,),
-        ).fetchone()[0] > 0
-        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState) as raised:
-            with db.transaction():
-                db.execute(body)
-        message = raised.value.diag.message_primary
-        assert "retired tables are not empty" in message
-        assert "financial_plan_definition_revisions" in message
-        assert "financial_expectations" in message
-        assert "household_plan_bindings" in message
-        assert _deletion_finish_definition(db) == previous
-        assert db.execute(
-            "select exists(select 1 from public.financial_plan_definition_revisions where owner_id=%s)",
+        ).fetchone() == (True, False)
+        connection.execute(
+            "insert into public.profiles(id,email) select id,email from auth.users where id=%s",
             (person,),
-        ).fetchone() == (True,)
-
-        db.execute("select set_config('argus.locked_history_writer', 'deletion', true)")
-        db.execute("select argus_private.deletion_finish(%s, null)", (person,))
-        db.execute("delete from auth.users where id=%s", (person,))
-        assert db.execute(
-            "select 1 from auth.users where id=%s", (person,)
+        )
+        connection.execute("insert into auth.users(id,is_anonymous) values(%s,true)", (guest,))
+        connection.execute("insert into public.profiles(id) values(%s)", (guest,))
+        connection.execute("set local role authenticated")
+        connection.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": person, "role": "authenticated", "is_anonymous": False}),),
+        )
+        assert connection.execute(
+            "select id::text from public.profiles where id=%s", (person,)
+        ).fetchone() == (person,)
+        assert connection.execute(
+            "update public.profiles set preferred_name='Ana' where id=%s returning id::text",
+            (person,),
+        ).fetchone() == (person,)
+        connection.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": guest, "role": "authenticated", "is_anonymous": True}),),
+        )
+        assert connection.execute(
+            "select id::text from public.profiles where id=any(%s::uuid[])", ([guest,person],)
+        ).fetchall() == []
+        assert connection.execute(
+            "update public.profiles set preferred_name='Beto' where id=%s returning id::text",
+            (guest,),
         ).fetchone() is None
-        assert db.execute(
-            "select 1 from public.financial_plan_definition_revisions where owner_id=%s",
-            (person,),
-        ).fetchone() is None
-
-
-
-def test_erasure_migration_accepts_empty_retired_tables_with_checkpoint_versions() -> None:
-    from psycopg import sql
-
-    relations = [sql.Identifier(*table.split(".")) for table in RETIRING_TABLES]
-    def row_counts(db: Any) -> tuple[int, ...]:
-        return tuple(
-            db.execute(sql.SQL("select count(*) from {}").format(table)).fetchone()[0]
-            for table in relations
-        )
-
-    with psycopg.connect(DSN, autocommit=True) as db:
-        before = row_counts(db)
-        current = _deletion_finish_definition(db)
-        with db.transaction(force_rollback=True):
-            # Other synthetic fixtures can leave old invite history. Build the
-            # empty case privately inside this rolled-back transaction; no kept
-            # table or prior fixture row is removed outside it.
-            db.execute(sql.SQL("truncate table {}").format(sql.SQL(", ").join(
-                table for name, table in zip(RETIRING_TABLES, relations, strict=True)
-                if name != "public.checkpoint_migrations"
-            )))
-            db.execute(_previous_deletion_finish())
-            previous = _deletion_finish_definition(db)
-            db.execute(
-                "insert into public.checkpoint_migrations(v) values (1) on conflict do nothing"
-            )
-            checkpoint_count = db.execute(
-                "select count(*) from public.checkpoint_migrations"
-            ).fetchone()[0]
-            db.execute(_erasure_migration_body())
-            assert _deletion_finish_definition(db) != previous
-            assert "deletion_remove_households_and_plans" not in _deletion_finish_definition(db)
-            assert db.execute(
-                "select count(*) from public.checkpoint_migrations"
-            ).fetchone() == (checkpoint_count,)
-        assert row_counts(db) == before
-        assert _deletion_finish_definition(db) == current
+        connection.execute("reset role")
+        assert connection.execute(
+            "select preferred_name from public.profiles where id=%s", (person,)
+        ).fetchone() == ("Ana",)

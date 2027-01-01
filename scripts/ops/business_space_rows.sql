@@ -7,6 +7,4 @@ select
       where owner_space_id is not null) as business_connections,
     (select count(*) from public.financial_import_events
       where owner_space_id is not null) as business_import_events,
-    (select count(*) from public.conversations
-      where owner_space_id is not null) as business_conversations,
     (select count(*) from public.spaces) as spaces;
