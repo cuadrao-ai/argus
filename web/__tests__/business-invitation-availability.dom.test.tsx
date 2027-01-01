@@ -35,7 +35,7 @@ async function mountTree(tree:React.ReactNode){
  return {host,settle,button,click,openMenu,unmount:()=>act(async()=>root.unmount())};
 }
 
-async function mountSwitcher(shell:ChatShellBridge,capability:()=>boolean,permissions=OWNER){
+async function mountSwitcher(shell:ChatShellBridge,capability:()=>boolean|Promise<boolean>,permissions=OWNER){
  const {BusinessWorkspaceProvider,useBusiness}=await import("@/components/business-app/BusinessWorkspace");
  const {BusinessConsentTestProvider}=await import("@/components/business-app/business-consent-context");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
@@ -43,13 +43,15 @@ async function mountSwitcher(shell:ChatShellBridge,capability:()=>boolean,permis
  const {setChosenGrant}=await import("@/lib/business-grant");
  const chosen=space(permissions);
  setChosenGrant(null);
- const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:capability()})};
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[chosen],spaceDirectory:async()=>({spaces:[chosen],closed_spaces:[],invitations_available:await capability()})};
  let reload:()=>void=()=>{};
+ let directoryStatus:()=>string|undefined=()=>undefined;
  let choose=(_grant:string|null)=>{};
  function Probe(){
   const workspace=useChatWorkspace();
   const business=useBusiness();
   reload=business.reload;
+  directoryStatus=()=>business.directoryStatus;
   choose=grant=>{if(grant)business.chooseBusiness?.(grant);};
   useEffect(()=>{workspace?.onShellChange?.(shell);},[workspace]);
   if(shell.isBelowTablet)return <>{workspace?.headerLeading?.(shell)}</>;
@@ -57,7 +59,7 @@ async function mountSwitcher(shell:ChatShellBridge,capability:()=>boolean,permis
  }
  const page=await mountTree(<BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never} userId="mock-auth-user"><Probe/></BusinessWorkspaceProvider></BusinessConsentTestProvider>);
  await page.settle(()=>document.querySelector("button[aria-haspopup=menu]")!==null);
- return {...page,reload,chosen,choose};
+ return {...page,reload,chosen,choose,directoryStatus:()=>directoryStatus()};
 }
 
 type AccessWire={invitations_available:boolean;permissions?:string[]};
@@ -174,6 +176,35 @@ test("directory reload error keeps invite closed",{timeout:10000},async()=>{
   await page.openMenu();
   await page.settle(()=>page.button(copy.batch_title)===undefined);
  }finally{await page.unmount();}
+});
+
+test("an open invite keeps typed emails during a directory reread and a transient failure",{timeout:10000},async()=>{
+ const actualFetch=globalThis.fetch;
+ globalThis.fetch=async()=>Response.json({});
+ let answer:()=>boolean|Promise<boolean>=()=>true;
+ const page=await mountSwitcher(desktopShell,()=>answer());
+ const field=()=>document.querySelector<HTMLInputElement>("[data-recipient-email]");
+ const typed="invited@example.test";
+ try{
+  await page.openMenu();
+  await page.settle(()=>page.button(copy.batch_title)!==undefined);
+  await page.click(page.button(copy.batch_title));
+  await page.settle(()=>field()!==null);
+  const input=field()!;
+  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,typed);input.dispatchEvent(new Event("input",{bubbles:true}));});
+  let rejectRead:(error:Error)=>void=()=>{};
+  answer=()=>new Promise<boolean>((_,reject)=>{rejectRead=reject;});
+  await act(async()=>page.reload());
+  await page.settle(()=>page.directoryStatus()==="loading");
+  expect(field()?.value).toBe(typed);
+  await act(async()=>rejectRead(Object.assign(new Error("directory temporarily down"),{status:500})));
+  await page.settle(()=>page.directoryStatus()==="failed");
+  expect(field()?.value).toBe(typed);
+  answer=()=>false;
+  await act(async()=>page.reload());
+  await page.settle(()=>page.directoryStatus()==="ready");
+  expect(field()===null).toBe(true);
+ }finally{await page.unmount();globalThis.fetch=actualFetch;}
 });
 
 test("manage permission is required on desktop and mobile",{timeout:10000},async()=>{

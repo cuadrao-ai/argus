@@ -2,8 +2,21 @@ import assert from "node:assert/strict";
 import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz" }); (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
-afterAll(async () => { await GlobalRegistrator.unregister(); });
+const dimensions = ["clientWidth", "scrollWidth", "clientHeight", "scrollHeight"] as const;
+let dimensionsBefore: (PropertyDescriptor | undefined)[];
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/biz" });
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  dimensionsBefore = dimensions.map(name => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name));
+});
+afterAll(async () => {
+  dimensions.forEach((name, i) => {
+    const descriptor = dimensionsBefore[i];
+    if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+    else Reflect.deleteProperty(HTMLElement.prototype, name);
+  });
+  await GlobalRegistrator.unregister();
+});
 
 const SIDE = { width: 100, height: 20 };
 async function line(text: string, inAction = false) {

@@ -2,7 +2,7 @@
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
+import { classifyFailure, recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
 import { supportEmail } from "@/lib/support-email";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
@@ -16,7 +16,8 @@ import { documentFamily } from "@/lib/counterparty-term";
 import type { DgiiFields } from "@/lib/business-dgii";
 import FiscalDeclarationEditor from "./FiscalDeclarationEditor";
 import DossierDetails from "./dossier/DossierDetails";
-import ReceiptDocuments from "./dossier/ReceiptDocuments";
+import useReceiptDocuments from "./dossier/ReceiptDocuments";
+import type { ReceiptFraming } from "./dossier/ReceiptSpotlight";
 import DossierDocument from "./dossier/DossierDocument";
 import ReceiptPartNotice from "./dossier/ReceiptPartNotice";
 import { ReceiptPartActions, ReceiptPartConfirmation } from "./dossier/ReceiptPartActions";
@@ -36,7 +37,7 @@ import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { receiptTarget, useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions } from "@/lib/business-api";
 import { randomId } from "@/lib/random-id";
-import { recordWayBack, useRecordTray } from "./record-tray";
+import { recordWayBack, settledRecordList, useRecordTray } from "./record-tray";
 import { useDossierAnnotations } from "./dossier/useDossierAnnotations";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
@@ -66,8 +67,8 @@ import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptDocumentType from "./ReceiptDocumentType";
 import { ReceiptMarksMenu, SALE_ROW } from "./ReceiptMarksCard";
-import ReceiptReviewFrame, { DossierLoading, useDossierTab, type DossierTabs } from "./ReceiptReviewFrame";
-import { DeleteDocumentMenuItem, RestoreDocumentButton } from "./DocumentDeleteControls";
+import ReceiptReviewFrame, { DossierLoading, useDossierTab, type DossierTabs, type ReceiptReviewFrameProps } from "./ReceiptReviewFrame";
+import { DeleteDocumentMenuItem, RestoreDocumentButton, type DeleteDocumentTarget } from "./DocumentDeleteControls";
 import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys, type MoreMenuHandle } from "./ReceiptReviewFooter";
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
@@ -143,8 +144,21 @@ export default function ReceiptDossierReview(props: DossierReviewProps) {
   return <DossierReview {...props} tabs={useDossierTab(props.detailsCard)} />;
 }
 
-/** The prepared record. `tabs` comes from whoever opened the record, so the open tab outlives the views before this one. */
-export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upload, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
+/** A receipt's reading view supplies the frame while no prepared record has
+ * landed. The dossier controller owns the file, jump card and confirmation
+ * through that transition. */
+export type ReadingView = {
+  target: DeleteDocumentTarget | null;
+  frame: (deletion: ReturnType<typeof useDossierMoreActions>["deletion"], jump: ReturnType<typeof useJumpRows>, notices: ReactNode, framing: ReceiptFraming) => {
+    frame: ReceiptReviewFrameProps;
+    moves: ReturnType<typeof receiptNavigationActions>;
+    seen?: ReactNode;
+  };
+};
+
+/** The one record controller, through reading and review. */
+export function DossierReview({ detailsCard, draftId: preparedDraftId, loadingReceiptId, onUnprepared, receipt: upload, notice, readLanded, reading, tabs: { tab, picked, setTab } }: Omit<DossierReviewProps, "draftId"> & { draftId: string | null; loadingReceiptId?: string; tabs: DossierTabs; reading?: ReadingView }) {
+  const draftId = preparedDraftId ?? "";
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
   const { source, records, openPanel, guardPanel, panel, panelNow, chosen, savedPart } = useBusiness();
@@ -153,7 +167,15 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const cache = useBusinessCache(source);
-  const [dossier, setDossier] = useState<BusinessDossier | null>(() => cache.kept<BusinessDossier>(["dossier", draftId]) ?? null);
+  const [dossier, setDossier] = useState<BusinessDossier | null>(() => preparedDraftId ? cache.kept<BusinessDossier>(["dossier", preparedDraftId]) ?? null : null);
+  if (dossier && dossier.draft_id !== draftId) setDossier(null);
+  // A read's page belongs to the upload, before the reader can say how many documents it holds.
+  // An already-read list opened directly still starts at its first listed page.
+  const firstPage = reading ? 1 : dossier?.document_list ? dossier.document_list.documents[0]?.page ?? 1 : null;
+  const [documentPage, setDocumentPage] = useState<number | null>(firstPage);
+  if (documentPage === null && firstPage !== null) setDocumentPage(firstPage);
+  const framing = { page: documentPage ?? firstPage ?? 1, onPage: setDocumentPage };
+  const documentListFrame = useReceiptDocuments(dossier, framing);
   const toastScope = dossier ? recordToastScope(dossier.draft_id, dossier.version) : null;
   useEffect(() => () => { if (toastScope) clearToastScope(toastScope); }, [toastScope]);
   useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
@@ -172,10 +194,16 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const [fieldsAttempt, setFieldsAttempt] = useState(0);
   const tray = useRecordTray();
   const [pickedFile, pickFile] = useState<string | null | undefined>(detailsCard === "support" ? undefined : null);
+  const [pageFile, setPageFile] = useState(pickedFile);
+  if (pageFile !== pickedFile) {
+    setPageFile(pickedFile);
+    setDocumentPage(1);
+  }
   const [entry, setEntry] = useState({ panel, visit: 0 });
   if (entry.panel !== panel) {
-    setEntry({ panel, visit: entry.visit + 1 });
-    if (detailsCard === "support") pickFile(undefined);
+    const settledList = settledRecordList(entry.panel, panel);
+    setEntry({ panel, visit: entry.visit + (settledList ? 0 : 1) });
+    if (!settledList && detailsCard === "support") pickFile(undefined);
   }
   const [flash, setFlash] = useState<RowFlash | null>(null);
   const [checking, setChecking] = useState<"refresh" | "keep_edits" | null>(null);
@@ -224,22 +252,36 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     dropGone(current);
     if (current) showGone(t, "document", answer);
   };
-  // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
-  const loadFailed = (error: unknown) => {
+  const [readAttempt, retryDossier] = useState(0);
+  const dossierReadOwed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!preparedDraftId || dossierReadOwed.current !== preparedDraftId) return;
+    dossierReadOwed.current = null;
+    retryDossier(value => value + 1);
+  }, [preparedDraftId, records.listChecks]);
+  // A quiet reread can fail without withdrawing the view the person holds.
+  const loadFailed = (error: unknown, quiet = false) => {
     if (recordGone(error)) return gone({ error });
     cache.forget(["dossier", draftId]);
-    const { code, status } = (error ?? {}) as { code?: string; status?: number };
-    const refused = status === 401 || status === 403 || code === "permission_denied";
-    setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
+    const { code } = (error ?? {}) as { code?: string };
+    const kind = classifyFailure(error);
+    const refused = kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed" || code === "permission_denied" || refusedForGood(error);
+    if (quiet && !refused && preparedDraftId && (dossier || reading)) {
+      dossierReadOwed.current = preparedDraftId;
+      return;
+    }
+    setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error), permanent: refusedForGood(error) });
     setUnavailable(refused);
     setDossier(null);
   };
-  const onLoadFailed = useEffectEvent(loadFailed);
+  const onLoadFailed = useEffectEvent((error: unknown) => loadFailed(error, true));
   const epoch = useReadEpoch();
   const partVersion = savedPart?.draft_id === draftId ? savedPart.version : undefined;
   // An open joins a read of this record already out, as when a prefetch of it has not answered yet.
   const read = useEffectEvent(() => readDossier(source, draftId, epoch));
   useEffect(() => {
+    if (!preparedDraftId) return;
+    dossierReadOwed.current = null;
     let cancelled = false;
     read().then((next) => { if (!cancelled) setDossier((shown) => newerDossier(shown, next, pendingFiscalEdits.current)); }).catch((error: unknown) => {
       if (cancelled) return;
@@ -251,14 +293,16 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       }
     });
     return () => { cancelled = true; };
-  }, [draftId, onUnprepared, partVersion, source, t]);
+  }, [preparedDraftId, onUnprepared, partVersion, source, t, readAttempt]);
 
+  const hasDraft = preparedDraftId !== null;
   useEffect(() => {
+    if (!hasDraft) return;
     let live = true;
     const keep = cache.begin<DgiiFields>(DGII_FIELDS);
     source.dgiiFields().then((value) => { keep(value); if (live) { setFields(value); setFieldsFailed(false); } }).catch(() => { if (live) setFieldsFailed(true); });
     return () => { live = false; };
-  }, [fieldsAttempt, source, cache]);
+  }, [hasDraft, fieldsAttempt, source, cache]);
 
   const rowName = (row: SaveRow) => dossierRowLabel(t, row, dossier);
   const autosave = useReviewAutosave({
@@ -301,7 +345,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
       accepted: dossier.review_state === "accepted",
       receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
-    } : null,
+    } : dossier ? null : reading?.target ?? null,
   });
   const {
     deletion, parts: partActions, marks, markBusy, typeConfirmation, confirmRetype, scopeReady,
@@ -320,8 +364,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
     : undefined);
   useNeighborPrefetch(receipt?.id, receiptIds, dossier !== null);
   // Open, this record's own dossier says where it stands, so the line about its approval goes.
-  useEffect(() => { forgetBackgroundAccept(draftId); }, [draftId, acceptOut]);
-  const acceptFailures = useAcceptFailureNotice(draftId);
+  useEffect(() => { if (preparedDraftId) forgetBackgroundAccept(preparedDraftId); }, [preparedDraftId, acceptOut]);
+  const acceptFailures = useAcceptFailureNotice(preparedDraftId);
 
   const receiptId = receipt?.id;
   useEffect(() => {
@@ -543,7 +587,16 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
       {!problem?.permanent ? <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button> : null}
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
-  if (!dossier) return <><DossierLoading recordId={draftId} back={recordWayBack(origin)} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
+  if (!dossier && reading) {
+    const view = reading.frame(deletion, jumpList, acceptFailures, framing);
+    return <><ContentFade><>
+      <ReceiptShortcutRegistration actions={view.moves} />
+      <ReceiptReviewFrame {...view.frame} />
+      {deletion.dialog}
+      {view.seen}
+    </></ContentFade>{captureDialog}{leavingDialog}</>;
+  }
+  if (!dossier) return <><DossierLoading recordId={loadingReceiptId ?? upload?.id ?? draftId} back={recordWayBack(origin)} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
   if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel({ kind: "inbox" })} /></DossierBare>;
 
   const accounts = dossier.accounts;
@@ -624,14 +677,13 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
   const jump = position ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: canMove ? openReceipt : () => {} } : null;
   const originalFile = original ? { id: original.connection_id, filename: dossier.origin?.filename ?? null, preview_media_type: original.preview_media_type, channel: dossier.origin?.channel, email_delivery_ids: original.email_delivery_ids } : null;
   const seen = receipt ? <ReceiptSeenBoundary receipt={receipt} hydrated={dossier.draft_id === draftId && dossier.version === receipt.draftVersion} /> : null;
-  if (dossier.document_list) return <ContentFade><>
+  if (dossier.document_list && documentListFrame) return <><ContentFade><>
     {!dossier.document_list.converted ? <ReceiptShortcutRegistration actions={moves} /> : null}
-    <ReceiptDocuments key={draftId} dossier={dossier} list={dossier.document_list} file={originalFile}
-      place={place} jump={jump} onDelete={canDelete ? deletion.ask : undefined} confirmBar={deletion.confirmBar}
-      blocked={busy || deletion.busy} refresh={() => void refresh()} />
+    <ReceiptReviewFrame {...documentListFrame({ file: originalFile, place, jump, onDelete: canDelete ? deletion.ask : undefined,
+      confirmBar: deletion.confirmBar, blocked: busy || deletion.busy, refresh: () => void refresh() })} />
     {deletion.dialog}
     {seen}
-  </></ContentFade>;
+  </></ContentFade>{captureDialog}{leavingDialog}</>;
   // "Aceptar y siguiente" needs a next one: the last document of a run, and a record opened with no list, have the one verb.
   const hasNext = position !== null && position.index < position.total;
   // Accepting the last of a run leaves the run; with no list there is nowhere to move on to, so the record stays open.
@@ -829,6 +881,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt: upl
           selected={viewed}
           onPick={pickFile}
           file={originalFile}
+          framing={reading && !viewed && originalFile?.preview_media_type === "application/pdf" && (dossier.parts?.length ?? 0) <= 1 ? framing : undefined}
           documentOrigin={dossier.document_origin}
           onSibling={id => openReceipt(id, true)}
           extra={supporting.length || !noSource && !original || dossier.sources.some((item) => item.kind !== "attachment") ? <>

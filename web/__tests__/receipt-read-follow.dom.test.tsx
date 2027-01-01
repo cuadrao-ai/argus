@@ -67,12 +67,13 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } }, interpolation: { escapeValue: false } });
   let asked = 0;
+  const openedPanels: unknown[] = [];
   const receipt = async () => { const answer = answers[Math.min(asked, answers.length - 1)]; asked += 1; return answer(); };
   let context = {
     source: { mode: "live", receipt, receipts: async () => [], prepareReceipt: async () => undefined, rebindReceipt: async () => bindable },
     reload: () => undefined,
     records: { inbox: [], workspace: null, listChanges: 0, listChecks: 0 },
-    openPanel: () => undefined,
+    openPanel: (target: unknown) => { openedPanels.push(target); },
     guardPanel: () => () => undefined,
     panel: { kind: "receipt", receiptId: "r1", list: "inbox" },
     chosen: { space_id: "s", role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"] },
@@ -83,14 +84,17 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   document.body.appendChild(host);
   const root = createRoot(host);
   const settle = () => act(async () => { for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-  const render = async () => {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessContext.Provider value={context}><Panel target={{ kind: "receipt", id: "r1" }} /></BusinessContext.Provider></BusinessConsentTestProvider></I18nextProvider>));
+  const render = async (focus = false) => {
+    await act(async () => {
+      if (focus) window.dispatchEvent(new Event("focus"));
+      root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessContext.Provider value={context}><Panel target={{ kind: "receipt", id: "r1" }} /></BusinessContext.Provider></BusinessConsentTestProvider></I18nextProvider>);
+    });
     await settle();
   };
-  const checked = async (changed: boolean) => {
+  const checked = async (changed: boolean, focus = false) => {
     const records = context.records;
     context = { ...context, records: { ...records, listChecks: (records.listChecks ?? 0) + 1, listChanges: (records.listChanges ?? 0) + (changed ? 1 : 0) } };
-    await render();
+    await render(focus);
   };
   await render();
   cleanup = async () => { restore(); await act(async () => root.unmount()); host.remove(); };
@@ -101,9 +105,14 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   };
   return {
     asked: () => asked,
+    openedPanels: () => openedPanels,
+    settle,
+    focusAndCheck: () => checked(true, true),
     reading: () => host.querySelector(`[role="status"][aria-label="${es.business.reading.document}"]`) !== null,
     stillReadingNotice: () => host.querySelector('[data-testid="receipt-read-stalled"]')?.textContent ?? null,
     timePasses: async (ms = 5000) => { await act(async () => time.advance(ms)); await settle(); },
+    record: () => host.querySelector('[data-testid="business-record-review"]'),
+    refetchNotice: () => host.querySelector('[data-testid="receipt-refetch-failed"]'),
     loadFailed: () => host.querySelector('[data-testid="receipt-load-error"]') !== null,
     listChanged: () => checked(true),
     nothingNew: () => checked(false),
@@ -157,6 +166,9 @@ test("a re-read that failed is asked again on the next answered check, also one 
   await page.listChanged();
   assert.equal(page.asked(), 2);
   assert.ok(page.reading(), "a failed re-read leaves what the server last said");
+  assert.ok(page.refetchNotice() === null, "an ordinary follow failure is silent");
+  await page.timePasses();
+  assert.equal(page.asked(), 2, "nothing is retried on a timer");
   await page.nothingNew();
   assert.equal(page.asked(), 3);
   assert.equal(page.reading(), false);
@@ -287,19 +299,20 @@ for (const action of ["retry", "rebind"] as const) {
 
 type ReviewLabels = { retry: string; rebind: string };
 
-// Each is a read of the open record that brings a record after a reload read failed and the load error showed.
+// Each is a read of the open record that brings a newer answer after a failed reload left the earlier record on screen.
 // `sent` says whether it went out before the reload read failed or after.
 const readsAfterLoadError: { name: string; opens: ReceiptDetail; brings: ReceiptDetail; notice?: true; sent: "before" | "after"; send: (page: Page, labels: ReviewLabels) => Promise<void> }[] = [
   { name: "a reload read", opens: reading, brings: unreadable, sent: "after", send: (page) => page.reloaded() },
   { name: "a followed change's read", opens: reading, brings: unreadable, sent: "after", send: (page) => page.listChanged() },
   { name: "the focus read", opens: reading, brings: unreadable, notice: true, sent: "after", send: (page) => page.focus() },
+  { name: "Reintentar", opens: reading, brings: unreadable, sent: "after", send: (page) => page.press("Reintentar") },
   { name: "the button's read", opens: reading, brings: unreadable, notice: true, sent: "before", send: (page) => page.checkCurrentRecord() },
   { name: "the read after retry", opens: bindable, brings: reading, sent: "before", send: (page, labels) => page.press(labels.retry) },
   { name: "the read after rebind", opens: bindable, brings: reading, sent: "before", send: (page, labels) => page.press(labels.rebind) },
 ];
 
 for (const path of readsAfterLoadError) {
-  test(`${path.name} that lands after a reload read failed takes the load error away`, async () => {
+  test(`${path.name} that lands after a reload read failed takes the refetch notice away`, async () => {
     const labels = (await import("@/public/locales/es-419/common.json")).default.business.review;
     const opens = () => Promise.resolve(path.opens);
     const failedReload = () => Promise.reject(new Error("offline"));
@@ -307,14 +320,154 @@ for (const path of readsAfterLoadError) {
     const page = await mount(path.sent === "before" ? [opens, read.read, failedReload] : [opens, failedReload, read.read]);
     if (path.notice) await page.timePasses(120_000);
     if (path.sent === "before") await path.send(page, labels);
+    const record = page.record();
+    assert.ok(record, "the open record is on screen");
     await page.reloaded();
-    assert.equal(page.loadFailed(), true, "the reload read failed, so the load error shows");
+    assert.equal(page.loadFailed(), false, "a failed reload does not replace the record");
+    assert.ok(page.record() === record, "the same record stays mounted");
+    assert.equal(page.reading(), path.opens === reading, "the earlier reading state stays");
+    assert.ok([...page.refetchNotice()?.querySelectorAll("button") ?? []].some(button => button.textContent === "Reintentar"), "the failure shows and offers retry");
     if (path.sent === "after") await path.send(page, labels);
     assert.equal(page.asked(), 3, "the read was sent");
     read.answer(path.brings);
     await page.nothingNew();
     assert.equal(page.loadFailed(), false, "the record the read brought is newer than the load error");
+    assert.ok(page.refetchNotice() === null, "the newer read clears the notice");
     assert.equal(page.reading(), path.brings === reading, "and it shows");
     assert.equal(page.asked(), 3, "a check with nothing new asks nothing more");
+  });
+}
+
+for (const initial of [reading, unreadable]) {
+  test(`a failed reload of a ${initial === reading ? "reading" : "finished"} record retries once on each answered check`, async () => {
+    const retry = heldRead();
+    const page = await mount([() => Promise.resolve(initial), () => Promise.reject(new Error("reload failed")), retry.read, () => Promise.resolve(unreadable)]);
+    const record = page.record();
+    await page.reloaded();
+    assert.equal(page.asked(), 2);
+    assert.ok(page.record() === record, "the same record stays mounted");
+    assert.ok(page.refetchNotice());
+    await page.timePasses(5_000);
+    assert.equal(page.asked(), 2, "time alone never retries a failed reload");
+    await page.listChanged();
+    assert.equal(page.asked(), 3, "one answered check sends one read");
+    retry.fail();
+    await page.settle();
+    assert.ok(page.record() === record, "a passing retry failure holds the record");
+    assert.ok(page.refetchNotice(), "the notice stays");
+    assert.equal(page.asked(), 3);
+    await page.timePasses();
+    assert.equal(page.asked(), 3, "the failure does not ask again on a timer");
+    await page.nothingNew();
+    assert.equal(page.asked(), 4, "the next answered check retries, even with no change");
+    assert.ok(page.refetchNotice() === null, "the notice is absent");
+    await page.nothingNew();
+    assert.equal(page.asked(), 4, "no retry is owed after a successful read");
+  });
+}
+
+test("after the two-minute notice, focus and an answered check together retry a failed reload only once", async () => {
+  const retry = heldRead();
+  const page = await mount([() => Promise.resolve(reading), () => Promise.reject(new Error("reload failed")), retry.read]);
+  await page.timePasses(120_000);
+  assert.ok(page.stillReadingNotice());
+  await page.reloaded();
+  assert.equal(page.asked(), 2);
+  assert.ok(page.refetchNotice());
+  await page.focusAndCheck();
+  assert.equal(page.asked(), 3, "focus and the list check share one automatic read");
+  retry.answer(unreadable);
+  await page.settle();
+  assert.ok(page.refetchNotice() === null, "the notice is absent");
+  assert.equal(page.stillReadingNotice(), null);
+  await page.nothingNew();
+  assert.equal(page.asked(), 3);
+});
+
+for (const [name, problem] of [
+  ["deleted", { status: 404, code: "receipt_not_found" }],
+  ["access lost", { status: 403, code: "business_grant_not_live" }],
+] as const) {
+  test(`a retry of a failed reload that finds the record ${name} withdraws it`, async () => {
+    const page = await mount([() => Promise.resolve(reading), () => Promise.reject(new Error("reload failed")), () => Promise.reject(Object.assign(new Error(name), problem))]);
+    await page.reloaded();
+    assert.equal(page.asked(), 2);
+    assert.ok(page.refetchNotice());
+    await page.nothingNew();
+    assert.equal(page.asked(), 3, "the retry uses one read");
+    if (name === "deleted") {
+      assert.deepEqual(page.openedPanels(), [{ kind: "inbox" }], "a missing record closes onto its list");
+    } else {
+      assert.ok(page.record() === null, "a refusal discards the held record");
+      assert.ok(page.refetchNotice() === null, "the notice is absent");
+      assert.ok(page.loadFailed());
+      await page.nothingNew();
+      assert.equal(page.asked(), 3, "an ended access is not retried automatically");
+    }
+  });
+}
+
+test("a read older than the retry that finds lost access cannot put the record back", async () => {
+  const earlier = heldRead();
+  const page = await mount([() => Promise.resolve(reading), earlier.read, () => Promise.reject(new Error("reload failed")),
+    () => Promise.reject(Object.assign(new Error("access lost"), { status: 403, code: "business_grant_not_live" }))]);
+  await page.timePasses(120_000);
+  await page.checkCurrentRecord();
+  await page.reloaded();
+  assert.equal(page.asked(), 3, "the earlier read is still out, and the reload failed");
+  await page.nothingNew();
+  assert.equal(page.asked(), 4);
+  assert.ok(page.record() === null, "the retry withdrew the record");
+  earlier.answer(reading);
+  await page.settle();
+  assert.ok(page.record() === null, "an older answer cannot restore access");
+  assert.equal(page.asked(), 4);
+});
+
+for (const wake of ["focus", "shown tab"] as const) {
+  test(`a passing failure on ${wake} stays quiet and the next answered check reads once after the two-minute notice`, async () => {
+    const page = await mount([() => Promise.resolve(reading), () => Promise.reject(new Error("offline")), () => Promise.resolve(unreadable)]);
+    await page.timePasses(120_000);
+    assert.ok(page.stillReadingNotice());
+    const record = page.record();
+    if (wake === "focus") await page.focus();
+    else { await page.hideTab(); await page.showTab(); }
+    assert.equal(page.asked(), 2);
+    assert.ok(page.record() === record);
+    assert.ok(page.refetchNotice() === null, "no new failure notice while reading");
+    await page.timePasses();
+    assert.equal(page.asked(), 2);
+    await page.nothingNew();
+    assert.equal(page.asked(), 3, "the next answered check retries once");
+    assert.equal(page.reading(), false);
+    assert.ok(page.refetchNotice() === null);
+    await page.nothingNew();
+    assert.equal(page.asked(), 3);
+  });
+}
+
+test("a landed reload clears the retry owed by a silent follow failure, even if it is still reading", async () => {
+  const page = await mount([() => Promise.resolve(reading), () => Promise.reject(new Error("offline")), () => Promise.resolve(reading)]);
+  await page.listChanged();
+  assert.equal(page.asked(), 2);
+  assert.ok(page.refetchNotice() === null);
+  await page.reloaded();
+  assert.equal(page.asked(), 3);
+  assert.ok(page.reading());
+  await page.nothingNew();
+  assert.equal(page.asked(), 3, "a successful read covers the previous failure");
+});
+
+for (const [name, problem] of [
+  ["deleted", { status: 404, code: "receipt_not_found" }],
+  ["access lost", { status: 403, code: "business_grant_not_live" }],
+] as const) {
+  test(`ordinary follow also withdraws a record the server says is ${name}`, async () => {
+    const page = await mount([() => Promise.resolve(reading), () => Promise.reject(Object.assign(new Error(name), problem))]);
+    await page.listChanged();
+    assert.equal(page.asked(), 2);
+    assert.ok(page.refetchNotice() === null);
+    if (name === "deleted") assert.deepEqual(page.openedPanels(), [{ kind: "inbox" }]);
+    else assert.ok(page.record() === null, "the refusal withdraws the record");
   });
 }

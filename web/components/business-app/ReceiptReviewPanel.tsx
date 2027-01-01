@@ -4,11 +4,11 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState, 
 import { AlertCircle, CircleAlert, Clock3, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import { recordGone, referenceCode } from "@/lib/failure-screen";
-import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
+import { classifyFailure, recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
+import { receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import ReceiptReadingControl from "./ReceiptReadingControl";
-import ReceiptDossierReview, { DossierReview } from "./ReceiptDossierReview";
+import ReceiptDossierReview, { DossierReview, type ReadingView } from "./ReceiptDossierReview";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptReadNotice from "./ReceiptReadNotice";
 import DossierReadFields from "./dossier/DossierReadFields";
@@ -20,13 +20,11 @@ import DossierDetails from "./dossier/DossierDetails";
 import DossierDocument, { preloadImageViewer } from "./dossier/DossierDocument";
 import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
-import { useJumpRows } from "./dossier/jump-rows";
 import { receiptTarget, rowRecord, useHeldRows } from "./dossier/held-rows";
 import { showGone } from "./foundation/toast-outcomes";
-import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { preloadReceiptPreview } from "./useReceiptSource";
-import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
-import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from "./DocumentDeleteControls";
+import { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
+import { RestoreDocumentButton, receiptDeleteTarget } from "./DocumentDeleteControls";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { handTitleFocus } from "./bandeja-order";
 import { receiptReviewAccess } from "./receipt-review-access";
@@ -39,7 +37,6 @@ import { useWorkspaceChangeCount, useWorkspaceChanged } from "./workspace-change
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { expensePanel } from "./business-expense-target";
-import { ContentFade } from "./business-skeletons";
 
 function readingNow(receipt: ReceiptDetail | null): boolean {
   return receipt?.bandeja?.leyendo === true && receipt.attention !== "read_budget_day" && receipt.attention !== "read_budget_month";
@@ -47,11 +44,11 @@ function readingNow(receipt: ReceiptDetail | null): boolean {
 
 /** What the open record shows: the last read that landed, and the reference of a load that failed after it. */
 type ReadView = { detail: ReceiptDetail | null; readLanded: boolean; failure: string | null };
-type ReadEvent = { landed: ReceiptDetail } | { failure: string | null };
+type ReadEvent = { landed: ReceiptDetail } | { failure: string | null; refused?: boolean };
 type RecoveryAction = { key: string; label: string; run: () => void | Promise<void>; testId?: string; icon?: typeof RotateCcw };
 
 function readView(previous: ReadView, event: ReadEvent): ReadView {
-  if ("failure" in event) return { ...previous, failure: event.failure };
+  if ("failure" in event) return { ...previous, detail: event.refused ? null : previous.detail, failure: event.failure };
   const detail = event.landed;
   const sameReceipt = previous.detail?.id === detail.id;
   const readLanded = Boolean(sameReceipt && detail.draft_id && (
@@ -94,9 +91,8 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [unprepared, setUnprepared] = useState(false);
+  const [readFrameShown, setReadFrameShown] = useState(false);
   const tabs = useDossierTab(detailsCard);
-  const jumpList = useJumpRows(receiptIds);
-  const acceptFailures = useAcceptFailureNotice(null);
   // A prepared row opens its dossier straight from the list's own row: its draft, version and seen cursor are what the
   // receipt read would only repeat. The row is the one held when the record opened; the dossier owns the record after.
   const heldRows = useHeldRows();
@@ -105,18 +101,23 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const listed = useMemo(() => rowRecord(heldRows().get(receiptId)), [heldRows, receiptId]);
   const direct = opened !== null && !unprepared;
   const canDelete = detail?.delete_available === true && chosen?.capabilities.includes("approve") === true && !!source.deleteDocument;
-  const deletion = useDocumentDelete(canDelete && detail ? receiptDeleteTarget(detail, detail.bandeja_group?.label ? t(`business.bandeja.label.${detail.bandeja_group.label}`) : null, t("business.document_delete.unnamed")) : null, { initialPreview: origin?.confirmDelete === true });
+  const deleteTarget = canDelete && detail ? receiptDeleteTarget(detail, detail.bandeja_group?.label ? t(`business.bandeja.label.${detail.bandeja_group.label}`) : null, t("business.document_delete.unnamed")) : null;
   const retainReceipt = useCallback(() => setUnprepared(true), []);
   const shown = useShownRecord(receiptId);
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
-  const loadFailed = (error: unknown) => {
+  const loadFailed = (error: unknown, quiet = false) => {
+    const gone = recordGone(error);
+    const kind = classifyFailure(error);
+    const refused = kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed" || refusedForGood(error);
+    if (quiet && !gone && !refused) return false;
     cache.forget(["receipt", receiptId]);
-    if (!recordGone(error)) {
-      setView({ failure: referenceCode(error) });
-      return;
+    if (!gone) {
+      setView({ failure: referenceCode(error), refused });
+      return refused;
     }
     openPanel({ kind: recordWayBack(origin).list });
     showGone(t, "document", { error });
+    return true;
   };
   const onLoadFailed = useEffectEvent(loadFailed);
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
@@ -124,8 +125,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const { begin, stalled: readStalled } = useReceiptReadFollow({
     source,
     receiptId,
-    pending: waitingForAi,
+    pending: !direct && waitingForAi,
+    retryOnCheck: !direct && detail !== null && failure !== null,
     records,
+    onFailed: loadFailed,
     onRead: (next) => {
       setView({ landed: next });
       if (!readingNow(next)) setUnprepared(false);
@@ -149,7 +152,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
         setView({ landed: next });
       })
       .catch((error: unknown) => {
-        if (!cancelled && !read.stale()) onLoadFailed(error);
+        if (!cancelled && !read.stale() && onLoadFailed(error)) read.lands();
       });
     return () => {
       cancelled = true;
@@ -165,24 +168,21 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     return <DossierReview tabs={tabs} detailsCard={detailsCard} draftId={opened.draftId} onUnprepared={retainReceipt} receipt={{ id: receiptId, activity: record.activity, draftVersion: record.version }} />;
   }
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
-  // An open dossier stays mounted through a failed refetch: its rows hold what the person typed.
-  if (failure !== null && !openDraft) {
-    return <LoadFailure reference={failure} onRetry={retry} />;
-  }
-  if (!detail) return <DossierLoading recordId={receiptId} back={recordWayBack(origin)} picked={tabs.picked} onTab={tabs.setTab} />;
+  if (detail && !openDraft && !readFrameShown) setReadFrameShown(true);
+  // A failed reread is not a new record: keep its own last answer.
+  if (failure !== null && !detail) return <LoadFailure reference={failure} onRetry={retry} />;
+  if (!detail) return <DossierReview tabs={tabs} detailsCard={detailsCard} draftId={null} loadingReceiptId={receiptId} onUnprepared={retainReceipt} />;
   const uploadAnother = canAddRecords(chosen) ? actions.create.find((action) => action.id === "upload_receipt") : null;
-  if (openDraft) {
-    const notice = failure === null ? null : (
-      <div role="alert" data-testid="receipt-refetch-failed" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]">
-        <p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{t("common.refresh_failed", "We couldn't update.")}</p>
-        <div className="flex flex-wrap items-center gap-x-3">
-          <ReferenceCode reference={failure} />
-          <button type="button" className={quietButtonClass} onClick={retry}>{t("common.retry", "Retry")}</button>
-        </div>
+  const notice = failure === null ? null : (
+    <div role="alert" data-testid="receipt-refetch-failed" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]">
+      <p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{t("common.refresh_failed", "We couldn't update.")}</p>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <ReferenceCode reference={failure} />
+        <button type="button" className={quietButtonClass} onClick={retry}>{t("common.retry", "Retry")}</button>
       </div>
-    );
-    return <DossierReview tabs={tabs} detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
-  }
+    </div>
+  );
+  if (openDraft && !readFrameShown) return <DossierReview tabs={tabs} detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
   const openReceipt = (id: string) => {
     handTitleFocus(id);
     openPanel({ ...receiptTarget(id, heldRows().get(id)), ...(reviewList ? { list: origin?.list, reviewList } : {}) });
@@ -197,7 +197,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const cannotRead = detail.bandeja_group?.label === "cant_read";
   const failed = needsAttention && (cannotRead || replaceUnreadable || reason === "read_deadline_passed") ? reason : null;
   const readBoard = waitingForAi || held || (cannotRead && Boolean(failed));
-  const footer = (primary?: ReactNode) => {
+  const footer = (deletion: Parameters<ReadingView["frame"]>[0], primary?: ReactNode) => {
     if (deletion.confirmBar) return deletion.confirmBar;
     const disabled = busy !== null || deletion.busy;
     // With no draft the only document action is its deletion, so the footer names it; a menu would hold one row.
@@ -213,28 +213,33 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     </div>;
   };
   const incompleteBridge = unprepared || (detail.status === "review_ready" && !detail.enterable);
-  const frame = (children: ReactNode, primary?: ReactNode) => (
-    <ContentFade><ReceiptReviewFrame
-      recordId={receiptId}
-      back={recordWayBack(origin, detail.status === "confirmed")}
-      title={detail.title ?? t("business.document_delete.unnamed")}
-      status={<DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />}
-      place={place}
-      notices={acceptFailures}
-      jump={place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null}
-      tab={tabs.tab}
-      onTab={tabs.setTab}
-      tabs={[
-        { key: "general", content: children },
-        { key: "detalles", content: <DossierDetails detailsCard={detailsCard} receipt={detail} /> },
-        ...(readBoard ? [{ key: "historial" as const, content: <ReceiptHistory history={[]} accounts={[]} origin={detail} /> }] : []),
-      ]}
-      document={<DossierDocument file={detail} reading={waitingForAi} />}
-      footer={footer(primary)}
-    />
-      {detail.activity?.completion_cursor && !held && !waitingForAi && <ReceiptSeenBoundary receipt={detail} hydrated={!incompleteBridge} />}
-      {deletion.dialog}</ContentFade>
-  );
+  const frame = (children: ReactNode, primary?: ReactNode) => <DossierReview
+    tabs={tabs} detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft}
+    onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice}
+    reading={{
+      target: deleteTarget,
+      frame: (deletion, jumpList, acceptFailures, framing) => ({
+        moves,
+        frame: {
+          recordId: receiptId,
+          back: recordWayBack(origin, detail.status === "confirmed"),
+          title: detail.title ?? t("business.document_delete.unnamed"),
+          status: <DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />,
+          place, notices: notice ? <>{notice}{acceptFailures}</> : acceptFailures,
+          jump: place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null,
+          tab: tabs.tab, onTab: tabs.setTab,
+          tabs: [
+            { key: "general", content: children },
+            { key: "detalles", content: <DossierDetails detailsCard={detailsCard} receipt={detail} /> },
+            ...(readBoard || readLanded ? [{ key: "historial" as const, content: <ReceiptHistory history={[]} accounts={[]} origin={detail} /> }] : []),
+          ],
+          document: <DossierDocument file={detail} reading={waitingForAi} framing={detail.preview_media_type === "application/pdf" ? framing : undefined} />,
+          footer: footer(deletion, primary),
+        },
+        seen: detail.activity?.completion_cursor && !held && !waitingForAi && !openDraft ? <ReceiptSeenBoundary receipt={detail} hydrated={!incompleteBridge} /> : null,
+      }),
+    }}
+  />;
   if (!readBoard && (detail.activity?.state === "saved_unread" || detail.activity?.state === "reading")) return frame(<><ReceiptReadingControl /><ReceiptReadNotice receipt={detail} preparable={false} /></>);
 
   const prepare = async () => {
@@ -292,7 +297,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       setView({ landed: next });
       setUnprepared(false);
     } catch (error) {
-      if (shown(asked) && !read.stale()) loadFailed(error);
+      if (shown(asked) && !read.stale() && loadFailed(error)) read.lands();
     } finally {
       setBusy(null);
     }
@@ -327,9 +332,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const recoveryProblem = problem ? <p role="alert" className="flex items-start gap-2 text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem}</p> : null;
 
   if (held) {
-    return <>
-      <ReceiptShortcutRegistration actions={moves} />
-      {frame(<>
+    return frame(<>
         <p role="status" className="flex items-center gap-3 rounded-item bg-[var(--d-hair)] px-4 py-3.5 text-[14px] leading-5 text-[var(--d-soft)]">
           <Clock3 size={18} className="shrink-0" aria-hidden="true" />{t("business.file_read.held_day")}
         </p>
@@ -337,13 +340,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
         {recoveryDetails}
         {recoveryProblem}
         <DossierReadFields wait="held" />
-      </>, primary)}
-    </>;
+      </>, primary);
   }
   if (waitingForAi) {
-    return <>
-      <ReceiptShortcutRegistration actions={moves} />
-      {frame(
+    return frame(
         <DossierReadFields wait="reading">
           {readStalled ? (
             <div role="status" data-testid="receipt-read-stalled" className="text-[15px] leading-[22px] text-[#56635e] dark:text-white/70">
@@ -353,22 +353,15 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
           ) : null}
           {detail.activity?.state === "reading" ? <ReceiptReadingControl /> : null}
         </DossierReadFields>,
-      )}
-    </>;
+      );
   }
   if (failed) {
-    return <>
-      <ReceiptShortcutRegistration actions={moves} />
-      {frame(
+    return frame(
         <>{bridgeNotice}<DossierReadFailure reason={failed} problem={problem}>{recoveryDetails}</DossierReadFailure></>,
         primary,
-      )}
-    </>;
+      );
   }
-  return (
-    <>
-      <ReceiptShortcutRegistration actions={moves} />
-      {frame(
+  return frame(
         <>
           {detail.email_original ? <div role="note" data-testid="receipt-email-original" className={`${SURFACE_CARD} text-[14px] text-black/70 dark:text-white/70`}><p>{t("business.review.email_original", "This is the email itself. Its attachment is the receipt to review.")}</p></div> : null}
           {bridgeNotice}
@@ -387,9 +380,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
           {canPrepare ? null : <p className="text-[13px] text-black/65 dark:text-white/65">{t("business.dossier.read_only", "Your permission allows viewing this record.")}</p>}
         </>,
         primary,
-      )}
-    </>
-  );
+      );
 }
 
 /**

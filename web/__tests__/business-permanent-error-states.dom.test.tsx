@@ -194,30 +194,45 @@ describe("Inicio when the Business itself does not load", () => {
     assert.doesNotMatch(loading.host.querySelector('[data-testid="home-attention"]')?.textContent ?? "", /Todo al día/);
   });
 
-  test("a failed refresh cannot reuse an earlier known-zero count, and its Reintentar reloads", async () => {
+  test("a failed refresh keeps an earlier known-zero answer, and the next answered check retries", async () => {
+    const originalFetch = globalThis.fetch;
     let failed = false;
     let reads = 0;
-    const view = await mountInicio({ receiptPage: async () => {
-      reads += 1;
-      if (failed) throw NETWORK();
-      return { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0 } };
-    } }, (host) => host.querySelector('[data-testid="home-attention"]') !== null);
-    await view.settle(() => view.api().records.receiptActivity?.ready_to_review_count === 0);
-    failed = true;
-    await view.act(async () => view.api().reload());
-    await view.settle(() => view.api().records.error);
-    assert.equal(view.api().records.receiptActivity?.ready_to_review_count, 0, "the workspace retains its earlier answer");
-    assert.ok(view.error(), "the card says the read failed");
-    assert.doesNotMatch(view.host.querySelector('[data-testid="home-attention"]')?.textContent ?? "", /Todo al día/);
-    assert.equal(view.host.querySelectorAll('[data-testid="home-attention-error"]').length, 1, "the failure appears once");
-    const before = reads;
-    failed = false;
-    const retry = [...view.error()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Reintentar");
-    assert.ok(retry);
-    await view.act(async () => retry.click());
-    await view.settle(() => !view.api().records.error);
-    assert.ok(reads > before);
-    assert.ok(view.error() === null);
+    let checks = 0;
+    globalThis.fetch = async () => Response.json({});
+    try {
+      const view = await mountInicio({
+        mode: "live",
+        receiptPage: async () => {
+          reads += 1;
+          if (failed) throw NETWORK();
+          return { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0 } };
+        },
+        receiptChanges: async () => { checks += 1; return null; },
+      }, (host) => host.querySelector('[data-testid="home-attention-clear"]') !== null);
+      const card = () => view.host.querySelector('[data-testid="home-attention"]');
+      await view.settle(() => view.api().records.receiptActivity?.ready_to_review_count === 0);
+      const earlier = card()?.textContent;
+      assert.match(earlier ?? "", /Todo al día/);
+      failed = true;
+      const before = reads;
+      await view.act(async () => view.api().reload());
+      await view.settle(() => reads > before);
+      assert.equal(view.api().records.receiptActivity?.ready_to_review_count, 0, "the workspace retains its earlier answer");
+      assert.equal(view.api().records.error, false, "the failure does not replace the held answer");
+      assert.ok(view.error() === null, "a background failure has no error card");
+      assert.equal(card()?.textContent, earlier);
+      const retry = reads;
+      const previousChecks = checks;
+      failed = false;
+      await view.act(async () => window.dispatchEvent(new Event("focus")));
+      await view.settle(() => checks > previousChecks && reads > retry);
+      assert.equal(view.api().records.receiptActivity?.ready_to_review_count, 0);
+      assert.ok(view.error() === null);
+      assert.equal(card()?.textContent, earlier);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("the receipt count's failure shows the server's request id or a generated reference beside Reintentar", async () => {
@@ -229,6 +244,7 @@ describe("Inicio when the Business itself does not load", () => {
     const dropped = await mountInicio({ receiptPage: async () => { throw NETWORK(); } });
     assert.match(reference(dropped.host)?.getAttribute("title") ?? "", /^c[0-9a-f]{8}$/);
     assert.deepEqual(buttons(status(dropped.host)).filter((label) => label === "Reintentar"), ["Reintentar"]);
+    assert.doesNotMatch(dropped.host.querySelector('[data-testid="home-attention"]')?.textContent ?? "", /Todo al día/, "a failed first read has no known zero");
   });
 
   test("a dropped request keeps Reintentar", async () => {

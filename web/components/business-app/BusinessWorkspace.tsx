@@ -38,7 +38,7 @@ import {
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
 import { isProgrammaticPop, openOverlayEntries, replaceUrlFromOverlay } from "@/lib/overlay-history";
-import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
+import { classifyFailure, referenceCode, refusedForGood, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
 import { ReadCacheContext, useReadCache } from "./read-cache-context";
@@ -393,12 +393,15 @@ function BusinessWorkspaceContent({
   const [period, setPeriodState] = useState<Period>(() => periodRange("this_month"));
   const setPeriod = useCallback((next: PeriodKey | Period) => setPeriodState(typeof next === "string" ? periodRange(next) : next), []);
   const [notesAttempt, setNotesAttempt] = useState(0);
+  const notesReadOwed = useRef<{ grant: string | null; revision: number } | null>(null);
   const [revision, setRevision] = useState(0);
   const [directoryReference, setDirectoryReference] = useState<string | null>(null);
   const [directoryStatus, setDirectoryStatus] = useState<BusinessDirectoryStatus>("loading");
   const [directorySpaces, setSpaces] = useState<GrantedSpace[] | null>(null);
   const [closedSpaces, setClosedSpaces] = useState<ClosedGrantedSpace[]>([]);
   const [accessRevision, setAccessRevision] = useState(0);
+  const [workspaceRetry, retryWorkspace] = useState(0);
+  const workspaceReadOwed = useRef<{ grant: string | null; revision: number } | null>(null);
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
   const [invitationAvailability, setInvitationAvailability] = useState<{ grant: string | null; available: boolean } | null>(null);
   const invitationsAvailable = invitationAvailability?.grant === chosenGrant && invitationAvailability.available;
@@ -474,16 +477,20 @@ function BusinessWorkspaceContent({
       },
       (error: unknown) => {
         if (cancelled || requestedSelection !== businessSelectionRevision()) return;
-        if (classifyFailure(error) === "closed") {
+        const kind = classifyFailure(error);
+        if (kind === "closed" || kind === "session_ended" || refusedForGood(error)) {
           setAccess("account_refused");
+          return;
+        }
+        if (kind === "removed" || kind === "business_closed") {
+          setAccess(kind === "removed" ? "removed" : "closed");
           return;
         }
         setSpaces(current => current ?? []);
         setDirectoryStatus("failed");
         setDirectoryReference(referenceCode(error));
-        setInvitationAvailability(null);
-        setCanStartBusiness(false);
-        setNotificationsAvailable(false);
+        // A passing failure is not a directory answer: the bell and invite
+        // permission stay with the last answer until the next check.
       },
     );
     return () => { cancelled = true; };
@@ -514,17 +521,15 @@ function BusinessWorkspaceContent({
     panelGuard.current = guard;
     return () => { if (panelGuard.current === guard) panelGuard.current = null; };
   }, []);
-  const canInvite =
-    directoryStatus === "ready"
-    && invitationsAvailable
-    && chosen?.permissions?.includes("manage") === true;
+  const mayInvite = invitationsAvailable && chosen?.permissions?.includes("manage") === true;
+  const canInvite = directoryStatus === "ready" && mayInvite;
   useEffect(() => {
-    if (!canInvite) {
+    if (!mayInvite) {
       if (invitationBusiness) clearInvitationDraft(invitationBusiness);
       else if (chosen?.space_id) clearInvitationDraft(chosen.space_id);
       setInvitationBusiness(null);
     }
-  }, [canInvite, chosen?.space_id, invitationBusiness]);
+  }, [mayInvite, chosen?.space_id, invitationBusiness]);
   const openInvitation = useCallback(() => {
     if (canInvite && chosen) setInvitationBusiness(chosen.space_id);
   }, [canInvite, chosen]);
@@ -656,14 +661,20 @@ function BusinessWorkspaceContent({
 
   const openReceiptPart = useCallback((draftId: string) => openIntake(`part:${draftId}`), [openIntake]);
 
+  // The held rows and workspace answer own whether there is anything to show.
+  const hasWorkspace = useEffectEvent(() => records.workspaceGrant === chosenGrant && records.workspace !== null && records.inbox !== null);
   // The workspace and its inbox are scoped to the chosen grant, language and channel settings.
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    runQuietRetries(() => Promise.all([
+    workspaceReadOwed.current = null;
+    const ask = () => Promise.all([
       source.workspace(normalizeEnabledLanguage(i18n.language)),
       source.receiptPage?.("inbox") ?? source.receipts("inbox").then((items) => ({ items, activity: null })),
-    ]))
+    ]);
+    // The first load may quietly wait; a reread that can pass owes its next
+    // attempt to the existing list check instead of another clock.
+    (hasWorkspace() ? ask() : runQuietRetries(ask))
       .then(([workspace, page]) => {
         if (cancelled) return;
         setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, error: false, serverReference: null, failureReference: null }));
@@ -675,7 +686,16 @@ function BusinessWorkspaceContent({
         reloadWaits.answered("records", revision, false);
         // The email list may be waiting on this answer to learn whether email is on. The refresh has failed either way, so it stops waiting.
         reloadWaits.answered("emails", revision, false);
-        if (kind === "closed") setAccessRevision(value => value + 1);
+        const refused = kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed" || refusedForGood(error);
+        if (!refused && hasWorkspace()) {
+          workspaceReadOwed.current = { grant: chosenGrant, revision };
+          return;
+        }
+        if (refused) {
+          if (kind === "closed") setAccessRevision(value => value + 1);
+          setRecords({ ...EMPTY_RECORDS, error: true, failureReference: referenceCode(error) });
+          return;
+        }
         if (kind === "unavailable" || kind === "server") {
           setRecords((current) => ({ ...current, error: false, serverReference: referenceCode(error), failureReference: null }));
           return;
@@ -685,7 +705,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, revision, changes.channels, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, revision, changes.channels, source, reloadWaits, workspaceRetry]);
 
   // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
   // A failed answer leaves it unknown, and the record offers nothing that depends on it.
@@ -708,8 +728,8 @@ function BusinessWorkspaceContent({
   const receivingChannels = answeredChannels ?? NO_RECEIVING_CHANNELS;
   const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, receiving: emailReceiving, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
   const workspaceRecords = useMemo<Records>(
-    () => ({ ...records, emails: emailDeliveries.items, emailsFailure: emailDeliveries.failure }),
-    [records, emailDeliveries.items, emailDeliveries.failure],
+    () => ({ ...records, emails: workspaceAnswer ? emailDeliveries.items : null, emailsFailure: workspaceAnswer ? emailDeliveries.failure : null }),
+    [records, workspaceAnswer, emailDeliveries.items, emailDeliveries.failure],
   );
   const emailRefresh = useMemo(
     () => ({ refresh: emailDeliveries.refresh, refreshing: emailDeliveries.refreshing, stalled: emailDeliveries.stalled }),
@@ -728,6 +748,12 @@ function BusinessWorkspaceContent({
     nudge: changes.lists,
     onRefresh: (page) => {
       setRecords((value) => (onRecord ? afterVersionCheck : afterListCheck)(value, page));
+      const owed = workspaceReadOwed.current;
+      if (owed?.grant === chosenGrant && owed.revision === revision) {
+        workspaceReadOwed.current = null;
+        retryWorkspace(value => value + 1);
+      }
+      if (directoryStatus === "failed") setAccessRevision(value => value + 1);
       const saved = partUpload.current;
       if (page && saved && saved.grant === chosenGrant) {
         const version = page.items.find((row) => row.bandeja_group?.draft_id === saved.part.draft_id)?.bandeja_group?.version;
@@ -738,14 +764,20 @@ function BusinessWorkspaceContent({
         }
       }
       if (onRecord) return;
+      if (notesReadOwed.current?.grant === chosenGrant && notesReadOwed.current.revision === revision) {
+        notesReadOwed.current = null;
+        setNotesAttempt(value => value + 1);
+      }
       // A long read outlasts the email poll; each receipt refresh asks again while an email is still moving.
-      if (emailDeliveries.items && !emailDeliveries.refreshing && emailDeliveriesNeedRefresh(emailDeliveries.items)) emailDeliveries.refresh();
+      if (!emailDeliveries.refreshing && (emailDeliveries.failure && !emailDeliveries.failure.refused || emailDeliveries.items && emailDeliveriesNeedRefresh(emailDeliveries.items))) emailDeliveries.refresh();
     },
   });
 
+  const hasNotes = useEffectEvent(() => records.notes !== null);
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
+    notesReadOwed.current = null;
     source.captures(NOTES_PAGE, "inbox").then(
       (page) => {
         if (cancelled) return;
@@ -754,14 +786,23 @@ function BusinessWorkspaceContent({
       },
       (error: unknown) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, notes: null, notesFailure: loadFailure(error), notesTruncated: false }));
+        const failure = loadFailure(error);
+        const kind = classifyFailure(error);
+        const refused = failure.refused || kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed";
+        if (!refused && hasNotes()) notesReadOwed.current = { grant: chosenGrant, revision };
+        setRecords((current) => ({
+          ...current,
+          notes: refused ? null : current.notes,
+          notesFailure: refused ? { ...failure, refused: true } : failure,
+          notesTruncated: !refused && current.notesTruncated,
+        }));
         reloadWaits.answered("notes", revision, false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [onRecord, awaitsBusiness, revision, notesAttempt, changes.notes, source, reloadWaits]);
+  }, [chosenGrant, onRecord, awaitsBusiness, revision, notesAttempt, changes.notes, source, reloadWaits]);
 
   const retryEmails = emailDeliveries.refresh;
   const retrySources = useCallback((sources: readonly BandejaSource[]) => {
@@ -980,7 +1021,7 @@ function BusinessWorkspaceContent({
       <ChatWorkspaceProvider value={workspace}>
         <ReportRecordDrawer.Provider value={reportDrawer}>{children}</ReportRecordDrawer.Provider>
         {creatingBusiness?<CreateBusinessPreview countries={countries} accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
-        {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
+        {mayInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
           key={isPartTarget(intakeTarget) ? intakeTarget : "intake"}
           target={intakeTarget}
