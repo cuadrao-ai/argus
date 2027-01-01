@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
@@ -58,43 +59,92 @@ function RecordContent({ panel }: { panel: RecordPanel }) {
   return <ReceiptReviewPanel key={recordKey(panel)} target={{ kind: panel.kind, id }} detailsCard={panel.detailsCard} />;
 }
 
-/**
- * A record on a desktop: beside Registros, which it came from, or in the wide dossier over the
- * Bandeja. The tray is not modal: a click on another row swaps the record. AdaptivePanel closes it
- * and puts focus back on the row that was open; the workspace's panel guard asks first while the
- * record holds an unsaved edit.
- */
-function RecordTray({ panel, list, listRef, returnFocusRef }: { panel: RecordPanel; list: RecordList | null; listRef: RefObject<HTMLDivElement | null>; returnFocusRef: RefObject<HTMLElement | null> }) {
+type RecordPlace = {
+  focused: HTMLElement | null;
+  selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null;
+  scroll: { node: HTMLElement; top: number; left: number }[];
+  offset: number;
+};
+
+function scrollerFrom(node: HTMLElement | null): HTMLElement | null {
+  for (let parent = node; parent; parent = parent.parentElement) {
+    if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return null;
+}
+
+/** Only the frame moves. The mounted record is a single portal into a
+ * permanent DOM node, not a second copy of the person's form. */
+function RecordHost({ panel, inTray, list, listRef, returnFocusRef }: { panel: RecordPanel; inTray: boolean; list: RecordList | null; listRef: RefObject<HTMLDivElement | null>; returnFocusRef: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const { openPanel } = useBusiness();
+  const [body] = useState(() => {
+    if (typeof document === "undefined") return null;
+    const host = document.createElement("div");
+    host.className = "contents";
+    return host;
+  });
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [summary, setSummary] = useState<HTMLDivElement | null>(null);
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [title, setTitle] = useState<ReactNode>(null);
-  // A dossier makes the drawer's header its own: its name, status and place in the list.
+  const place = useRef<RecordPlace | null>(null);
+  const initialFocusRef = useRef<HTMLElement | null>(null);
   const dossier = panel.kind !== "email";
+  const anchor = useCallback((slot: HTMLDivElement | null) => {
+    const node = body;
+    if (!node) return;
+    if (!slot) {
+      if (!node.isConnected) return;
+      const focused = document.activeElement instanceof HTMLElement && node.contains(document.activeElement) ? document.activeElement : null;
+      const field = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused : null;
+      const selection = field && field.selectionStart !== null && field.selectionEnd !== null
+        ? { start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection ?? "none" } : null;
+      const panes = Array.from(node.querySelectorAll<HTMLElement>('[role="tabpanel"], [data-testid="receipt-image-zoom"], [data-testid="receipt-review-source"]'));
+      if (focused) panes.push(focused);
+      const scroll = panes.filter(element => element.scrollTop || element.scrollLeft)
+        .map(element => ({ node: element, top: element.scrollTop, left: element.scrollLeft }));
+      const tab = node.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])');
+      const pane = scrollerFrom(tab ?? node);
+      place.current = { focused, selection, scroll, offset: pane?.scrollTop ?? 0 };
+      initialFocusRef.current = focused;
+      return;
+    }
+    slot.append(node);
+    const previous = place.current;
+    place.current = null;
+    if (!previous) return;
+    for (const { node, top, left } of previous.scroll) { node.scrollTop = top; node.scrollLeft = left; }
+    const pane = scrollerFrom(node.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])') ?? node);
+    if (pane) pane.scrollTop = previous.offset;
+    if (previous.focused?.isConnected) {
+      previous.focused.focus({ preventScroll: true });
+      if (previous.selection && (previous.focused instanceof HTMLInputElement || previous.focused instanceof HTMLTextAreaElement)) {
+        previous.focused.setSelectionRange(previous.selection.start, previous.selection.end, previous.selection.direction);
+      }
+    }
+  }, [body]);
   const settleList = useCallback((next: RecordList) => {
     if ((panel.kind === "receipt" || panel.kind === "draft") && panel.list === undefined) openPanel({ ...panel, list: next });
   }, [openPanel, panel]);
-  // A dossier opens wide over the Bandeja and narrow beside Registros; its size button switches between the two.
   const [resized, setResized] = useState<boolean | null>(null);
   const narrow = resized ?? list === "transactions";
   const reportDrawer = useContext(ReportRecordDrawer);
   useLayoutEffect(() => {
     const node = footer?.closest<HTMLElement>('[role="region"]');
-    if (!node) return;
+    if (!node || !inTray) return;
     reportDrawer({ node, narrow: dossier && narrow });
     return () => reportDrawer(null);
-  }, [footer, dossier, narrow, reportDrawer]);
+  }, [footer, dossier, narrow, inTray, reportDrawer]);
   const toggleNarrow = useCallback(() => setResized((current) => !(current ?? list === "transactions")), [list]);
-  const tray = useMemo(() => ({ footer, summary: dossier ? summary : null, headerActions: dossier ? headerActions : null, setTitle, settleList, ...(dossier ? { narrow, toggleNarrow } : {}) }), [footer, summary, headerActions, dossier, settleList, narrow, toggleNarrow]);
+  const tray = useMemo(() => inTray ? ({ footer, summary: dossier ? summary : null, headerActions: dossier ? headerActions : null, setTitle, settleList, ...(dossier ? { narrow, toggleNarrow } : {}) }) : null, [inTray, footer, summary, headerActions, dossier, settleList, narrow, toggleNarrow]);
   const close = () => {
     const host = listRef.current;
     returnFocusRef.current = host?.querySelector<HTMLElement>('[aria-current="true"] button, tr[aria-selected="true"]') ?? host;
     openPanel({ kind: list ?? "inbox" });
   };
-  return (
-    <AdaptivePanel
+  return <>
+    {inTray ? <AdaptivePanel
       modal={false}
       width={dossier && narrow ? "record" : "dossier"}
       title={(dossier ? title : null) ?? t("business.tray.title", "Details")}
@@ -105,18 +155,13 @@ function RecordTray({ panel, list, listRef, returnFocusRef }: { panel: RecordPan
       closeLabel={t("common.close", "Close")}
       onClose={close}
       returnFocusRef={returnFocusRef}
+      initialFocusRef={initialFocusRef}
       footer={<div ref={setFooter} data-footer-slot="" />}
-    >
-      <RecordTrayContext.Provider value={tray}>
-        {/* A receipt's dossier fills the drawer: its tabs and its document scroll on their own. */}
-        <div className={dossier ? "relative h-full" : "px-5 py-5"}>
-          <PanelErrorBoundary key={recordKey(panel)}>
-            <RecordContent panel={panel} />
-          </PanelErrorBoundary>
-        </div>
-      </RecordTrayContext.Provider>
-    </AdaptivePanel>
-  );
+    ><div ref={anchor} className={dossier ? "relative h-full" : "px-5 py-5"} /></AdaptivePanel> : <div ref={anchor} className="contents" />}
+    <RecordTrayContext.Provider value={tray}>
+      {body ? createPortal(<PanelErrorBoundary key={recordKey(panel)}><RecordContent panel={panel} /></PanelErrorBoundary>, body) : null}
+    </RecordTrayContext.Provider>
+  </>;
 }
 
 /** Inside the one canvas every screen starts at its left edge; a list or a form keeps a narrower column there. */
@@ -142,17 +187,16 @@ export default function BusinessPanel() {
       {/* A dossier tray lies over the list, so what it covers leaves the Tab order and the accessibility tree. */}
       <div inert={tray === "inbox" ? true : undefined}>
       {/* Keyed by what the page shows, so opening a record beside the list keeps the list mounted. */}
-      <PanelErrorBoundary key={record && !inTray ? recordKey(record) : shown}>
+      <PanelErrorBoundary key={shown}>
         {shown === "overview" ? <BusinessOverviewPanel /> : null}
         {shown === "inbox" && inboxReady !== false ? <BusinessInboxPanel /> : null}
         {shown === "transactions" ? <TransaccionesPanel /> : null}
         {shown === "invoicing" && invoicingShown(invoicing) ? <InvoiceWorkspaceEntry directoryStatus={directoryStatus} onRetry={reload} scope={userId && chosen?.permissions?.includes("read") === true ? { userId, businessId: chosen.space_id, grantId: chosen.grant_id } : null} business={chosen?.name ?? ""} capabilities={{ prepare: chosen?.permissions?.includes("prepare") === true, download: chosen?.permissions?.includes("download") === true }} sample={invoicing === "sample"} /> : null}
         {shown === "activity" ? <ActivityDraft /> : null}
         {shown === "business" ? <BusinessSettingsPanel tab={panel.kind === "business" ? panel.tab : undefined} /> : null}
-        {record && !inTray ? <RecordContent panel={record} /> : null}
       </PanelErrorBoundary>
       </div>
-      {record && inTray ? <RecordTray panel={record} list={tray} listRef={listRef} returnFocusRef={returnFocusRef} /> : null}
+      {record ? <RecordHost panel={record} inTray={inTray} list={tray} listRef={listRef} returnFocusRef={returnFocusRef} /> : null}
     </div>
   );
 }

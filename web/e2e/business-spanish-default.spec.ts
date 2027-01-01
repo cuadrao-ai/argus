@@ -93,7 +93,7 @@ async function setup(page: Page, language: Language, options: { languageChosen?:
     if (path === "consent") return fulfillAcceptedBusinessConsent(route);
     if (path === "month-close") return route.fulfill({ json: monthCloseWire(url.searchParams.get("month") ?? "2026-10") });
     if (path === "open-items") return route.fulfill({ json: OPEN_ITEMS_WIRE });
-    if (/^drafts\/[^/]+\/dossier$/.test(path) && route.request().method() === "GET") return route.fulfill({ json: await dossiers.dossier(dossierFixtureIds.unknown) });
+    if (/^drafts\/[^/]+\/dossier$/.test(path) && route.request().method() === "GET") return route.fulfill({ json: { ...await dossiers.dossier(dossierFixtureIds.unknown), draft_id: path.split("/")[1] } });
     if (path === "fiscal-profile/fields") return route.fulfill({ json: await dossiers.dgiiFields() });
     return route.fulfill({ status: 404, json: { code: "fixture_only" } });
   });

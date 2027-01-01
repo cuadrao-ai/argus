@@ -34,7 +34,7 @@ const shell = { currentView: "workspace", memberId: "actor", isBelowTablet: fals
 
 const setWidth = (width: number) => (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
 
-async function mount(start = "/biz?view=inbox", width = 1440, refused: { matches: string; answer: () => Response | Promise<Response> } | null = null) {
+async function mount(start = "/biz?view=inbox", width = 1440, refused: { matches: string; answer: () => Response | Promise<Response> } | null = null, startsWithError = false) {
   setWidth(width);
   window.history.replaceState(null, "", start);
   const { act, useEffect } = await import("react");
@@ -121,7 +121,7 @@ async function mount(start = "/biz?view=inbox", width = 1440, refused: { matches
     for (let i = 0; i < 50 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
     assert.ok(done(), host.textContent?.slice(0, 240));
   };
-  await settle(() => landed ? !!document.querySelector('[data-testid="business-record-review"]') : !!context?.records.inbox?.length);
+  await settle(() => startsWithError ? !!host.querySelector('[data-testid="server-error-screen"]') : landed ? !!document.querySelector('[data-testid="business-record-review"]') : !!context?.records.inbox?.length);
   return {
     host, act, settle, context: () => context, requests,
     search: () => search!.find("recibo"),
@@ -417,4 +417,22 @@ test("a refusal of one file keeps the rest of a linked record on a phone", async
   assert.ok(record());
   assert.ok(preview() === null);
   assert.equal(page.host.textContent?.includes(line), false);
+});
+
+test("a first workspace load that fails still shows the error and Reintentar", async () => {
+  const page = await mount("/biz?view=inbox", 1440, { matches: "workspace", answer: () => Response.json({ code: "internal_error" }, { status: 500 }) }, true);
+  assert.ok(page.host.querySelector('[data-testid="server-error-screen"]'));
+  assert.ok(page.host.querySelector('[data-testid="reception-row"]') === null);
+  assert.ok(page.host.textContent?.includes(spanish.auth.screen.try_again));
+});
+
+test("a new Business whose first workspace load fails never shows the former Business's data", async () => {
+  const page = await mount();
+  await page.settle(() => !!page.host.querySelector('[data-testid="reception-row"]'));
+  assert.ok(page.host.textContent?.includes(A.name));
+  page.respond("workspace", () => Response.json({ code: "internal_error" }, { status: 500 }));
+  await page.act(async () => page.context()!.chooseBusiness(B.grant_id));
+  await page.settle(() => !!page.host.querySelector('[data-testid="server-error-screen"]'));
+  assert.ok(page.host.querySelector('[data-testid="reception-row"]') === null);
+  assert.equal(page.context()?.records.workspace ?? null, null);
 });

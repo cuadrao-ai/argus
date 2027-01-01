@@ -29,7 +29,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-async function mount(width: number, initial: boolean | undefined | "hold") {
+async function mount(width: number, initial: boolean | undefined | "hold" | "failure") {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -57,6 +57,7 @@ async function mount(width: number, initial: boolean | undefined | "hold") {
     spaceDirectory: async (): Promise<BusinessDirectory> => {
       asked += 1;
       if (answer === "hold") return new Promise((resolve) => { release = resolve; });
+      if (answer === "failure") throw Object.assign(new Error("Directory temporarily down"), { status: 500 });
       return directory(answer);
     },
   };
@@ -81,6 +82,7 @@ async function mount(width: number, initial: boolean | undefined | "hold") {
     bell: () => host.querySelector<HTMLButtonElement>('[aria-label="Notificaciones"]'),
     notificationRequests: () => requests.filter((url) => /\/business\/(?:notifications|invitations|email\/senders)/.test(url)),
     release: async (available: boolean) => { const value = await directory(available); await act(async () => release!(value)); await settle(() => business?.directoryStatus === "ready"); },
+    fail: async () => { answer = "failure"; const before = asked; await act(async () => business!.reload()); await settle(() => asked > before && business?.directoryStatus === "failed"); },
     reload: async (available: boolean) => { answer = available; const before = asked; await act(async () => business!.reload()); await settle(() => asked > before && business?.directoryStatus === "ready"); },
   };
 }
@@ -110,4 +112,19 @@ test("the bell stays absent until the directory answers, then follows refreshed 
   await page.reload(false);
   assert.equal(page.bell() !== null, false);
   assert.ok(document.querySelector('[role="dialog"]') === null);
+});
+
+
+test("the open bell keeps the last answered list after a transient directory failure", async () => {
+  const page = await mount(1440, true);
+  await page.act(async () => page.bell()!.click());
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.ok(dialog);
+  const text = dialog.textContent;
+  await page.fail();
+  assert.ok(page.bell());
+  assert.ok(document.querySelector('[role="dialog"]') === dialog);
+  assert.equal(dialog.textContent, text);
+  await page.reload(false);
+  assert.ok(page.bell() === null, "an actual answer withdrawing availability takes the bell away");
 });

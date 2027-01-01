@@ -39,6 +39,7 @@ EXCEPTIONS = {
             ("WorkspaceSetupPreview", 3),
         )
     },
+    "web/components/business-app/BusinessPanel.tsx": (1, "Moves one mounted record between its frames, not a floating layer"),
     "web/components/business-app/ReceiptUploadIsland.tsx": (1, "Finds an existing dialog; no new layer"),
     "web/components/business-app/foundation/ToastViewport.tsx": (1, "Result deck, not an interactive overlay"),
     "web/components/business-app/record-tray.tsx": (2, "Docks ordinary content in an existing drawer"),

@@ -37,7 +37,7 @@ afterEach(async () => {
 const note = (draft_id: string, text: string, received_at: string): BusinessCapture =>
   ({ draft_id, version: 2, revision: 1, source_id: `${draft_id}-1`, text, received_at, review_state: "open", bandeja_group: noteGroup("open", draft_id, 2) });
 
-async function mount({ width = 800, overrides = () => ({}), panel }: { width?: number; overrides?: (fixture: BusinessDataSource) => Partial<BusinessDataSource>; panel?: BusinessPanelState } = {}) {
+async function mount({ width = 800, overrides = () => ({}), panel, setupGuide = false }: { width?: number; overrides?: (fixture: BusinessDataSource) => Partial<BusinessDataSource>; panel?: BusinessPanelState; setupGuide?: boolean } = {}) {
   window.history.replaceState(null, "", "/biz");
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act } = await import("react");
@@ -50,6 +50,7 @@ async function mount({ width = 800, overrides = () => ({}), panel }: { width?: n
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
+  const { SidebarSetup } = await import("@/components/business-app/inicio/HomeSetup");
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { clearToasts } = await import("@/components/business-app/foundation/toasts");
   setChosenGrant(null);
@@ -62,7 +63,7 @@ async function mount({ width = 800, overrides = () => ({}), panel }: { width?: n
   let api: ReturnType<typeof useBusiness> | null = null;
   function Probe() {
     api = useBusiness();
-    return <BusinessPanel />;
+    return <>{setupGuide ? <SidebarSetup collapsed={false} /> : null}<BusinessPanel /></>;
   }
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -594,4 +595,137 @@ test("an old Novedades link lands on the Bandeja", async () => {
   await inboxReady(page);
   assert.equal(page.api().panel.kind, "inbox");
   assert.equal(document.body.textContent?.includes("Novedades"), false);
+});
+
+for (const status of [500, 503]) test(`a failed workspace reread (${status}) keeps the open Bandeja until its next list check`, async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let down = false;
+  let asked = 0;
+  let checks = 0;
+  let failAt = false;
+  globalThis.fetch = async () => Response.json({});
+  try {
+    const page = await mount({ panel: { kind: "inbox" }, overrides: (fixture) => ({
+      mode: "live",
+      workspace: async () => {
+        asked += 1;
+        if (down) {
+          // The quiet 503 retry window elapsed before this read failed.
+          failAt = true;
+          throw Object.assign(new Error("Temporarily unavailable"), { status });
+        }
+        return fixture.workspace();
+      },
+      receiptChanges: async () => { checks += 1; return null; },
+    }) });
+    await inboxReady(page);
+    await page.choose("listos");
+    await page.settle(() => page.names().length > 0, "the ready receipts");
+    const before = page.names();
+    const list = page.host.querySelector('[data-testid="reception-preview"]');
+    const initial = asked;
+    if (status === 503) Date.now = () => originalNow() + (failAt ? 31_000 : 0);
+    down = true;
+    await page.act(async () => page.api().reload());
+    await page.settle(() => asked > initial, "the failed workspace read");
+    assert.ok(page.host.querySelector('[data-testid="reception-preview"]') === list, "the open list stays mounted");
+    assert.deepEqual(page.names(), before);
+    assert.equal(page.segment("listos")?.getAttribute("aria-selected"), "true");
+    assert.ok(failureOf(page) === null, "a failed background read offers no message");
+    down = false;
+    Date.now = originalNow;
+    const retry = asked;
+    const previousChecks = checks;
+    await page.act(async () => window.dispatchEvent(new Event("focus")));
+    await page.settle(() => checks > previousChecks && asked > retry, "the next list check retries the failed read");
+    assert.ok(page.host.querySelector('[data-testid="reception-preview"]') === list);
+    assert.deepEqual(page.names(), before);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test("a failed reread of the emails keeps the rows and the open page-size menu", async () => {
+  let failure: Error | null = null;
+  const page = await mount({ panel: { kind: "inbox" }, overrides: (fixture) => ({
+    receiptPage: async (view, signal) => {
+      const result = await fixture.receiptPage!(view, signal);
+      return { ...result, items: Array.from({ length: 30 }, (_, index) => ({ ...result.items[0], id: `sample-${index}`, title: `Documento ${index}` })) };
+    },
+    emailDeliveries: async () => {
+      if (failure) throw failure;
+      return fixture.emailDeliveries();
+    },
+  }) });
+  await inboxReady(page);
+  await page.settle(() => !!page.api().records.emails?.length, "the email rows");
+  const sizeMenu = () => page.host.querySelector<HTMLButtonElement>('[data-testid="records-pagination"] button[aria-haspopup="dialog"]');
+  await page.settle(() => !!sizeMenu(), "page size");
+  const trigger = sizeMenu()!;
+  await page.act(async () => trigger.click());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  const before = page.names();
+  failure = Object.assign(new Error("Temporarily unavailable"), { status: 500 });
+  await page.act(async () => page.api().reload());
+  await page.settle(() => !!page.api().records.emailsFailure, "the failed email list read");
+  assert.ok(sizeMenu() === trigger, "the open menu stays");
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(page.names(), before, "rows already loaded stay");
+  failure = Object.assign(new Error("Not allowed"), { status: 403 });
+  await page.act(async () => page.api().reload());
+  await page.settle(() => page.api().records.emails?.length === 0, "a refusal removes the email rows");
+});
+
+test("a failed setup reread keeps the open guide and retries with the next list check", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({});
+  let status: number | null = null;
+  let calls = 0;
+  try {
+    const page = await mount({ setupGuide: true, overrides: () => ({
+      mode: "live",
+      setup: async () => {
+        calls += 1;
+        if (status !== null) throw Object.assign(new Error("Setup read failed"), { status });
+        return { steps: [{ key: "created", done: true, required: true }, { key: "fiscal_identity", done: false, required: true }] };
+      },
+      receiptChanges: async () => null,
+    }) });
+    await page.settle(() => !!page.host.querySelector('[data-testid="sidebar-setup"]'), "setup card");
+    await page.act(async () => page.host.querySelector<HTMLButtonElement>('[data-testid="sidebar-setup"]')!.click());
+    const guide = () => document.querySelector('[data-testid="home-setup-panel"]');
+    const open = guide();
+    assert.ok(open);
+    const before = calls;
+    status = 500;
+    await page.act(async () => page.api().reload());
+    await page.settle(() => calls > before, "a failed setup reread");
+    assert.ok(guide() === open, "the guide stays open and keeps the last answer");
+    status = null;
+    const retry = calls;
+    await page.act(async () => window.dispatchEvent(new Event("focus")));
+    await page.settle(() => calls > retry, "retry on a list check");
+    assert.ok(guide() === open);
+    status = 403;
+    const refused = calls;
+    await page.act(async () => page.api().reload());
+    await page.settle(() => calls > refused && guide() === null, "the server's refusal removes the guide");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("a passing notes reread failure keeps the notes already visible", async () => {
+  let down = false;
+  const page = await mount({ panel: { kind: "inbox" }, overrides: () => ({
+    captures: async () => {
+      if (down) throw Object.assign(new Error("Temporarily unavailable"), { status: 500 });
+      return { items: [note("kept-note", "Nota de prueba", new Date().toISOString())] };
+    },
+  }) });
+  await page.settle(() => page.host.textContent?.includes("Nota de prueba") === true, "the note row");
+  down = true;
+  await page.act(async () => page.api().reload());
+  await page.settle(() => !!page.api().records.notesFailure, "the failed notes reread");
+  assert.ok(page.host.textContent?.includes("Nota de prueba"), "the last answered note stays visible");
 });

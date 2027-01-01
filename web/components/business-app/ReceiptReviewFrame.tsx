@@ -13,7 +13,7 @@ import DossierReadFields, { DOSSIER_TITLE_BAR } from "./dossier/DossierReadField
 import styles from "./dossier/dossier.module.css";
 import { FOCUS_RING } from "./foundation/presentation";
 import { ReportToastPageFooter } from "./foundation/ToastViewport";
-import { TrayFooter, TraySlot, useRecordTray, type RecordWayBack } from "./record-tray";
+import { settledRecordList, TrayFooter, TraySlot, useRecordTray, type RecordWayBack } from "./record-tray";
 
 /** The receipt's place in the list it was opened from, with the moves the list allows now. */
 export type ReceiptPlace = DossierPlace;
@@ -41,7 +41,7 @@ export type DossierTabView = { key: Exclude<DossierTab, "documento">; count?: nu
  * While the record loads (`DossierLoading`) nothing is known: the title is a
  * bar, and the frame neither takes the heading's focus nor settles its list.
  */
-export default function ReceiptReviewFrame({ recordId, back, title, status, place, jump, tabs, tab, onTab, notices, document, documentBelow, footer }: {
+export type ReceiptReviewFrameProps = {
   recordId: string;
   back: RecordWayBack;
   /** Null while the record loads. */
@@ -61,7 +61,9 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   /** Keep the document below the tabs in the narrow comparison. */
   documentBelow?: boolean;
   footer?: ReactNode;
-}) {
+};
+
+export default function ReceiptReviewFrame({ recordId, back, title, status, place, jump, tabs, tab, onTab, notices, document, documentBelow, footer }: ReceiptReviewFrameProps) {
   const { t } = useTranslation();
   const { openPanel } = useBusiness();
   const tray = useRecordTray();
@@ -87,8 +89,9 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   }, [settleList, list, known]);
 
   const narrow = tray ? tray.narrow === true : true;
-  const views: { key: DossierTab; count?: number; content: ReactNode }[] = narrow && !documentBelow && document !== undefined
-    ? [...tabs.slice(0, 1), { key: "documento", content: document }, ...tabs.slice(1)]
+  const documentTab = narrow && !documentBelow && document !== undefined;
+  const views: { key: DossierTab; count?: number; content: ReactNode }[] = documentTab
+    ? [...tabs.slice(0, 1), { key: "documento", content: null }, ...tabs.slice(1)]
     : [...tabs];
   const current = views.some((view) => view.key === tab) ? tab : views[0]?.key;
   const walk = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -103,7 +106,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   const nav = place ? <DossierPlaceNav place={place} jump={jump ? { ...jump, current: recordId } : null} /> : null;
   const body = (
     <div className={styles.split} data-narrow={narrow || undefined} data-stacked-document={narrow && documentBelow || undefined} data-single={document === undefined || undefined} style={tray ? undefined : { height: "auto" }}>
-      <div className={styles.info}>
+      <div className={styles.info} style={documentTab && current === "documento" ? { flex: "none" } : undefined}>
         {views.length > 1 ? <div role="tablist" aria-label={t("business.dossier.tab.label")} data-testid="dossier-tabs" className={styles.tabs} onKeyDown={walk}>
           {views.map((view) => (
             <button key={view.key} type="button" role="tab" id={`${ids}-tab-${view.key}`} data-tab={view.key} aria-selected={view.key === current} aria-controls={`${ids}-panel-${view.key}`} tabIndex={view.key === current ? 0 : -1} className={styles.tab} onClick={() => onTab(view.key)}>
@@ -113,27 +116,30 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
           ))}
         </div> : null}
         {notices ? <div className={styles.notices} data-testid="dossier-notices">{notices}</div> : null}
-        {views.map((view) => (
-          <div key={view.key} role="tabpanel" id={`${ids}-panel-${view.key}`} aria-labelledby={views.length > 1 ? `${ids}-tab-${view.key}` : undefined} hidden={view.key !== current} data-tab-panel={view.key} data-document={view.key === "documento" || undefined} data-testid={view.key === "general" ? "receipt-review-fields" : view.key === "historial" ? "receipt-review-history" : `dossier-panel-${view.key}`} className={styles.panel}>
-            {view.key === "documento" ? view.content : <div className={styles.stack}>{view.content}</div>}
+        {tabs.map((view) => (
+          <div key={view.key} role="tabpanel" id={`${ids}-panel-${view.key}`} aria-labelledby={views.length > 1 ? `${ids}-tab-${view.key}` : undefined} hidden={view.key !== current} data-tab-panel={view.key} data-testid={view.key === "general" ? "receipt-review-fields" : view.key === "historial" ? "receipt-review-history" : `dossier-panel-${view.key}`} className={styles.panel}>
+            <div className={styles.stack}>{view.content}</div>
           </div>
         ))}
       </div>
-      {(!narrow || documentBelow) && document !== undefined ? document : null}
+      {document !== undefined ? <div
+        role={documentTab ? "tabpanel" : undefined}
+        id={documentTab ? `${ids}-panel-documento` : undefined}
+        aria-labelledby={documentTab ? `${ids}-tab-documento` : undefined}
+        hidden={documentTab && current !== "documento"}
+        data-tab-panel={documentTab ? "documento" : undefined}
+        data-document={documentTab || undefined}
+        data-testid={documentTab ? "dossier-panel-documento" : undefined}
+        className={documentTab ? styles.panel : narrow && documentBelow ? "flex min-w-0 flex-col [&>*]:flex-1" : "contents"}
+      >{document}</div> : null}
     </div>
   );
-  if (tray) {
-    return (
-      <section aria-labelledby="receipt-review-title" data-testid="business-record-review" data-presentation="tray" data-size={narrow ? "narrow" : "regular"} className={`${styles.scope} absolute inset-0`}>
+  return (
+    <section aria-labelledby="receipt-review-title" data-testid="business-record-review" data-presentation={tray ? "tray" : "page"} data-size={narrow ? "narrow" : "regular"} className={`${styles.scope}${tray ? " absolute inset-0" : ""}`}>
+      {tray ? <>
         {status ? <TraySlot slot="summary">{status}</TraySlot> : null}
         <TraySlot slot="headerActions"><div className="flex shrink-0 items-center gap-2">{nav}<DossierSizeButton /></div></TraySlot>
-        {body}
-        {footer ? <TrayFooter><div data-testid="receipt-review-footer">{footer}</div></TrayFooter> : null}
-      </section>
-    );
-  }
-  return (
-    <section aria-labelledby="receipt-review-title" data-testid="business-record-review" data-presentation="page" data-size="narrow" className={styles.scope}>
+      </> : <div className="contents">
       {/* Opaque, and its shadow fills the see-through app bar above it, so the form never shows through either while it scrolls under. */}
       <header className="sticky top-0 z-20 -mx-4 border-b border-[#DCE0DA] bg-[#F7F5EE] px-4 pb-3 pt-2 shadow-[0_-6rem_0_0_#F7F5EE] tablet:-mx-8 tablet:px-8 dark:border-white/10 dark:bg-[#141517] dark:shadow-[0_-6rem_0_0_#141517]">
         <div className="flex items-center justify-between gap-2">
@@ -145,9 +151,9 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
         </div>
         <h2 id="receipt-review-title" ref={heading} tabIndex={-1} className={`mt-1 min-w-0 [overflow-wrap:anywhere] rounded-mark font-display text-[22px] font-medium leading-7 text-[#172b26] focus:outline-none ${FOCUS_RING} dark:text-white`}>{title ?? DOSSIER_TITLE_BAR}</h2>
         {status ? <div className="mt-1">{status}</div> : null}
-      </header>
-      <div className="-mx-4 tablet:-mx-8">{body}</div>
-      {footer ? (
+      </header></div>}
+      <div className={tray ? "contents" : "-mx-4 tablet:-mx-8"}>{body}</div>
+      {tray ? footer ? <TrayFooter><div data-testid="receipt-review-footer">{footer}</div></TrayFooter> : null : footer ? (
         // The workspace region pads its bottom by 48px and sticky offsets count from inside that padding; -48px on both puts the footer on the pane's edge.
         <div ref={reportToastPageFooter} data-testid="receipt-review-footer" className="sticky bottom-[-48px] z-10 -mx-4 -mb-12 border-t border-[#DCE0DA] bg-[#FFFEFA] px-4 py-3 tablet:-mx-8 tablet:px-6 dark:border-white/10 dark:bg-[#1f2225]">
           {footer}
@@ -161,8 +167,8 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
 export type DossierTabs = { tab: DossierTab; picked: DossierTab | null; setTab: (tab: DossierTab) => void };
 
 /**
- * The one owner of a record's open tab. The loading frame, the read view and the prepared record replace each
- * other under it, so a tab the person tapped on one is the open tab of the next. Until they tap, a record opened
+ * The one owner of a record's open tab. The loading, reading and prepared states
+ * use the same choice, so a tab the person tapped in one is the open tab of the next. Until they tap, a record opened
  * from a note or a supporting file opens on Detalles and any other on General; opening it that way again drops the choice.
  */
 export function useDossierTab(detailsCard?: DossierDetailsCard): DossierTabs {
@@ -171,7 +177,7 @@ export function useDossierTab(detailsCard?: DossierDetailsCard): DossierTabs {
   const [entry, setEntry] = useState(panel);
   if (entry !== panel) {
     setEntry(panel);
-    if (detailsCard) setTab(null);
+    if (detailsCard && !settledRecordList(entry, panel)) setTab(null);
   }
   return { tab: picked ?? (detailsCard ? "detalles" : "general"), picked, setTab };
 }
