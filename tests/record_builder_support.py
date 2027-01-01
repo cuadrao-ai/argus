@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 
 from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accepting
-from tests.business_list_mix import MONTH
+from tests.business_list_mix import MONTH, MONTH_KEY
 from tests.round_trip_support import CountingDatabase
 from tests.test_business_scope_switch_routes_postgres import API
 
@@ -112,7 +112,7 @@ _READS = (
     ("GET", "/business/receipts", {"view": "inbox"}),
     ("GET", "/business/receipt-activity", {}),
     ("GET", "/business/overview", MONTH),
-    ("GET", "/business/month-close", {"month": "2026-11"}),
+    ("GET", "/business/month-close", {"month": MONTH_KEY}),
     ("POST", "/business/reports/export/preview", {"report": {"schema_version": 2, "filters": {"record_families": ["purchase"]}}}),
     ("POST", "/business/reports/export/preview", {"report": {"schema_version": 2, "filters": {"record_families": ["sale"]}}}),
 )

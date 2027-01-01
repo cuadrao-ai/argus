@@ -877,8 +877,9 @@
     "title": "FERRETERIA 1",
     "title_is_file_name": false,
     "unrecorded_purchases": 0,
-    "upload_year": 2026,
+    "upload_year": "<upload-year>",
     "version": 1,
+    "year_suggestion": null,
     "year_to_check": false
   },
   "joined": {
@@ -2675,8 +2676,9 @@
     "title": "FERRETERIA 77",
     "title_is_file_name": false,
     "unrecorded_purchases": 0,
-    "upload_year": 2026,
+    "upload_year": "<upload-year>",
     "version": 5,
+    "year_suggestion": null,
     "year_to_check": false
   },
   "repeat": {
@@ -3350,8 +3352,9 @@
     "title": "FERRETERIA 77",
     "title_is_file_name": false,
     "unrecorded_purchases": 0,
-    "upload_year": 2026,
+    "upload_year": "<upload-year>",
     "version": 1,
+    "year_suggestion": null,
     "year_to_check": false
   }
 }

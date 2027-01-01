@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from argus.domain.business import ledger
 from argus.domain.ingestion.documents.models import ExtractionResult
 
 # The original bytes of tests/document_extraction_fixtures/receipt-dop.png.
@@ -40,7 +41,7 @@ def purchase(receipt: dict[str, Any]) -> dict[str, Any]:
 
 
 def response_body(document_sha256: str | None) -> dict[str, Any]:
-    day = "2026-09-10"
+    day = ledger.today().isoformat()
     if document_sha256 == _COLMADO_SHA256:
         receipt = {
             "merchant": "Colmado Nube de Papel",

@@ -7,11 +7,13 @@ read, review and the owner's actions."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
+from argus.domain.business import ledger
 from argus.domain.business.fiscal_identity import rnc_check_digit_ok
 
 from tests.business.receipt_stub import ReceiptStub, receipt_details, receipt_purchase
@@ -21,7 +23,18 @@ from tests.test_business_reading_setting_postgres import _reading, _upload
 from tests.test_business_scope_switch_routes_postgres import API
 
 SUPPLIER = "199990021"
-MONTH = {"from": "2026-11-01", "to": "2026-11-30"}
+#: The mix is dated in the last whole month and the one before it, so no day is
+#: to come and none is old enough for the year check. ``october`` is the kind in
+#: the earlier month.
+_NEXT = ledger.today().replace(day=1)
+_LAST = _NEXT - timedelta(days=1)
+_BEFORE = _LAST.replace(day=1) - timedelta(days=1)
+MONTH_KEY = f"{_LAST:%Y-%m}"
+EARLIER_KEY = f"{_BEFORE:%Y-%m}"
+MONTH = {"from": f"{MONTH_KEY}-01", "to": _LAST.isoformat()}
+BOTH_MONTHS = {"from": f"{EARLIER_KEY}-01", "to": _LAST.isoformat()}
+#: The one instant compared exports read at: the day after the mix's month.
+EXPORTED_AT = datetime.combine(_NEXT, time(12), timezone.utc)
 #: What each receipt is, by its position: how the read differs from a clean
 #: DOP purchase of its own (by index and day), then the owner's actions.
 KINDS = (
@@ -39,7 +52,7 @@ KINDS = (
     ("accepted_restored", lambda i, d: {}, ("approve", "delete", "restore")),
     ("personal", lambda i, d: {}, ("personal", "approve")),
     ("repeat", lambda i, d: {"ncf": f"B01{i - 13:08d}"}, ()),
-    ("october", lambda i, d: {"occurred_on": f"2026-10-{d:02d}"}, ("approve",)),
+    ("october", lambda i, d: {"occurred_on": f"{EARLIER_KEY}-{d:02d}"}, ("approve",)),
 )
 #: Review bodies the owner sends, by action, from the dossier they have open.
 REVIEWS = {
@@ -187,7 +200,7 @@ def stubbed(rig, index: int, read) -> bytes:  # noqa: ANN001
         "rnc": SUPPLIER,
         "ncf": f"B01{index:08d}",
         "itbis": "18.00",
-        "occurred_on": f"2026-11-{day:02d}",
+        "occurred_on": f"{MONTH_KEY}-{day:02d}",
         **read(index, day),
     }
     content = RECEIPT + index.to_bytes(4, "big")

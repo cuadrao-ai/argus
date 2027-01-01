@@ -724,7 +724,7 @@ export function DossierReview({ detailsCard, draftId: preparedDraftId, loadingRe
           fiscal={typed}
           documentType={edit?.change.write === "type" ? edit.change.documentType : dossier.document_type}
           uploadYear={dossier.upload_year ?? null}
-          yearToCheck={dossier.year_to_check === true}
+          yearSuggestion={dossier.year_suggestion ?? null}
           accounts={accounts}
           disabled={!mutable || saving}
           onChange={(patch, invalid) => rows.hold(row, { change: isMontosRow(row) ? { write: "montos", montos: { [row]: patch[row] } } : { write: "facts", facts: { ...facts, ...patch } }, invalid: row === "amount" && !patch.amount ? edit?.invalid ?? false : invalid })}

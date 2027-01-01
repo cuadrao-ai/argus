@@ -276,9 +276,9 @@ describe("typed dates", () => {
   });
 });
 
-describe("the document date offers the upload year when the server says to check the year", () => {
-  const uploaded2026: DateFieldContext = { kind: "document", uploadYear: 2026, yearToCheck: false };
-  const check2026: DateFieldContext = { kind: "document", uploadYear: 2026, yearToCheck: true };
+describe("the document date offers the server's date when the year needs a check", () => {
+  const uploaded2026: DateFieldContext = { kind: "document", uploadYear: 2026, yearSuggestion: null };
+  const check2026: DateFieldContext = { kind: "document", uploadYear: 2026, yearSuggestion: "2026-11-04" };
   const note = (page: Awaited<ReturnType<typeof picker>>) => page.dialog()?.querySelector<HTMLElement>('[data-testid="date-picker-upload-year"]') ?? null;
   const buttonNamed = (root: Element, text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === text);
 
@@ -314,7 +314,7 @@ describe("the document date offers the upload year when the server says to check
     for (const [value, context] of [
       ["2024-11-04", uploaded2026],
       ["2026-03-04", uploaded2026],
-      ["2024-11-04", { kind: "document", uploadYear: null, yearToCheck: true }],
+      ["2024-11-04", { kind: "document", uploadYear: null, yearSuggestion: "2026-11-04" }],
       ["2024-11-04", { kind: "past" }],
       ["", check2026],
     ] as [string, DateFieldContext][]) {
@@ -325,19 +325,20 @@ describe("the document date offers the upload year when the server says to check
     }
   });
 
-  test("29 Feb 2024 on a 2026 upload offers 28 Feb 2026", async () => {
+  test("the offered day is the server's, also when its year is not the upload year", async () => {
     const changes: (string | null)[] = [];
-    const page = await picker("2024-02-29", (iso) => changes.push(iso), check2026);
+    const page = await picker("2024-12-28", (iso) => changes.push(iso), { kind: "document", uploadYear: 2027, yearSuggestion: "2026-12-28" });
     await page.act(async () => { page.trigger.click(); });
-    await page.act(async () => { buttonNamed(note(page)!, "Usar 28 Feb 2026")!.click(); });
-    assert.deepEqual(changes, ["2026-02-28"]);
+    assert.match(note(page)?.textContent ?? "", /Subido en 2027/);
+    await page.act(async () => { buttonNamed(note(page)!, "Usar 28 Dic 2026")!.click(); });
+    assert.deepEqual(changes, ["2026-12-28"]);
     await page.close();
   });
 
   test("near midnight no day shifts", async () => {
     setSystemTime(new Date("2026-01-01T03:59:00Z"));
     const changes: (string | null)[] = [];
-    const page = await picker("2024-12-31", (iso) => changes.push(iso), { kind: "document", uploadYear: 2025, yearToCheck: true });
+    const page = await picker("2024-12-31", (iso) => changes.push(iso), { kind: "document", uploadYear: 2025, yearSuggestion: "2025-12-31" });
     await page.act(async () => { page.trigger.click(); });
     assert.match(note(page)?.textContent ?? "", /Subido en 2025/);
     await page.act(async () => { buttonNamed(note(page)!, "Usar 31 Dic 2025")!.click(); });
@@ -362,7 +363,7 @@ describe("the month header jumps to a month and a year", () => {
 
   test("noviembre de 2024 opens the months, the year opens recent years, and 2026 lands on noviembre de 2026 in two clicks", async () => {
     const changes: (string | null)[] = [];
-    const page = await picker("2024-11-04", (iso) => changes.push(iso), { kind: "document", uploadYear: 2026, yearToCheck: true });
+    const page = await picker("2024-11-04", (iso) => changes.push(iso), { kind: "document", uploadYear: 2026, yearSuggestion: "2026-11-04" });
     await page.act(async () => { page.trigger.click(); });
     assert.equal(headerButton(page).textContent, "noviembre de 2024");
     await page.act(async () => { headerButton(page).click(); });
@@ -423,7 +424,7 @@ describe("receipt detail uses the picker for its date", () => {
     const { dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
     const dossier = await createFixtureBusinessDataSource().dossier(dossierFixtureIds.ready);
     const patches: unknown[] = [];
-    const page = await render(<ReceiptFactEditor field="occurred_on" facts={{ ...dossier.facts, occurred_on: { ...dossier.facts.occurred_on, state: "known", value: "2024-10-09" } as typeof dossier.facts.occurred_on }} uploadYear={2026} yearToCheck patch={{}} accounts={[]} currencies={[]} disabled={false} autoFocus={false} onChange={(patch, invalid) => patches.push([patch, invalid])} />);
+    const page = await render(<ReceiptFactEditor field="occurred_on" facts={{ ...dossier.facts, occurred_on: { ...dossier.facts.occurred_on, state: "known", value: "2024-10-09" } as typeof dossier.facts.occurred_on }} uploadYear={2026} yearSuggestion="2026-10-09" patch={{}} accounts={[]} currencies={[]} disabled={false} autoFocus={false} onChange={(patch, invalid) => patches.push([patch, invalid])} />);
     assert.ok(page.host.querySelector('input[type="date"]') === null);
     const input = page.host.querySelector<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')!;
     assert.equal(page.host.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent, "Fecha del comprobante");
@@ -442,7 +443,7 @@ describe("receipt detail uses the picker for its date", () => {
 
 test("a read year 0026 offers the upload-year correction", async () => {
   const changes: [string | null, boolean][] = [];
-  const page = await picker("0026-10-05", (iso, invalid) => changes.push([iso, invalid]), { kind: "document", uploadYear: 2026, yearToCheck: true });
+  const page = await picker("0026-10-05", (iso, invalid) => changes.push([iso, invalid]), { kind: "document", uploadYear: 2026, yearSuggestion: "2026-10-05" });
   await page.act(async () => { page.trigger.click(); });
   const fix = page.host.querySelector<HTMLButtonElement>('[data-testid="date-picker-upload-year"] button');
   assert.ok(fix);

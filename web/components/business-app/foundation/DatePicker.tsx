@@ -69,11 +69,11 @@ export function monthTitle({ year, month }: Month, locale: string): string {
 
 /**
  * What the field holds decides the month's shortcuts. A past day offers Hoy and
- * Ayer, and a document's own date offers none: it offers the upload year
- * instead, when the server says the year needs a check.
- * Both values are the server's; this field never compares years.
+ * Ayer, and a document's own date offers none: it offers the server's date
+ * instead, when the year needs a check.
+ * Both values are the server's; this field never works out a year.
  */
-export type DateFieldContext = { kind: "past" } | { kind: "document"; uploadYear: number | null; yearToCheck: boolean };
+export type DateFieldContext = { kind: "past" } | { kind: "document"; uploadYear: number | null; yearSuggestion: string | null };
 type CalendarView = "days" | "months" | "years";
 const RECENT_YEARS = 12;
 
@@ -257,7 +257,7 @@ export function DatePicker({ id, label, value, onChange, disabled, invalid, desc
   const { year } = monthOf(today);
   const quickDates = context.kind === "past" ? [{ key: "today", date: today }, { key: "yesterday", date: shiftDay(today, -1) }] : [];
   const uploadYear = context.kind === "document" ? context.uploadYear : null;
-  const uploadFix = context.kind === "document" && context.yearToCheck && typed && uploadYear ? dayIn(typed, uploadYear, monthOf(typed).month) : null;
+  const uploadFix = context.kind === "document" && typed && uploadYear ? context.yearSuggestion : null;
   const shortMonth = (month: number) => new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(shownMonth.year, month, 1)));
   const newestYear = Math.max(year, uploadYear ?? year);
   const years = Array.from({ length: RECENT_YEARS }, (_, index) => newestYear - index);
