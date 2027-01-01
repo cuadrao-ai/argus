@@ -105,29 +105,30 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const retainReceipt = useCallback(() => setUnprepared(true), []);
   const shown = useShownRecord(receiptId);
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
-  const loadFailed = (error: unknown) => {
+  const loadFailed = (error: unknown, quiet = false) => {
+    const gone = recordGone(error);
+    const kind = classifyFailure(error);
+    const refused = kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed" || refusedForGood(error);
+    if (quiet && !gone && !refused) return false;
     cache.forget(["receipt", receiptId]);
-    if (!recordGone(error)) {
-      const kind = classifyFailure(error);
-      const refused = kind === "session_ended" || kind === "closed" || kind === "removed" || kind === "business_closed" || refusedForGood(error);
+    if (!gone) {
       setView({ failure: referenceCode(error), refused });
-      return;
+      return refused;
     }
     openPanel({ kind: recordWayBack(origin).list });
     showGone(t, "document", { error });
+    return true;
   };
   const onLoadFailed = useEffectEvent(loadFailed);
-  const retryRead = useEffectEvent(() => {
-    if (detail && failure !== null) setAttempt(value => value + 1);
-  });
-  useEffect(() => { retryRead(); }, [records.listChecks]);
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
   const waitingForAi = readingNow(detail);
   const { begin, stalled: readStalled } = useReceiptReadFollow({
     source,
     receiptId,
-    pending: waitingForAi,
+    pending: !direct && waitingForAi,
+    retryOnCheck: !direct && detail !== null && failure !== null,
     records,
+    onFailed: loadFailed,
     onRead: (next) => {
       setView({ landed: next });
       if (!readingNow(next)) setUnprepared(false);
@@ -151,7 +152,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
         setView({ landed: next });
       })
       .catch((error: unknown) => {
-        if (!cancelled && !read.stale()) onLoadFailed(error);
+        if (!cancelled && !read.stale() && onLoadFailed(error)) read.lands();
       });
     return () => {
       cancelled = true;
@@ -224,7 +225,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
           back: recordWayBack(origin, detail.status === "confirmed"),
           title: detail.title ?? t("business.document_delete.unnamed"),
           status: <DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />,
-          place, notices: acceptFailures,
+          place, notices: notice ? <>{notice}{acceptFailures}</> : acceptFailures,
           jump: place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null,
           tab: tabs.tab, onTab: tabs.setTab,
           tabs: [
@@ -296,7 +297,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       setView({ landed: next });
       setUnprepared(false);
     } catch (error) {
-      if (shown(asked) && !read.stale()) loadFailed(error);
+      if (shown(asked) && !read.stale() && loadFailed(error)) read.lands();
     } finally {
       setBusy(null);
     }

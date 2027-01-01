@@ -130,7 +130,7 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
         data-tab-panel={documentTab ? "documento" : undefined}
         data-document={documentTab || undefined}
         data-testid={documentTab ? "dossier-panel-documento" : undefined}
-        className={documentTab ? styles.panel : narrow && documentBelow ? "flex min-w-0" : "contents"}
+        className={documentTab ? styles.panel : narrow && documentBelow ? "flex min-w-0 flex-col [&>*]:flex-1" : "contents"}
       >{document}</div> : null}
     </div>
   );
