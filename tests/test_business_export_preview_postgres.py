@@ -14,7 +14,7 @@ import pytest
 
 from tests import test_business_request_statements_postgres as statements
 from tests import test_financial_accounts_postgres as shared
-from tests.business_list_mix import SCALING_KINDS, own_supplier, seed
+from tests.business_list_mix import SCALING_KINDS, own_supplier, seed, undated
 from tests.business_production_switches import (  # noqa: F401
     production_env,
     production_rig,
@@ -133,9 +133,10 @@ def test_the_preview_sends_the_same_statements_however_many_lines(production_rig
         assert preview.status == 200, preview.body
         sent[str(rounds)] = preview.statements
         found[str(rounds)] = {"preview": preview_facts(preview.body), "lines_606": lines_606(rig)}
+    found = json.loads(undated(json.dumps(found)))
     if os.getenv("CUADRAO_CAPTURE_EXPORT_PREVIEW_FACTS"):
         FACTS.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n")
-    assert json.loads(json.dumps(found)) == json.loads(FACTS.read_text())
+    assert found == json.loads(FACTS.read_text())
     assert sent["3"] == sent["1"] <= CEILING, sent
 
 

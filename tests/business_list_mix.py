@@ -6,6 +6,7 @@ read, review and the owner's actions."""
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -35,6 +36,18 @@ MONTH = {"from": f"{MONTH_KEY}-01", "to": _LAST.isoformat()}
 BOTH_MONTHS = {"from": f"{EARLIER_KEY}-01", "to": _LAST.isoformat()}
 #: The one instant compared exports read at: the day after the mix's month.
 EXPORTED_AT = datetime.combine(_NEXT, time(12), timezone.utc)
+
+
+def undated(text: str) -> str:
+    """``text`` with the mix's months by name, as a captured answer holds them,
+    so the capture does not expire. The 606 writes a month without its dash."""
+
+    for name, key in (("month", MONTH_KEY), ("earlier-month", EARLIER_KEY)):
+        text = re.sub(rf"(?<!\d){key}(?=-)", f"<{name}>", text)
+        text = re.sub(rf"(?<!\d){key.replace('-', '')}(?!\d)", f"<{name}>", text)
+    return text
+
+
 #: What each receipt is, by its position: how the read differs from a clean
 #: DOP purchase of its own (by index and day), then the owner's actions.
 KINDS = (

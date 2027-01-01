@@ -75,7 +75,7 @@ def _cut_off(rig, index: int) -> None:  # noqa: ANN001
     merchant = f"COLMADO {index}"
     rig.stub.complete = False
     rig.stub.rows = [dict(page=1, row=1, evidence="unclassified", merchant=merchant)]
-    rig.stub.details = dict(merchant=merchant, occurred_on="2026-11-10")
+    rig.stub.details = dict(merchant=merchant, occurred_on=f"{mix.MONTH_KEY}-10")
 
 
 def _others(rig, monkeypatch: pytest.MonkeyPatch) -> Others:  # noqa: ANN001
