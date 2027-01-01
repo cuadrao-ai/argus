@@ -14,13 +14,13 @@ from faker import Faker
 
 from tests.business.receipt_stub import receipt_details, receipt_purchase
 from tests.business.test_business_api import RECEIPT
-from tests.business_list_mix import _as, _upload, own_supplier
+from tests.business_list_mix import MONTH_KEY, _as, _upload, own_supplier
 
 _fake = Faker("es")
 _fake.seed_instance(2952)
 #: One supplier name for each receipt, by its place.
 SUPPLIERS = tuple(f"{_fake.unique.last_name()} {_fake.unique.last_name()} SRL".upper() for _ in range(12))
-DAY = "2026-11-{:02d}"
+DAY = MONTH_KEY + "-{:02d}"
 
 
 def _purchase(details: dict[str, Any], **changes: Any) -> dict[str, Any]:

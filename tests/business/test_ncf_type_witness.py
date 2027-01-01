@@ -315,7 +315,7 @@ class TestTheBandejaList:
                 "attachment_reads": lambda tx, ids, *, live_siblings=False: dict.fromkeys(
                     ids, listos.AttachmentRead("finished", read)
                 ),
-                "_upload_years": lambda tx, ids: {},
+                "_upload_days": lambda tx, ids: {},
                 "repeated_comprobantes": lambda tx, events, every=None: {},
                 "record_context": lambda tx: SimpleNamespace(accounts=()),
                 "_registry": lambda *args: None,

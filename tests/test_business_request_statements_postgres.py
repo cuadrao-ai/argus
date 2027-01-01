@@ -20,7 +20,7 @@ from loguru import logger
 from tests import business_list_mix
 from tests import test_business_list_reads_postgres as list_reads
 from tests.business_accept_support import accepting
-from tests.business_list_mix import KINDS, MONTH, _read, seed
+from tests.business_list_mix import KINDS, MONTH, _read, seed, undated
 from tests.test_business_reading_setting_postgres import _upload as mix_upload
 from tests.test_business_scope_switch_routes_postgres import API
 
@@ -321,7 +321,7 @@ FACTS = Path(__file__).parent / "business" / "fixtures" / "hot_route_facts.json"
 
 def test_hot_routes_answer_as_before_within_their_statement_ceilings(rig) -> None:  # noqa: ANN001
     facts, most = walk(rig)
-    found = json.loads(json.dumps(facts))
+    found = json.loads(undated(json.dumps(facts)))
     if os.getenv("CUADRAO_CAPTURE_HOT_ROUTE_FACTS"):
         FACTS.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n")
     expected = json.loads(FACTS.read_text())

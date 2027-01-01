@@ -287,9 +287,10 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   payment_split_editable?: boolean;
   /** How a sale was paid, as one pick; null for a record that is not a sale. */
   sale_payment?: SalePayment | null;
-  /** The Business year in which the first source arrived, and whether the issue date is a read whose year is not that year. The server decides both; the date field offers the upload year exactly when `year_to_check` is true. */
+  /** The Business year in which the first source arrived, whether the reader likely wrote the wrong year, and the date the date field offers instead, null when there is none to check. The server decides all three. */
   upload_year?: number | null;
   year_to_check?: boolean;
+  year_suggestion?: string | null;
   /** What the server offers for each 606 answer this open expense lacks, under the declaration's field name. The approval saves the ones the person saw. */
   declaration_suggestions?: Partial<Record<SuggestedField | SuggestedSaleField, DeclarationSuggestion | null>> & { amount_side?: AmountSideSuggestion | null };
   fiscal_fields?: readonly DgiiField[];

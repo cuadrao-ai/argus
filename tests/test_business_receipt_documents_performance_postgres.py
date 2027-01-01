@@ -11,7 +11,7 @@ from psycopg import Connection
 
 from tests import test_business_dossier_standing_postgres as standings
 from tests import test_business_listos_postgres as inbox
-from tests.business.receipt_stub import receipt_date
+from tests.business.receipt_stub import receipt_date, receipt_day
 from tests.test_business_one_read_postgres import watched
 from tests.test_business_receipt_documents_postgres import (
     SWITCH,
@@ -133,6 +133,8 @@ def _masked_payload(body: dict) -> dict:
     """Mask fixture IDs, times and cursors; keep all wire values and reference links."""
     if "capabilities" in body:
         body = {**body, "capabilities": sorted(body["capabilities"])}
+    if body.get("upload_year") == receipt_day().year:
+        body = {**body, "upload_year": "<upload-year>"}
     aliases = {}
     wire = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     wire = _FIXTURE_VALUES.sub(

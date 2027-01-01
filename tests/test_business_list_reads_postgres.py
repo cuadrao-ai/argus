@@ -43,7 +43,17 @@ from tests import test_business_actions_postgres as acting
 from tests import test_business_listos_postgres as listos
 from tests import test_financial_accounts_postgres as shared
 from tests.business.test_business_api import RECEIPT
-from tests.business_list_mix import KINDS, MONTH, MixStub, _dossier, seed
+from tests.business_list_mix import (
+    BOTH_MONTHS,
+    EARLIER_KEY,
+    EXPORTED_AT,
+    KINDS,
+    MONTH,
+    MONTH_KEY,
+    MixStub,
+    _dossier,
+    seed,
+)
 from tests.business_list_old_path import each_reads_its_own, old_path, previous_size_path
 from tests.test_business_scope_switch_routes_postgres import API, _as
 from tests.test_business_spaces_migration_postgres import space
@@ -55,18 +65,15 @@ users = acting.users
 actions = acting.actions
 production_env = switches.production_env
 production_rig = switches.production_rig
-#: The one instant both paths export at: the preview names its files to the
-#: minute of the transaction it reads in, and each path reads in its own.
-EXPORTED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 PREVIEW = {"schema_version": 2, "filters": {"record_families": ["purchase"]}}
 READS = (
     ("GET", "/business/receipts", {"view": "all"}),
     ("GET", "/business/receipts", {"view": "inbox"}),
     ("GET", "/business/receipt-activity", {}),
     ("GET", "/business/overview", MONTH),
-    ("GET", "/business/overview", {"from": "2026-10-01", "to": "2026-11-30"}),
-    ("GET", "/business/month-close", {"month": "2026-11"}),
-    ("GET", "/business/month-close", {"month": "2026-10"}),
+    ("GET", "/business/overview", BOTH_MONTHS),
+    ("GET", "/business/month-close", {"month": MONTH_KEY}),
+    ("GET", "/business/month-close", {"month": EARLIER_KEY}),
     ("POST", "/business/reports/export/preview", {"report": PREVIEW}),
     (
         "POST",
@@ -271,7 +278,7 @@ def test_the_reads_answer_as_the_reads_they_replaced(
         ] == ["new", "new"]
     _, overview = _answer(rig, "GET", "/business/overview", MONTH, rig.alice.headers)
     # Accepted and restored purchases count; pending, deleted, Personal, sales
-    # and October ones do not. Each currency on its own.
+    # and the earlier month's do not. Each currency on its own.
     assert overview["totals"] == [
         {"currency": "DOP", "amount": "4062.62", "count": 4},
         {"currency": "USD", "amount": "2027.27", "count": 2},

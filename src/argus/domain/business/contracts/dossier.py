@@ -599,12 +599,12 @@ class BusinessDossier(RecordContext, DetailReadiness):
     #: The purchases this draft may refund, chosen on the server (see
     #: ``actions/refunds.py``); empty unless the draft is a refund or a credit note.
     refund_candidates: tuple[RefundCandidate, ...] = ()
-    #: The Business year in which the first source arrived, and whether the
-    #: issue date is a read whose year is not that year (see
-    #: ``bandeja_group.year_to_check``). The review calendar offers the upload
-    #: year exactly when ``year_to_check`` holds.
+    #: The Business year in which the first source arrived, whether the reader
+    #: likely wrote the wrong year, and the date the review calendar offers
+    #: instead, null when there is none to check (``bandeja_group.year_suggestion``).
     upload_year: int | None = None
     year_to_check: bool = False
+    year_suggestion: date | None = None
     #: Where the record stands in the Bandeja, by the one rule the receipt
     #: list reads. ``label`` is ``accepted`` once the record is recorded.
     bandeja_group: BandejaStanding = Field(
@@ -679,6 +679,7 @@ _UNMEASURED_DOSSIER_FIELDS = {
     "review_flags": True,
     "upload_year": True,
     "year_to_check": True,
+    "year_suggestion": True,
     "bandeja_group": True,
     "listo_gaps": True,
     "missing": True,

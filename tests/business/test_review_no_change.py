@@ -1,7 +1,7 @@
 """Human review commands that repeat saved answers write no revision (#2317)."""
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -10,7 +10,7 @@ import pytest
 from argus.domain.business.actions import mutations, plans, sources
 from argus.domain.business.actions import service as actions
 from argus.domain.business.amount_inheritance import inherit_amounts
-from argus.domain.business.bandeja_group import year_to_check
+from argus.domain.business.bandeja_group import upload_day, year_to_check
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.dgii import PurchaseReview, SalesDeclaration
 from argus.domain.business.contracts.facts import (
@@ -188,13 +188,13 @@ def test_repeating_a_persons_personal_share_writes_nothing(review_command):
     tx.imports.put_event.assert_not_called()
 
 
-@pytest.mark.parametrize(("years_later", "written"), [(1, True), (0, False)], ids=["year-checked", "upload-year"])
+@pytest.mark.parametrize(("years_later", "written"), [(1, True), (0, False)], ids=["came-round-again", "recent"])
 def test_confirming_a_read_date_counts_only_when_its_year_is_checked(review_command, years_later, written):
     review, tx, event, resolution = review_command
     day = resolution.facts.occurred_on.value
-    uploaded = day.year + years_later
+    arrived = datetime.combine(day.replace(year=day.year + years_later), time(15), timezone.utc)
+    uploaded = upload_day(arrived)
     answer = tx.rows.side_effect
-    arrived = datetime(uploaded, 1, 10, 15, tzinfo=timezone.utc)
     tx.rows.side_effect = lambda sql, *args: [{"draft_id": event.id, "received_at": arrived}] if "business_draft_sources" in sql else answer(sql, *args)
     assert year_to_check(resolution.facts, uploaded) is written
     result = review({"facts": {"occurred_on": {"state": "known", "value": day.isoformat()}}})

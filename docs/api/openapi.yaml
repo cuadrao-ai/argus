@@ -11461,6 +11461,11 @@ components:
         year_to_check:
           type: boolean
           default: false
+        year_suggestion:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
         bandeja_group:
           $ref: '#/components/schemas/BandejaStanding'
         listo_gaps:
@@ -13591,6 +13596,11 @@ components:
         year_to_check:
           type: boolean
           default: false
+        year_suggestion:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
         bandeja_group:
           $ref: '#/components/schemas/BandejaStanding'
         listo_gaps:

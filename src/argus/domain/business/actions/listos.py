@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -27,7 +28,7 @@ from argus.domain.business.bandeja_group import (
     ReadState,
     Repeat,
     listo_reason,
-    upload_year,
+    upload_day,
 )
 from argus.domain.business.config import business_receipt_documents_enabled
 from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
@@ -134,11 +135,11 @@ def attachment_reads(
     return reads
 
 
-def _upload_years(
+def _upload_days(
     tx: ActionTransaction, draft_ids: Sequence[UUID]
-) -> dict[UUID, int | None]:
+) -> dict[UUID, date | None]:
     return {
-        draft_id: upload_year(first["received_at"])
+        draft_id: upload_day(first["received_at"])
         for draft_id, (first, _) in first_draft_sources(tx, draft_ids).items()
     }
 
@@ -183,7 +184,7 @@ def draft_standing(
     flags: tuple[ReviewFlag, ...],
     read: ReadState,
     repeated: Repeat | None,
-    uploaded: int | None,
+    uploaded: date | None,
     every_gap: bool,
     document_parent: bool = False,
 ) -> DraftStanding:
@@ -209,7 +210,7 @@ def _standing(
     flags: tuple[ReviewFlag, ...],
     read: ReadState,
     repeated: Repeat | None,
-    uploaded: int | None,
+    uploaded: date | None,
     business_tax_id: str | None,
     document_parent: bool = False,
 ) -> DraftStanding:
@@ -233,7 +234,7 @@ def _standing(
             )
         ),
         flags=flags,
-        upload_year=uploaded,
+        uploaded_on=uploaded,
         side=side_problem(
             resolution.document_type,
             number=saved_number(resolution.facts),
@@ -300,8 +301,8 @@ def draft_standings(
     ids = list(drafts)
     questions = review_questions(tx, ids)
     reads = attachment_reads(tx, ids, live_siblings=live_siblings)
-    uploaded = _upload_years(tx, ids) if arrivals is None else {
-        key: upload_year(arrival.received_at) for key, arrival in arrivals.items()
+    uploaded = _upload_days(tx, ids) if arrivals is None else {
+        key: upload_day(arrival.received_at) for key, arrival in arrivals.items()
     }
     repeated = repeated_comprobantes(tx, drafts.values(), every)
     accounts = record_context(tx).accounts

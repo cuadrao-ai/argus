@@ -4,18 +4,19 @@ import { button, registerReceiptReviewPage, setup, type Dossier } from "./fixtur
 
 registerReceiptReviewPage();
 
-/** A 2024 read on a 2026 upload. Only `yearToCheck`, the server's answer, differs between the cases. */
+/** A 2024 read on a 2026 upload. Only the server's answer differs between the cases. */
 const readAs2024 = (yearToCheck: boolean) => (dossier: Dossier) => {
   dossier.facts.occurred_on = { state: "known", value: "2024-10-09", origin: "extracted", verified: false, source_ids: [] };
   dossier.sources[0] = { ...dossier.sources[0], received_at: "2026-10-10T14:20:00Z" };
   dossier.upload_year = 2026;
   dossier.year_to_check = yearToCheck;
+  dossier.year_suggestion = yearToCheck ? "2026-10-09" : null;
 };
 const NOTE = '[data-testid="date-picker-upload-year"]';
 const CALENDAR = 'button[aria-haspopup="dialog"]';
 
 describe("the review's document date fixes a misread year in one click", () => {
-  test("a dossier with a year to check offers its date in the upload year, and saves it only on the check", async () => {
+  test("a dossier with a year to check offers the server's date, and saves it only on the check", async () => {
     const page = await setup("fiscal", readAs2024(true));
     try {
       await page.openRow("occurred_on");

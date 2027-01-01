@@ -51,8 +51,8 @@ from argus.domain.business.bandeja_group import (
     group_of,
     listo_gaps,
     refusing,
-    upload_year,
-    year_to_check,
+    upload_day,
+    year_suggestion,
 )
 from argus.domain.business.config import (
     business_settlement_enabled,
@@ -1010,7 +1010,8 @@ def dossier(
         else UploadIntake(frozenset(), {})
     )
     arrival = draft_arrivals(tx, [draft_id], intake).get(draft_id)
-    uploaded = upload_year(arrival.received_at if arrival else None)
+    uploaded = upload_day(arrival.received_at if arrival else None)
+    suggestion = year_suggestion(facts, uploaded)
     from argus.domain.business.actions.listos import (
         AttachmentRead,
         attachment_reads,
@@ -1203,8 +1204,9 @@ def dossier(
         and takes_payment_split(resolution.document_type),
         sale_payment=sale_payment(resolution.document_type, declaration, facts.amount.value),
         due_on=resolution.due_on,
-        upload_year=uploaded,
-        year_to_check=year_to_check(facts, uploaded),
+        upload_year=uploaded.year if uploaded else None,
+        year_to_check=suggestion is not None,
+        year_suggestion=suggestion,
         bandeja_group=group,
         listo_gaps=gaps,
         confirmable=confirmable,
