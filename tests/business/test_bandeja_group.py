@@ -22,7 +22,8 @@ from argus.domain.business.bandeja_group import (
     listo_reason,
     note_group,
     refusing,
-    upload_year,
+    upload_day,
+    year_suggestion,
     year_to_check,
 )
 from argus.domain.business.contracts.dossier import ReviewFlag
@@ -392,13 +393,30 @@ def dated(day: date, origin: str = "extracted", at: datetime = UPLOADED) -> Draf
     """LISTO with this issue date, on a document that arrived at ``at``."""
 
     issued = Known(value=day, origin=origin, source_ids=SOURCES)
-    return replace(with_facts(occurred_on=issued), upload_year=upload_year(at))
+    return replace(with_facts(occurred_on=issued), uploaded_on=upload_day(at))
 
 
-def test_a_read_year_that_is_not_the_upload_year_needs_a_person() -> None:
-    draft = dated(date(2024, 11, 4))
+NEW_YEAR = datetime(2027, 1, 1, 15, 0, tzinfo=timezone.utc)
 
-    assert year_to_check(draft.facts, draft.upload_year)
+
+@pytest.mark.parametrize(
+    ("read", "at", "offered"),
+    [
+        pytest.param(date(2024, 11, 4), UPLOADED, date(2026, 11, 4), id="two years back"),
+        pytest.param(date(2025, 11, 5), UPLOADED, date(2026, 11, 5), id="one year back to the day"),
+        pytest.param(date(2024, 12, 28), NEW_YEAR, date(2026, 12, 28), id="never a day to come"),
+        pytest.param(date(2024, 2, 29), UPLOADED, date(2026, 2, 28), id="29 feb in a common year"),
+        pytest.param(date(2027, 3, 4), UPLOADED, date(2026, 3, 4), id="a year to come"),
+        pytest.param(date(26, 10, 5), UPLOADED, date(2026, 10, 5), id="year 0026"),
+    ],
+)
+def test_a_read_date_that_came_round_again_before_the_upload_needs_a_person(
+    read: date, at: datetime, offered: date
+) -> None:
+    draft = dated(read, at=at)
+
+    assert year_suggestion(draft.facts, draft.uploaded_on) == offered
+    assert year_to_check(draft.facts, draft.uploaded_on)
     found = group_of(OPEN_VIEW, draft)
     assert (found["group"], found["reason"]) == ("attention", "check_details")
 
@@ -410,23 +428,32 @@ def test_a_read_year_that_is_not_the_upload_year_needs_a_person() -> None:
         pytest.param(dated(date(2024, 11, 4), "member_set"), id="a member set the date"),
         pytest.param(dated(date(2024, 11, 4), "owner_stated"), id="the owner stated the date"),
         pytest.param(dated(date(2024, 11, 4), "matched"), id="a match gave the date"),
-        pytest.param(dated(date(2026, 11, 4)), id="the read year is the upload year"),
+        pytest.param(dated(date(2026, 11, 4)), id="the day before the upload"),
+        pytest.param(dated(date(2026, 12, 11)), id="later in the upload year, which the date range refuses"),
+        pytest.param(dated(date(2026, 12, 28), at=NEW_YEAR), id="december uploaded in january"),
+        pytest.param(dated(date(2026, 1, 2), at=NEW_YEAR), id="last january, one day short of a year"),
+        pytest.param(dated(date(2025, 11, 6)), id="a day that has not come round again"),
         pytest.param(
-            dated(date(2025, 12, 31), at=datetime(2026, 1, 1, 3, 30, tzinfo=timezone.utc)),
-            id="23:30 on 31 dic in Santo Domingo is still the old year",
+            dated(date(2024, 2, 29), at=datetime(2025, 2, 27, 15, tzinfo=timezone.utc)),
+            id="29 feb before the next one",
         ),
-        pytest.param(replace(dated(date(2024, 11, 4)), upload_year=None), id="no source time"),
+        pytest.param(
+            dated(date(2026, 1, 1), at=datetime(2027, 1, 1, 3, 30, tzinfo=timezone.utc)),
+            id="23:30 on 31 dic in Santo Domingo is still the old day",
+        ),
+        pytest.param(replace(dated(date(2024, 11, 4)), uploaded_on=None), id="no source time"),
     ],
 )
 def test_a_date_is_not_year_checked(draft: DraftStanding) -> None:
-    assert not year_to_check(draft.facts, draft.upload_year)
+    assert year_suggestion(draft.facts, draft.uploaded_on) is None
+    assert not year_to_check(draft.facts, draft.uploaded_on)
     assert listo_reason(draft) is None
 
 
-def test_the_upload_year_turns_at_midnight_in_santo_domingo() -> None:
-    assert upload_year(datetime(2027, 1, 1, 3, 59, tzinfo=timezone.utc)) == 2026
-    assert upload_year(datetime(2027, 1, 1, 4, 30, tzinfo=timezone.utc)) == 2027
-    assert upload_year(None) is None
+def test_the_upload_day_turns_at_midnight_in_santo_domingo() -> None:
+    assert upload_day(datetime(2027, 1, 1, 3, 59, tzinfo=timezone.utc)) == date(2026, 12, 31)
+    assert upload_day(datetime(2027, 1, 1, 4, 0, tzinfo=timezone.utc)) == date(2027, 1, 1)
+    assert upload_day(None) is None
 
 
 def test_a_year_to_check_comes_after_a_missing_fact() -> None:

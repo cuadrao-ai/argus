@@ -462,14 +462,16 @@ turn. The pull owns dispatch and the last granted turn in one transaction;
 the existing lease, preparation attempt and paid-call checks remain unchanged.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
-to check when the reader wrote it (origin `extracted`) and its year is not the
-upload year: the year, in America/Santo_Domingo, when the record's first file or message arrived. A date from the QR or from a person is never checked.
+to check when the reader wrote it (origin `extracted`) and its day came round
+again, in a later year, before the day, in America/Santo_Domingo, when the
+record's first file or message arrived. December uploaded in January is not
+checked. A year after the upload year is. A date from the QR or from a person is never checked.
 Such a record stays out of Listos, in Por resolver with the reason
 `check_details`. A single approval must name `check_details` and every other
-gap in `accept_gaps`, and every gap must be confirmable. `year_to_check` in
+gap in `accept_gaps`, and every gap must be confirmable. `year_suggestion` in
 `src/argus/domain/business/bandeja_group.py` owns the rule. The dossier carries
-its answer (`upload_year`, `year_to_check`), and the review calendar offers the
-date in the upload year from that answer. The web compares no years.
+its answer (`upload_year`, `year_to_check`, `year_suggestion`), and the review
+calendar offers that date. The web compares no years.
 
 ### Bandeja
 

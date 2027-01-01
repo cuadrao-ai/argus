@@ -19,7 +19,7 @@ from argus.domain.business.service import BusinessService
 from tests import test_business_list_reads_postgres as reads
 from tests import test_business_listos_postgres as listos
 from tests import test_financial_accounts_postgres as shared
-from tests.business_list_mix import KINDS, _dossier, seed
+from tests.business_list_mix import KINDS, MONTH_KEY, _dossier, seed
 from tests.business_list_old_path import whole_receipts
 from tests.test_business_scope_switch_routes_postgres import API, _as
 
@@ -32,7 +32,7 @@ rig = reads.rig
 READS = (
     ("GET", "/business/receipts", {"view": "inbox"}),
     ("GET", "/business/receipt-activity", {}),
-    ("GET", "/business/month-close", {"month": "2026-11"}),
+    ("GET", "/business/month-close", {"month": MONTH_KEY}),
     ("POST", "/business/reports/export/preview", {"report": reads.PREVIEW}),
     ("GET", "/business/receipts", {"view": "all"}),
 )

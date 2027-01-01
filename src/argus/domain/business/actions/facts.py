@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
@@ -34,7 +35,7 @@ def patched_facts(
     source_ids: tuple[UUID, ...],
     *,
     origin: str,
-    upload_year: int | None = None,
+    uploaded_on: date | None = None,
 ) -> BusinessFacts:
     held = before or BusinessFacts(currency=Known(value="DOP", origin="default", source_ids=()))
     facts = held.model_dump(mode="json")
@@ -42,7 +43,7 @@ def patched_facts(
         if name == "purchase":
             continue
         stated = _stated(value, origin, source_ids)
-        if origin == "member_set" and _repeats(held, name, stated, upload_year):
+        if origin == "member_set" and _repeats(held, name, stated, uploaded_on):
             continue
         facts[name] = stated
     return BusinessFacts.model_validate(facts)
@@ -52,7 +53,7 @@ def _stated(value: dict, origin: str, source_ids: tuple[UUID, ...]) -> dict:
     return {**value, "origin": origin, "verified": False, "source_ids": [str(source_id) for source_id in source_ids]}
 
 
-def _repeats(held: BusinessFacts, name: str, stated: dict, upload_year: int | None) -> bool:
+def _repeats(held: BusinessFacts, name: str, stated: dict, uploaded_on: date | None) -> bool:
     """Whether a person's statement only repeats the held fact: its value, and
     the same answer from each rule that decides by who gave it: Personal, the
     year check, the stated tip and what a later read may fill."""
@@ -64,7 +65,7 @@ def _repeats(held: BusinessFacts, name: str, stated: dict, upload_year: int | No
     return (
         read_fills(fact) == read_fills(stated)
         and is_personal(after) == is_personal(held)
-        and year_to_check(after, upload_year) == year_to_check(held, upload_year)
+        and year_to_check(after, uploaded_on) == year_to_check(held, uploaded_on)
         and stated_tip(after) == stated_tip(held)
     )
 

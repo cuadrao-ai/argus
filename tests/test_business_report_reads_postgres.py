@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -24,7 +24,10 @@ from tests import test_business_listos_postgres as listos
 from tests import test_business_request_statements_postgres as statements
 from tests import test_financial_accounts_postgres as shared
 from tests.business_list_mix import (
+    EARLIER_KEY,
+    EXPORTED_AT,
     MONTH,
+    MONTH_KEY,
     SCALING_KINDS,
     _act,
     _dossier,
@@ -67,7 +70,6 @@ LISTED = {
 ROUNDS = 3
 #: The one instant both paths export at: a file is named to the minute of the
 #: transaction it reads in, and each path reads in its own.
-EXPORTED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 #: The tabs of Registros, each by its name: what the page asks for.
 TABS = {
     family: {"schema_version": 2, "filters": {"record_families": [family]}}
@@ -82,7 +84,7 @@ REPORTS = {
         "filters": {"currencies": ["USD"]},
     },
 }
-MONTHS = ("2026-11", "2026-10")
+MONTHS = (MONTH_KEY, EARLIER_KEY)
 TABLE = [
     "counterparty_id",
     "date",

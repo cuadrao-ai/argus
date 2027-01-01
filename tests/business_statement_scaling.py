@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from tests.business_list_mix import MONTH
+from tests.business_list_mix import MONTH, MONTH_KEY
 from tests.test_business_scope_switch_routes_postgres import API
 
 #: The month's purchases, as the export dialog asks for them.
@@ -28,7 +28,7 @@ SCREEN_READS = (
     ("GET /business/workspace", "GET", "/business/workspace", {}),
     ("GET /business/spaces", "GET", "/business/spaces", {}),
     ("GET /business/captures", "GET", "/business/captures", {"params": {"q": "", "limit": 50, "view": "inbox"}}),
-    ("GET /business/month-close", "GET", "/business/month-close", {"params": {"month": "2026-11"}}),
+    ("GET /business/month-close", "GET", "/business/month-close", {"params": {"month": MONTH_KEY}}),
     ("GET /business/setup", "GET", "/business/setup", {}),
     ("GET /business/email", "GET", "/business/email", {}),
     ("GET /business/email/deliveries", "GET", "/business/email/deliveries", {}),

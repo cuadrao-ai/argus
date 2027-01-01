@@ -396,12 +396,12 @@ def revise(
         base = typed_facts(base, document_type, source_ids, origin, business_tax_id(tx))
     uploaded = None
     if before is not None and patch is not None and patch.occurred_on is not None:
-        from argus.domain.business.actions.listos import _upload_years
+        from argus.domain.business.actions.listos import _upload_days
 
-        uploaded = next(iter(_upload_years(tx, (event.id,)).values()), None)
+        uploaded = next(iter(_upload_days(tx, (event.id,)).values()), None)
     try:
         after = (
-            patched_facts(base, patch, source_ids, origin=origin, upload_year=uploaded)
+            patched_facts(base, patch, source_ids, origin=origin, uploaded_on=uploaded)
             if patch is not None
             else base
         )

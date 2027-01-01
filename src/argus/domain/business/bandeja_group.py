@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, get_args
 
 from argus.domain.business.document_type import (
@@ -132,8 +132,8 @@ READ_HELD: frozenset[Attention] = frozenset({"read_budget_day", "read_budget_mon
 @dataclass(frozen=True)
 class DraftStanding:
     """What the rule reads of one open draft. ``sender`` is the email standing,
-    None for a receipt that did not come by email. ``upload_year`` is the
-    year its first source arrived. ``side`` is why the document is not this
+    None for a receipt that did not come by email. ``uploaded_on`` is the
+    Business day its first source arrived. ``side`` is why the document is not this
     Business's, or not of its saved type (``document_type.side_problem``)."""
 
     draft_id: str
@@ -148,7 +148,7 @@ class DraftStanding:
     blockers: tuple[str, ...]
     flags: tuple[ReviewFlag, ...]
     sender: str | None = None
-    upload_year: int | None = None
+    uploaded_on: date | None = None
     side: SideProblem | None = None
 
 
@@ -229,23 +229,42 @@ def _invalid_rnc(draft: DraftStanding) -> bool:
     return len(digits or "") not in FILER_TAX_ID_LENGTH.values() or _flagged(draft, "rnc_check_digit")
 
 
-def upload_year(first_received_at: datetime | None) -> int | None:
-    """The Business year in which a draft's first source arrived."""
+def upload_day(first_received_at: datetime | None) -> date | None:
+    """The Business day on which a draft's first source arrived."""
 
-    return business_day(first_received_at).year if first_received_at else None
+    return business_day(first_received_at) if first_received_at else None
 
 
-def year_to_check(facts: BusinessFacts, upload_year: int | None) -> bool:
-    """The reader wrote this issue date and its year is not the upload year. A
-    date from the QR or from a person is never checked."""
+def year_suggestion(facts: BusinessFacts, uploaded_on: date | None) -> date | None:
+    """The reader's issue date in the latest year it had come round by the
+    upload day, when the reader wrote another year; otherwise None. December
+    uploaded in January is its own latest, so it is never questioned. A date
+    from the QR or from a person is never checked. A later day of the upload
+    year is the accepted date range's to refuse."""
 
     issued = facts.occurred_on
-    return (
-        upload_year is not None
-        and isinstance(issued, Known)
-        and issued.origin == "extracted"
-        and issued.value.year != upload_year
-    )
+    if (
+        uploaded_on is None
+        or not isinstance(issued, Known)
+        or issued.origin != "extracted"
+        or issued.value.year == uploaded_on.year
+    ):
+        return None
+    latest = _in_year(issued.value, uploaded_on.year)
+    if latest > uploaded_on:
+        latest = _in_year(issued.value, uploaded_on.year - 1)
+    return latest if latest != issued.value else None
+
+
+def _in_year(day: date, year: int) -> date:
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return day.replace(year=year, day=28)
+
+
+def year_to_check(facts: BusinessFacts, uploaded_on: date | None) -> bool:
+    return year_suggestion(facts, uploaded_on) is not None
 
 
 class Gap(NamedTuple):
@@ -290,7 +309,7 @@ RULE: tuple[Gap, ...] = (
     Gap(
         "check_details",
         True,
-        lambda draft: year_to_check(draft.facts, draft.upload_year),
+        lambda draft: year_to_check(draft.facts, draft.uploaded_on),
     ),
     Gap("missing_amount", False, lambda draft: _lacks(draft, "amount")),
     Gap("missing_currency", False, lambda draft: _lacks(draft, "currency")),

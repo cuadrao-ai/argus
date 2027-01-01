@@ -96,7 +96,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-06",
+   "occurred_on": "<month>-06",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -154,7 +154,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-11",
+   "occurred_on": "<month>-11",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -212,7 +212,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-12",
+   "occurred_on": "<month>-12",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -270,7 +270,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-08",
+   "occurred_on": "<month>-08",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -328,7 +328,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-07",
+   "occurred_on": "<month>-07",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -386,7 +386,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-03",
+   "occurred_on": "<month>-03",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -444,7 +444,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-09",
+   "occurred_on": "<month>-09",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -502,7 +502,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-05",
+   "occurred_on": "<month>-05",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -560,7 +560,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-10-15",
+   "occurred_on": "<earlier-month>-15",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -618,7 +618,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-13",
+   "occurred_on": "<month>-13",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -676,7 +676,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-16",
+   "occurred_on": "<month>-16",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -734,7 +734,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-14",
+   "occurred_on": "<month>-14",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -792,7 +792,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-10",
+   "occurred_on": "<month>-10",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -850,7 +850,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-04",
+   "occurred_on": "<month>-04",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -908,7 +908,7 @@
     "currency",
     "occurred_on"
    ],
-   "occurred_on": "2026-11-02",
+   "occurred_on": "<month>-02",
    "personal_editable": true,
    "preparable": false,
    "preview_media_type": "image/jpeg",
@@ -1722,7 +1722,7 @@
    }
   ],
   "outside_period_count": 3,
-  "outside_period_latest_on": "2026-10-18",
+  "outside_period_latest_on": "<earlier-month>-18",
   "por_igualar_count": null,
   "ready_to_review_count": 21,
   "totals": [

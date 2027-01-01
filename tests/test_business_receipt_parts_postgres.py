@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from tests import test_business_listos_postgres as inbox
+from tests.business.receipt_stub import receipt_date
 from tests.tax_id_support import business_cedula, business_rnc
 
 people = inbox.people
@@ -733,7 +734,7 @@ def test_export_of_open_drafts_keeps_both_files_and_only_the_joined_record(rig):
     assert _join(rig, list(drafts)).status_code == 200
     response = rig.client.get(
         f"{inbox.API}/business/exports",
-        params={"start": "2026-01-01", "end": "2026-12-31"},
+        params={"start": receipt_date(), "end": receipt_date()},
         headers=rig.alice.headers,
     )
     assert response.status_code == 200, (

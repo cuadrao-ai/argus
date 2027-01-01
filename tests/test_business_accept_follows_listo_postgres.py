@@ -308,7 +308,7 @@ def test_one_missing_fact_has_one_gap(rig, field: str, gap: str) -> None:  # noq
 
 def test_unclear_read_and_year_name_check_details_once(rig, monkeypatch) -> None:  # noqa: ANN001, F811
     item = _read_with_an_issue(rig, monkeypatch)
-    year = _dossier(rig, item)["upload_year"] - 1
+    year = _dossier(rig, item)["upload_year"] - 2
     _resolution(item, "{business,facts,occurred_on,value}", f"{year}-01-15")
 
     dossier = _dossier(rig, item)
