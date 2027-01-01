@@ -1,5 +1,6 @@
 {
   "cuadrao_invitation": {
+    "after_export": "¿Conoces a alguien que todavía hace el {{form}} a mano?",
     "back": "Volver a la invitación",
     "copied": "Enlace de invitación copiado",
     "copy": "Copiar",
@@ -24,7 +25,7 @@
     "separate_business": "La invitación no da acceso a tus negocios.",
     "status_joined": "Se unió a Cuadrao",
     "status_pending": "Pendiente de aceptación",
-    "subtitle": "Comparte Cuadrao con alguien que tenga su propio negocio.",
+    "subtitle": "Comparte Cuadrao con alguien que lleve las cuentas de uno o varios negocios.",
     "summary": "Tus invitaciones",
     "title": "Invitar a Cuadrao"
   },

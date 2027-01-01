@@ -24,6 +24,7 @@ from argus.api.dependencies import (
     validation_problem_body,
 )
 from argus.api.request_access import RequestAccessLogMiddleware
+from argus.api.routers.personal_invitations import INVITE_CARD_HEADER
 from argus.domain.business.authority import request_authority
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.domain.request_reads import request_reads
@@ -212,6 +213,7 @@ def add_core_middleware_and_handlers(app: FastAPI) -> None:
             "ETag",
             "Retry-After",
             "Server-Timing",
+            INVITE_CARD_HEADER,
             "X-Request-Id",
         ],
     )

@@ -45,6 +45,7 @@ import BusinessReportsPanel, { ConnectedBusinessReports, RecordsWorkspaceUnavail
 import RecordsExportPanel from "./RecordsExportPanel";
 import { exportPreviewGeneration } from "./records-export-preview";
 import { useRecordsExportJob, type ExportReview } from "./records-export-job";
+import { useExportInviteCard } from "./useExportInviteCard";
 import { RecordsExportButton } from "./RecordsExportButton";
 import { clearRecordsExportRequest, useRecordsExportRequested } from "./records-export-request";
 import { useTransacciones } from "./useTransacciones";
@@ -132,6 +133,7 @@ function LegacyTransaccionesPanel() {
   const visibleRecords = filteredRecords?.filter(row => !search.ids || search.ids.has(`${row.kind === "venta" ? "ventas" : "expenses"}:${row.id}`)) ?? null;
   const sampleOverview = localPaging && visibleRecords ? sampleRecordsOverview({ sourceMode: source.mode, businessId: chosen?.space_id ?? null, rows: visibleRecords, kind: filter.kind }) : undefined;
   const { job: exportJob, panel: exporting } = useRecordsExportJob();
+  const inviteCard = useExportInviteCard();
   const [reviewing, setReviewing] = useState<ExportReview | null>(null);
   const exportRequested = useRecordsExportRequested();
   const canExport = chosen?.permissions?.includes("export") === true && list.kind === "ready" && (source.mode === "fixture" || Boolean(userId) && records.workspaceGrant === getChosenGrant());
@@ -257,7 +259,7 @@ function LegacyTransaccionesPanel() {
           </>
         )}
         {saved && !localPaging ? <p data-testid="records-count" aria-live="polite" className="mt-4 text-[13px] text-[#56635e] dark:text-white/65">{t("business.transactions.layout.count", { count: visibleRecords?.length ?? 0 })}</p> : null}
-        {exporting && chosen?.permissions?.includes("export") ? <RecordsExportPanel panel={exporting} generation={exportPreviewGeneration(exporting.scope, locale, records.listVersion ?? null)} transport={source.mode === "fixture" ? sampleExportTransport : liveReportingTransport} onClose={() => exportJob.close()} onReviewFiscal={setReviewing} /> : null}
+        {exporting && chosen?.permissions?.includes("export") ? <RecordsExportPanel panel={exporting} generation={exportPreviewGeneration(exporting.scope, locale, records.listVersion ?? null)} transport={source.mode === "fixture" ? sampleExportTransport : liveReportingTransport} onClose={() => exportJob.close()} onReviewFiscal={setReviewing} inviteCard={inviteCard} /> : null}
         {trayMovement ? <TransaccionesTray key={tray?.run ? "run" : trayMovement.id} controller={controller} movement={trayMovement} phone={phone} returnFocusRef={trayRow} /> : null}
       </section>
     </PullToRefresh>

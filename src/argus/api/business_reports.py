@@ -27,6 +27,10 @@ from argus.api.business_reporting_schemas import DeleteReportView
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.routers.business_export import ExportRoute
+from argus.api.routers.personal_invitations import (
+    INVITE_CARD_HEADER,
+    invite_card_headers,
+)
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business.authority import ActionContext, ActionError
 from argus.domain.business.reporting_file import (
@@ -155,6 +159,10 @@ def preview_report_export(
                     "description": "Attachment with an ASCII filename fallback and a UTF-8 filename*.",
                     "schema": {"type": "string"},
                 },
+                INVITE_CARD_HEADER: {
+                    "description": "Present only when the invite card is due after this file: the form it is.",
+                    "schema": {"type": "string", "enum": ["606", "607"]},
+                },
             },
         },
     },
@@ -191,6 +199,7 @@ def download_report(
         headers={
             **NO_STORE,
             "Content-Disposition": content_disposition(built.filename),
+            **invite_card_headers(built, actor.actor.actor_id),
         },
     )
 

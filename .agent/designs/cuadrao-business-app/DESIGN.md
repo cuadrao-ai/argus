@@ -1336,7 +1336,9 @@ switch off there is no bell and no channel.
 ### Personal invitation to Cuadrao
 
 The account menu opens Invitar a Cuadrao with a hand-heart icon. This invitation
-introduces someone to Cuadrao for their own business and grants no Business access.
+introduces Cuadrao to someone who keeps the books for one or more businesses and
+grants no Business access. The window's line reads «Comparte Cuadrao con alguien
+que lleve las cuentas de uno o varios negocios.»
 Desktop also shows the same hand-heart before the privacy eye, with a 44px target
 and shared tooltip. Both entry points open the same dialog and invitation history.
 Closing returns focus to the opener. Phones retain only the account-menu entry.
@@ -1358,6 +1360,26 @@ stays stable. Loading keeps the layout and disables Copy and Send; a failed
 load offers Retry. Counts and newest-first history (20 per page) come from the
 server. Sending keeps the email draft on refusal and updates the counts on the
 server's accepted answer. Sample mode uses the same window with sample answers.
+
+After a DGII file (606 or 607) that left no record out, the export's result
+notice may turn into one question in the same box (#3120): «¿Conoces a alguien
+que todavía hace el 606 a mano?», with the number of the form just exported, the
+hand-heart, and the outlined Invitar a Cuadrao button, which opens this same
+window. The server decides inside the export's answer: from the person's second
+month of such exports, three times ever, at least three months apart, never
+again after its X or after the person sent an invitation, and never while
+invitations are off. The web draws that answer and reports the showing and the X.
+The box keeps its bottom edge and width and grows upward in 260ms while the old
+words fade where they stood over 120ms and the question fades in over 190ms,
+starting at 70ms. Reduced motion only fades. The question stays 12 seconds with
+the deck's pauses and no ring, never takes focus, and leaves like any toast. A
+press elsewhere on the page, a change of screen or Business, a new notice or a
+new export takes it away at once, and any of those while the notice still shows
+means no question that time. So does closing the notice, using Descargar de
+nuevo, another notice on screen, an open dialog, sheet or menu, or a file that
+arrives after the person left Registros. After the
+window closes, focus returns to where it was before the question. Phones show
+the same box above the tab bar.
 
 The personal link and invitation email open the existing access-request card.
 There is no automatic admission, Business access, reward, revoke or expiry.
@@ -1393,6 +1415,11 @@ moving the anchor's content. The dossier's problem jump washes the target for
 - Swipe down or sideways past 45px, or with a quick flick, to dismiss; an
   upward swipe resists. The 28px X has a 44px target. Cmd+Z or Ctrl+Z runs
   the frontmost Deshacer, except in an editor.
+- A notice may carry one question that it turns into when its own clock runs
+  out, it is alone in the deck and no dialog, sheet or menu is open. It keeps
+  its box, gets a fresh 12 seconds with the same pauses and no ring, and shows
+  one outlined button before the X. A notice that is closed, swiped away or
+  used never turns. See Personal invitation to Cuadrao.
 - Clearing a scope removes its action toasts. Toasts with no action keep
   their remaining time. Every action has a scope. A Personal, Venta or supporting-file result belongs to the document revision it left, not the Más menu.
 - Never insert a banner mid-page that shifts the content. Field errors stay beside their field.

@@ -1,16 +1,32 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { LucideIcon } from "lucide-react";
+import { hasOpenOverlay } from "@/components/layout/overlayStack";
 
 /** A failure speaks here only when its original surface is gone. */
 export type ToastKind = "info" | "success" | "error";
 export type ToastAction = { label: string; run: () => void };
-export type ToastInput = { kind: ToastKind; text: string; } & ({ action: ToastAction; scope: string } | { action?: undefined; scope?: string });
-export type Toast = ToastInput & { id: number };
+/**
+ * What a notice becomes when its own clock runs out: one sentence and one button.
+ * `run` gets the place focus returns to, because the question leaves when its button is used.
+ */
+export type ToastQuestion = {
+  icon: LucideIcon;
+  text: string;
+  action: { label: string; run: (returnFocus: HTMLElement) => void };
+  /** Said once the question is drawn, and when its X is pressed. */
+  onShown?: () => void;
+  onClosed?: () => void;
+};
+export type ToastInput = { kind: ToastKind; text: string; turnsInto?: ToastQuestion } & ({ action: ToastAction; scope: string } | { action?: undefined; scope?: string });
+/** `question` is set once the notice has turned; it keeps its id, its place and its old words for the fade. */
+export type Toast = ToastInput & { id: number; question?: ToastQuestion };
 export type ToastExit = { toast: Toast; reason: "dismiss" | "overflow"; index: number; until: number };
 
 const DECK_LIMIT = 3;
 export const TOAST_EXIT_MS = { dismiss: 180, overflow: 220 } as const;
+export const TOAST_QUESTION_MS = 12000;
 
 export function toastDuration(toast: ToastInput): number {
   return toast.action ? 8000 : 4000;
@@ -70,7 +86,8 @@ function retire(removed: ReadonlySet<number>, reason: ToastExit["reason"], at = 
     if (!removed.has(toast.id)) return [];
     clocks.delete(toast.id);
     // Keep the card for its exit motion, never its action or scope.
-    return [{ toast: { id: toast.id, kind: toast.kind, text: toast.text }, reason, index, until: at + TOAST_EXIT_MS[reason] }];
+    const question = toast.question && { icon: toast.question.icon, text: toast.question.text, action: { label: toast.question.action.label, run() {} } };
+    return [{ toast: { id: toast.id, kind: toast.kind, text: toast.text, question }, reason, index, until: at + TOAST_EXIT_MS[reason] }];
   });
   if (!departing.length) return;
   toasts = toasts.filter(toast => !removed.has(toast.id));
@@ -81,9 +98,28 @@ function tick() {
   timer = null;
   const at = Date.now();
   exits = exits.filter(exit => exit.until > at);
-  const done = new Set(toasts.filter(toast => toastTimeLeft(toast.id, at) === 0).map(toast => toast.id));
-  retire(done, "dismiss", at);
+  const done = toasts.filter(toast => toastTimeLeft(toast.id, at) === 0);
+  const [alone] = toasts;
+  // Only a notice alone on a quiet page turns. With company it leaves like any other.
+  if (toasts.length === 1 && done.length === 1 && alone.turnsInto && !hasOpenOverlay()) {
+    toasts = [{ ...alone, turnsInto: undefined, question: alone.turnsInto }];
+    clocks.set(alone.id, { remaining: TOAST_QUESTION_MS, started: paused() ? null : at });
+  } else {
+    retire(new Set(done.map(toast => toast.id)), "dismiss", at);
+  }
   publish();
+}
+
+function withdraw(): boolean {
+  const before = toasts;
+  retire(new Set(toasts.filter(toast => toast.question).map(toast => toast.id)), "dismiss");
+  if (toasts.some(toast => toast.turnsInto)) toasts = toasts.map(toast => toast.turnsInto ? { ...toast, turnsInto: undefined } : toast);
+  return toasts !== before;
+}
+
+/** The page moved on: a question leaves at once, and no notice still waiting turns into one. */
+export function withdrawToastQuestions() {
+  if (withdraw()) publish();
 }
 
 export function mountToastViewport() {
@@ -111,6 +147,7 @@ export function toastTimeLeft(id: number, at = Date.now()): number {
 
 /** Replace an explicit prior result when its caller already owns a merged batch. */
 export function showToast({ replaces, ...input }: ToastInput & { replaces?: number }): number {
+  const withdrew = withdraw();
   const prior = toasts.findIndex(toast => toast.id === replaces);
   const started = paused() ? null : Date.now();
   if (prior !== -1) {
@@ -122,8 +159,10 @@ export function showToast({ replaces, ...input }: ToastInput & { replaces?: numb
   }
   const duplicate = !input.action && toasts.find(toast => !toast.action && toast.kind === input.kind && toast.text === input.text);
   if (duplicate) {
+    if (input.turnsInto) toasts = toasts.map(toast => toast === duplicate ? { ...toast, turnsInto: input.turnsInto } : toast);
     clocks.set(duplicate.id, { remaining: toastDuration(input), started });
-    schedule();
+    if (withdrew || input.turnsInto) publish();
+    else schedule();
     return duplicate.id;
   }
   const id = ++nextId;
@@ -142,10 +181,24 @@ export function dismissToast(id: number) {
 }
 
 export function runToastAction(id: number) {
-  const action = toasts.find(toast => toast.id === id)?.action;
-  if (!action) return;
+  const toast = toasts.find(toast => toast.id === id);
+  if (!toast?.action || toast.question) return;
   dismissToast(id);
-  action.run();
+  toast.action.run();
+}
+
+export function answerToastQuestion(id: number, returnFocus: HTMLElement) {
+  const question = toasts.find(toast => toast.id === id)?.question;
+  if (!question) return;
+  dismissToast(id);
+  question.action.run(returnFocus);
+}
+
+/** The X of a question. A swipe or its clock only lets it go. */
+export function closeToastQuestion(id: number) {
+  const question = toasts.find(toast => toast.id === id)?.question;
+  dismissToast(id);
+  question?.onClosed?.();
 }
 
 export function clearToastScope(scope: string) {

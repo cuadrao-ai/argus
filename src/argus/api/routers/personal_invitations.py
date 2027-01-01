@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
 from argus.api import state
@@ -21,7 +23,9 @@ from argus.domain.access_approval_email import (
 )
 from argus.domain.business.access import InvalidEmail
 from argus.domain.business.people import mail_name
+from argus.domain.business.reporting_file import RecordsFile
 from argus.domain.email_address import MAX_EMAIL_LENGTH
+from argus.domain.personal_invitation_card import InvitationCards, clean_form
 from argus.domain.personal_invitations import (
     InvitationHistory,
     InvitationRefused,
@@ -135,3 +139,56 @@ def send_personal_invitation(request: Request, response: Response, body: Persona
         raise problem(request, status_code=422, code="personal_invite_email_invalid", title="Invalid Address", detail="Enter a valid email address.") from None
     except InvitationRefused as refusal:
         raise _refusal(request, refusal.reason) from None
+
+
+INVITE_CARD_HEADER = "X-Invite-Card"
+
+
+def _cards() -> InvitationCards:
+    if not state.DATABASE_URL:
+        raise HTTPException(status_code=503, detail="Unavailable", headers=NO_STORE)
+    return InvitationCards(business_pool(state.DATABASE_URL))
+
+
+def invite_card_headers(file: RecordsFile, person_id: UUID | str) -> dict[str, str]:
+    """The header that offers the invite card with this export, or none.
+
+    Never fails or holds the export: with invitations off it does no work, and
+    a decision the database cannot make is logged and answered as no card."""
+
+    form = clean_form(file)
+    if form is None or not personal_invitations_enabled() or not state.DATABASE_URL:
+        return {}
+    try:
+        due = _cards().offer(person_id, datetime.now(timezone.utc))
+    except Exception:
+        logger.exception("The invite card could not be decided; the export goes without it.")
+        return {}
+    return {INVITE_CARD_HEADER: form} if due else {}
+
+
+_CARD_ERRORS = {
+    401: _openapi_error_response("Sign-in is required."),
+    403: _openapi_error_response("Untrusted browser origin."),
+    404: _openapi_error_response("Invitations are unavailable."),
+}
+
+
+@router.post("/card/shown", status_code=204, responses=_CARD_ERRORS)
+def invite_card_shown(request: Request) -> Response:
+    """The card was drawn. Counted only while it is still due, so a replay adds nothing."""
+
+    _enforce_browser_auth_origin(request)
+    user = current_user(request)
+    _cards().shown(user.id, datetime.now(timezone.utc))
+    return Response(status_code=204, headers=NO_STORE)
+
+
+@router.post("/card/closed", status_code=204, responses=_CARD_ERRORS)
+def invite_card_closed(request: Request) -> Response:
+    """The person closed the card: it is never offered again."""
+
+    _enforce_browser_auth_origin(request)
+    user = current_user(request)
+    _cards().closed(user.id, datetime.now(timezone.utc))
+    return Response(status_code=204, headers=NO_STORE)
